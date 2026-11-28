@@ -13,9 +13,9 @@ namespace YAF.Persistence.EfCore;
 public static class YafDbContextServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that stamp the rows of a save and enforce
-    /// their tenant, and the <see cref="IYafDbContextServices"/> it is created with. Calling it again for the same context registers nothing and does not run
-    /// <paramref name="configure"/>.
+    /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that stamp the rows of a save, enforce
+    /// their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. Calling it again for
+    /// the same context registers nothing and does not run <paramref name="configure"/>.
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
     /// <param name="services">The application's services. They must also hold an <see cref="IExecutionContextAccessor"/> and a
@@ -28,7 +28,8 @@ public static class YafDbContextServiceCollectionExtensions
     /// no maximum length; the message names the property. A save throws <see cref="MissingExecutionContextException"/> when the scope has no
     /// execution context. An added tenant-owned row without a tenant gets the context's tenant; a save throws
     /// <see cref="InvalidOperationException"/>, naming the entity type, when an added or modified tenant-owned row belongs to another tenant
-    /// or the context has no tenant.
+    /// or the context has no tenant. An added or modified aggregate root row gets a new version, which it keeps for the later saves of the
+    /// same transaction.
     /// <para>
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already
     /// registered without it, for example by a plain <c>AddDbContext</c>: that registration would lack YAF's conventions, interceptors and
@@ -62,7 +63,7 @@ public static class YafDbContextServiceCollectionExtensions
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
-            options.AddInterceptors(new StampingInterceptor(yafServices), new TenantInterceptor(yafServices));
+            options.AddInterceptors(new StampingInterceptor(yafServices), new TenantInterceptor(yafServices), new VersioningInterceptor());
             configure(options);
             ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new YafDbContextOptionsExtension());
         });
