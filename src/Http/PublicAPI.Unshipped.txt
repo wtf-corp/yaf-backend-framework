@@ -1,4 +1,5 @@
 #nullable enable
+YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void
 YAF.Http.HttpOptions.ValidationStatusCode.get -> int
@@ -16,3 +17,6 @@ static YAF.Http.HttpResultMapper.ToCreatedResponse<T>(YAF.Core.Results.Result<T>
 static YAF.Http.HttpResultMapper.ToResponse(YAF.Core.Results.Result result, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToResponse<T>(YAF.Core.Results.Result<T> result, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
+static YAF.Http.YafHttpExtensions.UseYafHttp(this Microsoft.AspNetCore.Builder.WebApplication! app) -> Microsoft.AspNetCore.Builder.WebApplication!
+static readonly YAF.Http.HttpErrors.MalformedRequest -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Http.HttpErrors.Unhandled -> YAF.Core.Results.ErrorDescriptor!

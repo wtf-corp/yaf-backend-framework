@@ -1,0 +1,26 @@
+using YAF.Core.Results;
+
+namespace YAF.Http;
+
+/// <summary>The errors that <c>YAF.Http</c> itself reports, for a request its endpoint did not answer because an exception escaped it.</summary>
+public sealed class HttpErrors : IErrorCatalog
+{
+    /// <summary>
+    /// The error of a request that could not be read, a malformed JSON body among them (a
+    /// <see cref="Microsoft.AspNetCore.Http.BadHttpRequestException"/>): code <c>core.request.malformed</c>, kind
+    /// <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.request.malformed")]
+    public static readonly ErrorDescriptor MalformedRequest = Error.Validation("The request could not be read.");
+
+    /// <summary>
+    /// The error of a request whose endpoint threw any other exception: code <c>core.request.unhandled</c>, kind
+    /// <see cref="ErrorKind.Failure"/>, so that the response shows the generic detail and the trace id, and the exception goes to the log only.
+    /// </summary>
+    [ErrorCode("core.request.unhandled")]
+    public static readonly ErrorDescriptor Unhandled = Error.Failure("An unexpected error occurred.");
+
+    private HttpErrors()
+    {
+    }
+}

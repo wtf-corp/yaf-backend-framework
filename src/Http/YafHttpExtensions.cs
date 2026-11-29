@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -11,13 +13,16 @@ public static class YafHttpExtensions
     private const string ProblemDetailsSection = "Http:ProblemDetails";
 
     /// <summary>
-    /// Registers <see cref="IProblemDetailsMapper"/> and binds <see cref="HttpOptions"/> from the section <c>Http</c> and
-    /// <see cref="ProblemDetailsOptions"/> from <c>Http:ProblemDetails</c>. Calling it again changes nothing.
+    /// Registers <see cref="IProblemDetailsMapper"/> and the exception handler that <see cref="UseYafHttp"/> installs, and binds
+    /// <see cref="HttpOptions"/> from the section <c>Http</c> and <see cref="ProblemDetailsOptions"/> from <c>Http:ProblemDetails</c>.
+    /// Calling it again changes nothing.
     /// </summary>
     /// <remarks>
     /// Both options are validated when the host starts: a <c>Http:ValidationStatusCode</c> other than 400 or 422, or a
     /// <c>Http:ProblemDetails:TypeBaseUri</c> that is not an absolute URI, fails startup with an
-    /// <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> naming the key.
+    /// <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> naming the key. A minimal API parameter that cannot be bound,
+    /// a malformed JSON body among them, throws in every environment (<see cref="RouteHandlerOptions.ThrowOnBadRequest"/>), so that the
+    /// exception handler answers it with <see cref="HttpErrors.MalformedRequest"/>.
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -44,6 +49,38 @@ public static class YafHttpExtensions
             .Validate(options => options.TypeBaseUri is { IsAbsoluteUri: true }, $"{ProblemDetailsSection}:TypeBaseUri must be an absolute URI.")
             .ValidateOnStart();
         builder.Services.AddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
+        builder.Services.AddExceptionHandler<YafExceptionHandler>();
+        builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         return builder;
+    }
+
+    /// <summary>
+    /// Installs YAF's HTTP pipeline. In this release that is the exception handler: an exception that escapes an endpoint becomes a problem
+    /// document, <see cref="HttpErrors.MalformedRequest"/> for a request that could not be read and <see cref="HttpErrors.Unhandled"/> with
+    /// the generic detail for anything else, which is logged once, with the trace id, and by nothing else.
+    /// </summary>
+    /// <remarks>
+    /// Call <see cref="AddYafHttp"/> first, and call this once, before mapping endpoints, so that it encloses them. A request the client
+    /// cancelled closes with 499 and no error log.
+    /// </remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// var builder = WebApplication.CreateBuilder(args);
+    /// builder.AddYafHttp();
+    /// var app = builder.Build();
+    /// app.UseYafHttp();
+    /// app.MapEndpoints&lt;Program&gt;();
+    /// app.Run();
+    /// </code>
+    /// </example>
+    /// <param name="app">The application of the service.</param>
+    /// <returns>The same application, for chaining.</returns>
+    public static WebApplication UseYafHttp(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        // The middleware requires a fallback handler; YafExceptionHandler answers every exception, so the fallback never runs.
+        app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
+        return app;
     }
 }
