@@ -20,20 +20,21 @@ namespace YAF.Analyzers.Mementos;
 /// interface is not nested in its entity) and an explicit implementation of <c>Seats</c> that is a view over the rows: adds and removes
 /// pass through, an item of another type is an <see cref="InvalidCastException"/> (research §7 of plan 0013). A factory,
 /// <c>Seat.IMemento NewSeat()</c>, returns a new <c>SeatData</c>. <c>SeatData</c> is the <c>[MementoData]</c> class of the child
-/// interface in the same compilation; a child interface with none, or with more than one, gets no members, and the class does not compile.
+/// interface in the same compilation; a child interface with none, or with more than one, gets no members, and the class does not compile
+/// (<see cref="MementoDataAnalyzer"/> reports a child interface with none as <c>YAF2010</c>).
 /// </para>
 /// <para>
 /// A member the developer declares in the class's other partial part, by name or as an explicit implementation, is not emitted. Only
-/// top-level, non-generic classes are generated: a data class sits in the infrastructure's data model folder. A class that implements no
-/// memento interface or more than one gets nothing.
+/// top-level, non-generic classes are generated: a data class sits in the infrastructure's data model folder. A class that is not
+/// <c>partial</c>, or that implements no memento interface or more than one, gets nothing and is reported as <c>YAF2010</c>.
 /// </para>
 /// </remarks>
 [Generator(LanguageNames.CSharp)]
 internal sealed class MementoDataGenerator : IIncrementalGenerator
 {
-    private const string AttributeName = "YAF.Persistence.EfCore.MementoDataAttribute";
+    internal const string AttributeName = "YAF.Persistence.EfCore.MementoDataAttribute";
 
-    private const string EntityMemento = "YAF.Domain.Mementos.IEntityMemento";
+    internal const string EntityMemento = "YAF.Domain.Mementos.IEntityMemento";
 
     // The view behind each child collection, file-local so that it clashes with nothing in the namespace.
     private const string View = """
@@ -234,11 +235,11 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
     }
 
     // The child memento interface the type is, or null.
-    private static INamedTypeSymbol? Child(ITypeSymbol type) =>
+    internal static INamedTypeSymbol? Child(ITypeSymbol type) =>
         type is INamedTypeSymbol { TypeKind: TypeKind.Interface } contract && Is(contract, EntityMemento) ? contract : null;
 
     // Whether the interface is the named one or derives from it.
-    private static bool Is(INamedTypeSymbol contract, string name) =>
+    internal static bool Is(INamedTypeSymbol contract, string name) =>
         contract.ToDisplayString() == name || contract.AllInterfaces.Any(inherited => inherited.ToDisplayString() == name);
 
     private sealed record DataClass(string Memento, string Data);
