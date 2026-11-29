@@ -43,7 +43,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             return [];
         }
 
-        if (IsInGenericType(type) || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+        if (!RegistryNaming.CanName(type, compilation))
         {
             // Not registrable; a validator is kept by name, so that Emit can refuse a handled request that would run without it.
             return type.AllInterfaces.Where(contract => Contract(contract) == "YAF.Application.Validation.IValidator`1")
@@ -59,7 +59,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             var depth = Depth(contract.TypeArguments.FirstOrDefault());
 
             // The registry names a handler's type arguments in typeof, case and AddScoped; a declared request names only itself.
-            var named = contract.TypeArguments.All(argument => compilation.IsSymbolAccessibleWithin(argument, compilation.Assembly));
+            var named = RegistryNaming.CanNameAll(contract.TypeArguments, compilation);
             switch (Contract(contract))
             {
                 case "YAF.Application.IRequest`1" or "YAF.Application.IStreamQuery`1":
@@ -84,19 +84,6 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
     }
 
     private static string Contract(INamedTypeSymbol contract) => contract.ContainingNamespace.ToDisplayString() + "." + contract.MetadataName;
-
-    private static bool IsInGenericType(INamedTypeSymbol type)
-    {
-        for (var current = type; current is not null; current = current.ContainingType)
-        {
-            if (current.IsGenericType)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     // How many base types a request or event has, so that the switch tests a derived type before its base (no case subsumes a later one).
     private static int Depth(ITypeSymbol? type)
