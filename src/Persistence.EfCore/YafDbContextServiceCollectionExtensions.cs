@@ -29,7 +29,7 @@ public static class YafDbContextServiceCollectionExtensions
     /// execution context. An added tenant-owned row without a tenant gets the context's tenant; a save throws
     /// <see cref="InvalidOperationException"/>, naming the entity type, when an added or modified tenant-owned row belongs to another tenant
     /// or the context has no tenant. An added or modified aggregate root row gets a new version, which it keeps for the later saves of the
-    /// same transaction.
+    /// same transaction; the update of a row is conditional on the version it was loaded with.
     /// <para>
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already
     /// registered without it, for example by a plain <c>AddDbContext</c>: that registration would lack YAF's conventions, interceptors and

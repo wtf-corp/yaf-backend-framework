@@ -52,6 +52,18 @@ public sealed class VersioningInterceptorTests
         version.OriginalValue.Should().Be(original);
     }
 
+    [Fact]
+    public void Version_IsAConcurrencyToken()
+    {
+        using var provider = Build();
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+
+        var version = context.Model.FindEntityType(typeof(NoteData))!.FindProperty(nameof(AggregateData.Version))!;
+
+        version.IsConcurrencyToken.Should().BeTrue();
+    }
+
     private static NoteContext Context(IServiceScope scope) => new(
         scope.ServiceProvider.GetRequiredService<DbContextOptions<NoteContext>>(),
         scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
