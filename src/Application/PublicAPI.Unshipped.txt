@@ -19,7 +19,7 @@ static YAF.Application.Pipeline.PipelineStep.operator !=(YAF.Application.Pipelin
 static YAF.Application.Pipeline.PipelineStep.operator ==(YAF.Application.Pipeline.PipelineStep? left, YAF.Application.Pipeline.PipelineStep? right) -> bool
 virtual YAF.Application.Pipeline.RequestDelegate<TResult>.Invoke(System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 YAF.Application.Pipeline.ExceptionBoundaryMiddleware<TRequest, TResult>
-YAF.Application.Pipeline.ExceptionBoundaryMiddleware<TRequest, TResult>.ExceptionBoundaryMiddleware(Microsoft.Extensions.Logging.ILogger<YAF.Application.Pipeline.ExceptionBoundaryMiddleware<TRequest, TResult>!>! logger) -> void
+YAF.Application.Pipeline.ExceptionBoundaryMiddleware<TRequest, TResult>.ExceptionBoundaryMiddleware() -> void
 YAF.Application.Pipeline.ExceptionBoundaryMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 YAF.Application.Pipeline.IPipelineDescriptor
 YAF.Application.Pipeline.IPipelineDescriptor.Render() -> string!

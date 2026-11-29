@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Pipeline;
 using YAF.Application.UnitOfWork;
@@ -7,8 +8,6 @@ namespace Application.Tests.Pipeline;
 
 public sealed class ExceptionBoundaryTests
 {
-    private readonly RecordingLogger<ExceptionBoundaryMiddleware<RenameSpeakerCommand, Result>> _log = new();
-
     [Fact]
     public async Task Invoke_ConcurrencyConflict_FailsWithConflictCode()
     {
@@ -17,14 +16,12 @@ public sealed class ExceptionBoundaryTests
         var error = result.Errors.Should().ContainSingle().Subject;
         error.Code.Should().Be("core.concurrency.conflict");
         error.Kind.Should().Be(ErrorKind.Conflict);
-        _log.Records.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Invoke_DependencyUnavailable_FailsWithUnavailableCode()
     {
-        var query = new ExceptionBoundaryMiddleware<FindSpeakerQuery, Result<string>>(
-            new RecordingLogger<ExceptionBoundaryMiddleware<FindSpeakerQuery, Result<string>>>());
+        var query = new ExceptionBoundaryMiddleware<FindSpeakerQuery, Result<string>>();
 
         var result = await query.InvokeAsync(
             new FindSpeakerQuery(), _ => throw new DependencyUnavailableException("down"), TestContext.Current.CancellationToken);
@@ -42,20 +39,23 @@ public sealed class ExceptionBoundaryTests
         var act = () => InvokeAsync(_ => throw cancelled).AsTask();
 
         (await act.Should().ThrowAsync<OperationCanceledException>()).Which.Should().BeSameAs(cancelled);
-        _log.Records.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Invoke_OtherException_LogsOnceAndRethrows()
+    public async Task Invoke_OtherException_RethrowsWithoutLogging()
     {
+        using var logs = new RecordingLoggerProvider();
+        using var services = new ServiceCollection()
+            .AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs))
+            .BuildServiceProvider();
+        var middleware = ActivatorUtilities.CreateInstance<ExceptionBoundaryMiddleware<RenameSpeakerCommand, Result>>(services);
         var thrown = new InvalidOperationException("Ada Example");
 
-        var act = () => InvokeAsync(_ => throw thrown).AsTask();
+        var act = () => middleware.InvokeAsync(
+            new RenameSpeakerCommand("Ada Example"), _ => throw thrown, TestContext.Current.CancellationToken).AsTask();
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(thrown);
-        var record = _log.Records.Should().ContainSingle().Subject;
-        (record.Id.Id, record.Id.Name, record.Level).Should().Be((1004, "Unhandled", LogLevel.Error));
-        record.Message.Should().Be("Unhandled InvalidOperationException in RenameSpeakerCommand");
+        logs.Logger.Records.Should().BeEmpty();
     }
 
     [Fact]
@@ -64,10 +64,21 @@ public sealed class ExceptionBoundaryTests
         var result = await InvokeAsync(_ => ValueTask.FromResult(Result.Success()));
 
         result.IsSuccess.Should().BeTrue();
-        _log.Records.Should().BeEmpty();
     }
 
-    private ValueTask<Result> InvokeAsync(RequestDelegate<Result> next) =>
-        new ExceptionBoundaryMiddleware<RenameSpeakerCommand, Result>(_log)
+    private static ValueTask<Result> InvokeAsync(RequestDelegate<Result> next) =>
+        new ExceptionBoundaryMiddleware<RenameSpeakerCommand, Result>()
             .InvokeAsync(new RenameSpeakerCommand("Ada Example"), next, TestContext.Current.CancellationToken);
+
+    /// <summary>Hands one recording logger to every category, so that a test sees any log the middleware writes.</summary>
+    private sealed class RecordingLoggerProvider : ILoggerProvider
+    {
+        public RecordingLogger<RecordingLoggerProvider> Logger { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => Logger;
+
+        public void Dispose()
+        {
+        }
+    }
 }
