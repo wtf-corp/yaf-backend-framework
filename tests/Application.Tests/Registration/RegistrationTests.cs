@@ -110,12 +110,13 @@ public sealed class RegistrationTests
 
     private static Assembly ThisAssembly => typeof(RegistrationTests).Assembly;
 
-    /// <summary>The hosted service <c>AddYafApplication</c> registers, over the given registries (one assembly has only one registry).</summary>
+    /// <summary>The handler startup check <c>AddYafApplication</c> registers, over the given registries (one assembly has only one registry).</summary>
     private static IHostedService StartupCheck(params IHandlerRegistry[] registries)
     {
         var services = new ServiceCollection().AddYafApplication(_ => { });
         Array.ForEach(registries, ((ApplicationRegistrations)Instance(services, typeof(ApplicationRegistrations))).Add);
-        return (IHostedService)Instance(services, typeof(IHostedService));
+        return (IHostedService)services.Single(descriptor => descriptor.ServiceType == typeof(IHostedService)
+            && descriptor.ImplementationInstance is HandlerStartupCheck).ImplementationInstance!;
     }
 
     private static object Instance(IServiceCollection services, Type serviceType) =>

@@ -13,8 +13,9 @@ public static class YafApplicationServiceCollectionExtensions
 {
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
-    /// names, the pipeline order, the error catalogue of the loaded services (<see cref="IErrorCatalogProvider"/>) and a startup check that stops the host when
-    /// a request type has no handler or more than one. Calling it again adds to the same configuration and registers nothing twice.
+    /// names, the pipeline order, the error catalogue of the loaded services (<see cref="IErrorCatalogProvider"/>) and startup checks that stop the host when
+    /// a request type has no handler or more than one, and when two errors of the catalogue share a code. Calling it again adds to the same configuration and
+    /// registers nothing twice.
     /// </summary>
     /// <remarks>
     /// <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered yet. An <see cref="IDispatcher"/> registered afterwards
@@ -46,6 +47,7 @@ public static class YafApplicationServiceCollectionExtensions
             registrations = new ApplicationRegistrations();
             services.AddSingleton(registrations);
             services.AddSingleton<IHostedService>(new HandlerStartupCheck(registrations));
+            services.AddSingleton<IHostedService, ErrorCatalogStartupCheck>();
             services.AddSingleton<IPipelineDescriptor>(_ => registrations.Pipeline.Build());
             services.AddScoped<Dispatcher>();
             services.AddScoped<IDispatcher>(provider => provider.GetRequiredService<Dispatcher>());
