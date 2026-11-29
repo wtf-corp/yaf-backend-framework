@@ -4,7 +4,7 @@ namespace YAF.Application.Errors;
 
 /// <summary>
 /// Gives <see cref="ErrorCatalogProvider"/> the assemblies whose error catalogues it lists. The default, <see cref="LoadedAssemblySource"/>,
-/// returns the assemblies loaded in the process; a test replaces it so that fixture assemblies are never loaded into the shared test process
+/// returns the assemblies loaded in the process, in every load context; a test replaces it to read exactly the assemblies it names
 /// (<c>specs/0013-thin-slice/plan.md</c>, T24 and T25).
 /// </summary>
 internal interface IErrorCatalogAssemblySource
