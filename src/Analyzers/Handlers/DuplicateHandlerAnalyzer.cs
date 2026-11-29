@@ -8,8 +8,9 @@ namespace YAF.Analyzers.Handlers;
 /// <summary>
 /// Reports <c>YAF4005</c> on each class or struct that implements <c>IRequestHandler&lt;TRequest, TResult&gt;</c> or
 /// <c>IStreamQueryHandler&lt;TQuery, TItem&gt;</c> for a request or stream query that another handler of the same compilation also
-/// handles, naming the others, so that the dispatcher has exactly one handler per request type (04 §5 item 1). An abstract type, which the
-/// handler registry does not register, is not counted. A duplicate across assemblies, which no compilation sees, is refused at startup.
+/// handles, naming the others, so that the dispatcher has exactly one handler per request type (04 §5 item 1). Only the handlers the
+/// generated registry registers are counted: an abstract type is not, nor one the registry cannot name, or whose request or result it
+/// cannot name (<see cref="RegistryNaming"/>). A duplicate across assemblies, which no compilation sees, is refused at startup.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class DuplicateHandlerAnalyzer : DiagnosticAnalyzer
@@ -53,7 +54,7 @@ internal sealed class DuplicateHandlerAnalyzer : DiagnosticAnalyzer
     private static void Collect(SymbolAnalysisContext context, ImmutableArray<INamedTypeSymbol> contracts, ConcurrentBag<Handled> handlers)
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.IsAbstract || type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+        if (type.IsAbstract || type.TypeKind is not (TypeKind.Class or TypeKind.Struct) || !RegistryNaming.CanName(type, context.Compilation))
         {
             return;
         }
@@ -61,6 +62,7 @@ internal sealed class DuplicateHandlerAnalyzer : DiagnosticAnalyzer
         foreach (var contract in type.AllInterfaces)
         {
             if (contracts.Contains(contract.OriginalDefinition, SymbolEqualityComparer.Default)
+                && RegistryNaming.CanNameAll(contract.TypeArguments, context.Compilation)
                 && contract.TypeArguments[0] is { TypeKind: not TypeKind.Error } request)
             {
                 handlers.Add(new Handled(request, type));

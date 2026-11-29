@@ -120,6 +120,75 @@ public sealed class DuplicateHandlerTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task PrivateNestedSecondHandler_ReportsNothing()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            public sealed record Close : ICommand<Result>;
+            internal sealed class CloseHandler : IRequestHandler<Close, Result>
+            {
+                public ValueTask<Result> HandleAsync(Close request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            public sealed class CloseTests
+            {
+                private sealed class Fake : IRequestHandler<Close, Result>
+                {
+                    public ValueTask<Result> HandleAsync(Close request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GenericSecondHandler_ReportsNothing()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            public sealed record Close : ICommand<Result>;
+            internal sealed class CloseHandler : IRequestHandler<Close, Result>
+            {
+                public ValueTask<Result> HandleAsync(Close request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            internal sealed class LoggingCloseHandler<T> : IRequestHandler<Close, Result>
+            {
+                public ValueTask<Result> HandleAsync(Close request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HandlersOfARequestTheRegistryCannotName_ReportNothing()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            internal static class Hidden
+            {
+                private sealed record Close : ICommand<Result>;
+                internal sealed class CloseHandler : IRequestHandler<Close, Result>
+                {
+                    ValueTask<Result> IRequestHandler<Close, Result>.HandleAsync(Close request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+                internal sealed class OtherCloseHandler : IRequestHandler<Close, Result>
+                {
+                    ValueTask<Result> IRequestHandler<Close, Result>.HandleAsync(Close request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
     private static Task<HarnessResult> RunAsync(string source) =>
         GeneratorHarness.RunAsync(source, analyzers: [new DuplicateHandlerAnalyzer()]);
 
