@@ -26,6 +26,11 @@
     <ProjectReference Include="../../src/Testing/Testing.csproj" />
   </ItemGroup>
 
+  <!-- The [MementoData] fixtures derive from the data class bases of YAF.Persistence.EfCore (specs/0013-thin-slice/plan.md, T66, T67). -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Persistence.EfCore/Persistence.EfCore.csproj" />
+  </ItemGroup>
+
   <Import Project="../../src/Core/buildTransitive/YAF.Core.props" />
 
 </Project>
