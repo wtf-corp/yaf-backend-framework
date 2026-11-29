@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using YAF.Domain.Mementos;
 
 namespace YAF.Persistence.EfCore;
@@ -23,6 +24,8 @@ public abstract class AggregateData : IAggregateMemento
     public Guid Id { get; set; }
 
     /// <inheritdoc />
+    /// <remarks>A concurrency token: the update of the row is conditional on the version it was loaded with.</remarks>
+    [ConcurrencyCheck]
     public Guid Version { get; set; }
 
     /// <inheritdoc />
