@@ -1,0 +1,19 @@
+catalog.create_session_validator.capacity_out_of_range | Validation | A session takes from {Minimum} to {Maximum} attendees.
+catalog.create_session_validator.price_negative | Validation | The price cannot be negative.
+catalog.create_session_validator.title_too_long | Validation | A session's title has at most {MaxLength} characters.
+catalog.create_session_validator.unknown_currency | Validation | The currency is not an ISO 4217 currency code.
+catalog.create_session_validator.unknown_format | Validation | The format is not one of the session formats.
+catalog.session.capacity_out_of_range | Validation | A session needs room for at least one attendee.
+catalog.session.not_found | NotFound | The session was not found.
+catalog.session.title_required | Validation | A session needs a title.
+core.concurrency.conflict | Conflict | The resource was changed by someone else. Reload it and try again.
+core.currency.unknown | Validation | '{Code}' is not an ISO 4217 currency code.
+core.date_range.end_before_start | Validation | A date range cannot end before it starts.
+core.dependency.unavailable | Unavailable | A service this request needs is not available. Try again later.
+core.email_address.invalid | Validation | The email address is not valid.
+core.enumeration.unknown_code | Validation | '{Code}' is not a code of {Enumeration}.
+core.money.currency_mismatch | Validation | Amounts in {Left} and {Right} cannot be combined.
+core.percentage.out_of_range | Validation | A percentage is between 0 and 100.
+core.period.end_before_start | Validation | A period cannot end before it starts.
+core.uninitialised | Failure | The result was not initialised.
+core.unit_of_work.event_depth_exceeded | Failure | Domain events kept raising further events beyond the limit of {Limit} rounds.
