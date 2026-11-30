@@ -14,6 +14,7 @@ static YAF.Testing.ResultAssert.ShouldSucceed<T>(this YAF.Core.Results.Result<T>
 static YAF.Testing.StateMachineAssert.IsWellFormed<TState, TTrigger>(YAF.Domain.StateMachines.StateMachine<TState, TTrigger>! machine, TState initial, System.Collections.Generic.IReadOnlyCollection<TState>! finals) -> void
 static YAF.Testing.SyntheticData.Email(int index, string! role = "attendee") -> string!
 static YAF.Testing.SyntheticData.Name(int index, string! role = "Attendee") -> string!
+static YAF.Testing.YafArchitectureRules.For(params System.Reflection.Assembly![]! assemblies) -> YAF.Testing.YafArchitectureRuleSet!
 YAF.Testing.AggregateAssert
 YAF.Testing.Approvals
 YAF.Testing.DomainEventAssert
@@ -58,6 +59,10 @@ YAF.Testing.TestIds
 YAF.Testing.TestIds.Next<TId>() -> TId
 YAF.Testing.TestIds.NextGuid() -> System.Guid
 YAF.Testing.TestIds.TestIds(int seed = 1) -> void
+YAF.Testing.YafArchitectureRuleSet
+YAF.Testing.YafArchitectureRuleSet.Check() -> void
+YAF.Testing.YafArchitectureRuleSet.Violations() -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Testing.YafArchitectureRules
 YAF.Testing.YafAssertionException
 YAF.Testing.YafAssertionException.YafAssertionException() -> void
 YAF.Testing.YafAssertionException.YafAssertionException(string! message) -> void

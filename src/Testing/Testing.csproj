@@ -18,6 +18,11 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
+  <!-- YafArchitectureRules is built on ArchUnitNET (15 §3, ADR-0033); no ArchUnitNET type appears in a public signature. -->
+  <ItemGroup>
+    <PackageReference Include="TngTech.ArchUnitNET" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Testing.Tests" />
   </ItemGroup>
