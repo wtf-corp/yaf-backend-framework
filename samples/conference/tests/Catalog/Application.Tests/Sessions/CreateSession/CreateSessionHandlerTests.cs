@@ -12,10 +12,10 @@ public sealed class CreateSessionHandlerTests
     public CreateSessionHandlerTests() => _sessions = new InMemorySessionRepository(_tracker);
 
     [Fact]
-    public async Task Handle_Valid_StoresTheSession()
+    public async Task Handle_Valid_StoresTheSessionAsync()
     {
         var handler = new CreateSessionHandler(_sessions);
-        var command = new CreateSessionCommand(new CreateSessionCommand.Input("Domain modelling", 30, "talk", 49.00m, "EUR"));
+        var command = new CreateSessionCommand("Domain modelling", 30, "talk", 49.00m, "EUR");
 
         var response = (await handler.HandleAsync(command, TestContext.Current.CancellationToken)).ShouldSucceed();
 
@@ -27,5 +27,17 @@ public sealed class CreateSessionHandlerTests
         stored.Price.Amount.Should().Be(49.00m);
         stored.Price.Currency.Code.Should().Be("EUR");
         stored.Schedule.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Handle_BlankTitle_FailsAndStoresNothingAsync()
+    {
+        var handler = new CreateSessionHandler(_sessions);
+        var command = new CreateSessionCommand(" ", 30, "talk", 49.00m, "EUR");
+
+        var result = await handler.HandleAsync(command, TestContext.Current.CancellationToken);
+
+        result.ShouldFailWith(Session.Errors.TitleRequired);
+        _sessions.Stored.Should().BeEmpty();
     }
 }
