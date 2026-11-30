@@ -74,8 +74,8 @@ internal sealed partial class SeatData : Seat.IMemento;
 internal sealed class SessionRepository(CatalogDbContext db, IAggregateTracker tracker)
     : AggregateRepository<Session, SessionId, SessionData, Session.IMemento>(db, tracker), ISessionRepository
 {
-    protected override IQueryable<SessionData> WithChildren(IQueryable<SessionData> set)
-        => set.Include(x => x.SeatRows);
+    protected override IQueryable<SessionData> WithChildren(IQueryable<SessionData> source)
+        => source.Include(x => x.SeatRows);
 
     public ValueTask<IReadOnlyList<Session>> ListOpenAsync(DateTimeOffset now, Page page, CancellationToken ct)
         => ListAsync(new OpenSessions(now), page, ct);
