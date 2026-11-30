@@ -1,10 +1,12 @@
 # Testing
 
-`YAF.Testing` holds the helpers a domain test needs: assertions on results, approval files, memento round trips, raised events, aggregate invariants and state machines, and a clock the test moves by hand. A domain test project references `YAF.Testing` and, through it, `YAF.Domain` and `YAF.Core`. It needs no host, no container and no database.
+`YAF.Testing` holds the helpers of tests that need no host: assertions on results, approval files, memento round trips, raised events, aggregate invariants and state machines, a clock the test moves by hand, fakes of the application ports, deterministic ids, synthetic personal data, the approval of an error catalogue and the architecture rules. A domain or application test project references `YAF.Testing` and, through it, `YAF.Application`, `YAF.Domain` and `YAF.Core`. It needs no host, no container and no database.
+
+`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container and a web application factory that runs the app in memory over a database of its own. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
-What the package holds today is what the domain needs. The fakes of the ports (execution context, unit of work, publishers, repositories, key and field protection) come with the milestone of the port they fake, from the application pipeline on; the architecture rules, deterministic test ids and synthetic data generators follow, and so do `[Control]` and `LogAssert`. `YAF.Testing.Integration`, with the web application factory and the database containers, comes with the first service that runs over HTTP and PostgreSQL.
+The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake, and so do `[Control]` and `LogAssert`. Until the authentication milestone, a request in the web application factory gets its execution context from [`ActAs`](#the-execution-context-of-a-request), not from a signed token.
 
 The snippets come from the tests of `YAF.Testing` itself, which use a small booking model: the aggregate `Booking` with the child entity `BookingLine`, and the data classes `BookingData` and `BookingLineData` that implement their memento interfaces.
 
@@ -44,7 +46,16 @@ Every entity writes its state into a memento in `Snapshot` and reads it back in 
 - A failure names the path of the first member that differs, such as `Lines[<id>].Quantity`, and no value.
 - Give the entity a value in every member, so that a member the restore forgets differs from its default. Run the test again with the nullable members `null`.
 
-The factory is usually the data class that infrastructure declares for the memento interface. A parameterless `RoundTrips<T>()` over the generated data class comes with the `[MementoData]` generator, together with the persistence layer.
+The factory is usually the data class that infrastructure declares for the memento interface.
+
+### From the generated data class
+
+`MementoAssert.RoundTrips<TData>()` starts from the data class instead of from an entity, usually the one `[MementoData]` generates: `MementoAssert.RoundTrips<SessionData>()`. It creates a `TData`, fills every member the domain owns with a distinct value that is not the default, restores the entity that declares the memento interface with its static `Restore`, snapshots that entity into a second `TData` and compares the two as the overload with an entity does.
+
+- The entity is the type in which the memento interface of `TData` is nested. A data class without such an interface fails naming the data class.
+- The filled member types are the primitives, typed ids, enums, smart enumerations, the value objects of `YAF.Domain.ValueObjects` and their nullable forms. Each child collection gets one child from the memento's factory method, filled the same way.
+- The members that persistence fills, the tenant, the stamps and the deletion, keep their default and are not round-tripped.
+- A member of another type fails naming the member. Round-trip that memento with the overload that takes an entity and a memento factory.
 
 ## Events and invariants
 
@@ -68,6 +79,58 @@ Domain code takes time as a value; code outside the domain reads it from a `Time
 
 [!code-csharp[](../../tests/Testing.Tests/TestClockTests.cs#test-clock)]
 
+## Application fakes
+
+An application test runs a handler or a middleware with fakes of the ports it depends on, without a host:
+
+- <xref:YAF.Testing.FakeExecutionContext> is an execution context and its own accessor. `ForUser(user, tenant)` acts as a user, `ForSystem(reason, tenant, initiator)` as the system, and `WithCorrelation(id)` returns a copy with another correlation id. Its origin is `test`.
+- <xref:YAF.Testing.FakeUnitOfWork> runs the work and counts what a real unit of work would do: `Commits` for a success, `Rollbacks` for a failed result of the work or of a domain event handler. It has no transaction, so a rollback undoes nothing. An exception propagates and counts neither.
+- Given an `IAggregateTracker` and an `IDomainEventPublisher`, `FakeUnitOfWork` also runs the rounds of domain events before it counts the commit, and `Rounds` lists how many events each round published. Events still raised after the tenth round fail the work with `ApplicationErrors.DomainEventDepthExceeded`. The parameterless constructor publishes nothing.
+- <xref:YAF.Testing.InMemoryRepository%602> keeps aggregates in memory by id. Derive one per aggregate that also implements the application's repository interface. It tracks every aggregate it adds, finds, updates or removes, so a `FakeUnitOfWork` given the same tracker publishes their events. It keeps the instances themselves and checks no version; `Stored` lists them.
+- <xref:YAF.Testing.TestIds> gives version 7 UUIDs that are the same on every run: `NextGuid()`, or `Next<TId>()` for a typed id. Two instances with the same seed give the same sequence.
+- <xref:YAF.Testing.SyntheticData> gives personal data that is obviously fake: `Email(1)` is `attendee-0001@example.test` and `Name(2, "Speaker")` is `Speaker 0002`.
+
+None of the fakes is thread-safe.
+
+## The error catalogue
+
+Clients match on error codes, so a changed code is a breaking change. <xref:YAF.Testing.ErrorCatalogAssert>`.MatchesApproved(assemblies)` compares the errors the given assemblies declare with the approved file `errors.approved.txt` next to the calling test. Each error is one line `<code> | <Kind> | <template>`, ordered by code, and the comparison is the one of [approval files](#approval-files), received file included.
+
+- Pass every assembly whose errors a client of the service can receive: the service's own and YAF's, whose codes start with `core.`.
+- An assembly's errors are read from the error registry that its `[YafService]` attribute names; the generator emits both in a project that sets `YafServiceCode`. An assembly without the attribute adds nothing.
+- Two errors with one code fail before any file is compared, naming the code and the type and field of each declaration.
+- The optional `name` replaces `errors` in the file name.
+- The test project sets `DeterministicSourcePaths` to `false`, as for every approval test.
+
+## Architecture rules
+
+<xref:YAF.Testing.YafArchitectureRules>`.For(assemblies)` returns a <xref:YAF.Testing.YafArchitectureRuleSet> over an app's assemblies: its layers and its test assemblies. `Check()` fails listing every violation, one per line; `Violations()` returns the same lines without failing. `For` with no assembly throws, so a check cannot pass without checking anything. The rules are built on ArchUnitNET.
+
+- A layer is the last part of an assembly's name: `.Domain`, `.Application`, `.Infrastructure` or `.Api`, from the inside out. A layer references only inner layers, and nothing references an Api assembly.
+- A domain assembly references only `YAF.Core`, `YAF.Domain` and `System.*`.
+- Only test assemblies, whose names end in `Tests`, reference a `YAF.Testing` package.
+- Aggregate roots have no public constructor and no public setter.
+- Domain events are records named with a past-tense verb that carry no aggregate type.
+- Handlers, validators, repositories and middleware are `internal sealed`. Middleware in an assembly whose name starts with `YAF.` may be public, so that an app can name it when it orders its pipeline.
+
+Only the references that the compiled assembly records count: those whose types it uses. A class is recognised by the YAF contract it implements, a repository by a name ending in `Repository`; abstract classes are not checked.
+
+## Integration tests
+
+<xref:YAF.Testing.Integration.YafPostgreSqlFixture> starts one PostgreSQL container, image `postgres:19`, for the tests that share it, usually an xUnit collection. `CreateDatabaseAsync(name)` creates a database of the caller's own and returns its connection string. The superuser's password is generated for each fixture. Docker must be running.
+
+<xref:YAF.Testing.Integration.YafWebApplicationFactory%602> starts the app in memory. `TEntryPoint` is a type in the app's assembly, usually its `Program`; `TDbContext` is the app's context, registered with `AddYafPostgres`. The constructor takes the name of the app's connection string: `new YafWebApplicationFactory<Program, CatalogDbContext>("catalog")`, or a derived class that passes it, used as an xUnit class fixture.
+
+- Before the first test, `InitializeAsync` starts a container, creates a database, sets `ConnectionStrings:<connectionName>` to it, starts the app and applies the context's migrations once with `MigrateAsync`.
+- The app runs in the Development environment, with the directory of `TEntryPoint`'s assembly as its content root. Starting it in the Production environment throws.
+- The app reads the factory's `Clock`, a <xref:YAF.Testing.TestClock>, instead of its own `TimeProvider`.
+- `NewTenant()` returns a tenant no other call returned. Tests isolate their data by a tenant of their own, not by cleaning the database.
+- A derived factory that overrides `ConfigureWebHost` calls the base method.
+
+### The execution context of a request
+
+`ActAs(user, tenant)` makes every later in-process request run with an execution context whose actor is that user and whose tenant is that tenant, with origin `test` and a new correlation id. A later call replaces the earlier one. Before any call a request has no execution context, so work that needs one throws `MissingExecutionContextException`: the request fails closed. No authentication handler is involved. The authentication milestone replaces `ActAs` with signed test tokens.
+
 ## Rules
 
 1. Assert on error **codes** with `ResultAssert`, never on error messages.
@@ -78,14 +141,17 @@ Domain code takes time as a value; code outside the domain reads it from a `Time
 6. Every state machine has an `IsWellFormed` test that names its initial and final states.
 7. Time in a test comes from a `TestClock` or a fixed value, never from the system clock.
 8. Test data that looks like personal data is obviously fake (`attendee-0001@example.test`).
-9. A domain test project references `YAF.Testing` and nothing from ASP.NET Core, EF Core or a container library.
+9. A domain test project references `YAF.Testing` and nothing from ASP.NET Core, EF Core or a container library. Only integration test projects reference `YAF.Testing.Integration`.
+10. Every service has an `ErrorCatalogAssert` test over its own assemblies and YAF's, and an architecture test with `YafArchitectureRules`.
+11. Every data class that `[MementoData]` generates has a `RoundTrips<TData>()` test.
+12. An integration test uses a tenant of its own from `NewTenant()` and calls `ActAs` before a request that needs an execution context.
 
 ## Configuration
 
-`YAF.Testing` has no options and no configuration keys. The one setting is the MSBuild property `<DeterministicSourcePaths>false</DeterministicSourcePaths>` in a `PropertyGroup` of a test project that uses approval files, explained in [`DeterministicSourcePaths`](#deterministicsourcepaths).
+`YAF.Testing` and `YAF.Testing.Integration` have no options and no configuration keys; the factory sets the app's connection string itself. The one setting is the MSBuild property `<DeterministicSourcePaths>false</DeterministicSourcePaths>` in a `PropertyGroup` of a test project that uses approval files, explained in [`DeterministicSourcePaths`](#deterministicsourcepaths).
 
 ## Testing it
 
-Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
+Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval and the architecture rules are tested there too. The container fixture, the web application factory and `ActAs` are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
 
 [!code-csharp[](../../tests/Domain.Tests/Mementos/OrderMementoTests.cs#round-trip-test)]
