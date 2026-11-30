@@ -173,3 +173,15 @@ dotnet_diagnostic.CA1716.severity = none
 [src/Application/Context/Principal.cs]
 # CA1724: 04 §7 names the type Principal (also the last part of System.Security.Principal). Plan 0013 T1 (specs/0013-thin-slice/plan.md, research §4).
 dotnet_diagnostic.CA1724.severity = none
+
+[tests/Domain.Tests/Aggregates/AggregateStateSyncTests.cs]
+# YAF2011: the test calls IAggregateStateSync.SyncVersion on purpose, to prove that it sets the aggregate's version (T6); YAF2011 is a warning an app may quieten. Owner's decision of 2026-11-26 on deviation 11 (specs/0013-thin-slice/plan.md, T36).
+dotnet_diagnostic.YAF2011.severity = none
+
+[tests/Persistence.EfCore.PostgreSql.Tests/Repositories/AggregateRepositoryForgeryTests.cs]
+# YAF2011: the test forges a version with IAggregateStateSync.SyncVersion to prove that a forged version is refused (T46); YAF2011 is a warning an app may quieten. Owner's decision of 2026-11-26 on deviation 11 (specs/0013-thin-slice/plan.md, T36).
+dotnet_diagnostic.YAF2011.severity = none
+
+[tests/Persistence.EfCore.PostgreSql.Tests/ForgedVersionTests.cs]
+# YAF2011: the test forges a version with IAggregateStateSync.SyncVersion to prove that a forged version is refused (T52); YAF2011 is a warning an app may quieten. Owner's decision of 2026-11-26 on deviation 11 (specs/0013-thin-slice/plan.md, T36).
+dotnet_diagnostic.YAF2011.severity = none
