@@ -1,18 +1,23 @@
 # Analyzers
 
-`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs, and an error that is not declared once, in a catalogue, with a valid and unique code.
+`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; and a request or handler that the dispatcher cannot run as declared.
 
 Each diagnostic has the id `YAF`, the number of the specification file of its area and a three-digit sequence: `YAF2009` belongs to the domain, `YAF3001` to results and errors. A diagnostic of severity Error fails the build. A Warning fails it too where warnings are treated as errors, as in YAF itself.
 
-A diagnostic marks code to change. Fix the code as described below; do not silence the diagnostic.
+A diagnostic marks code to change. Fix the code as described below; do not silence the diagnostic. The one exception is a deliberate call that `YAF2011` reports, as its section says.
 
 | Id | Category | Severity | Title |
 |---|---|---|---|
 | [`YAF2009`](#yaf2009) | `YAF.Ids` | Warning | Raw Guid id parameter |
+| [`YAF2010`](#yaf2010) | `YAF.Mementos` | Error | Invalid memento data class |
+| [`YAF2011`](#yaf2011) | `YAF.Domain` | Warning | Aggregate version set outside persistence |
 | [`YAF3001`](#yaf3001) | `YAF.Errors` | Error | Error created outside an error catalogue |
 | [`YAF3002`](#yaf3002) | `YAF.Errors` | Error | Two errors have the same code |
 | [`YAF3003`](#yaf3003) | `YAF.Errors` | Warning | Message placeholder without an argument |
 | [`YAF3004`](#yaf3004) | `YAF.Errors` | Error | Error code cannot be computed or is invalid |
+| [`YAF4001`](#yaf4001) | `YAF.Application` | Error | Request result type is not a result |
+| [`YAF4002`](#yaf4002) | `YAF.Application` | Warning | Dispatcher used inside a handler |
+| [`YAF4005`](#yaf4005) | `YAF.Application` | Error | Two handlers for one request |
 
 ## YAF2009
 
@@ -23,6 +28,31 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 **Example.** A public method `Register(Guid sessionId)` is reported. `Register(SessionId sessionId)`, where `SessionId` is a typed id, is not.
 
 **How to fix it.** Declare a typed id for the aggregate with <xref:YAF.Core.Ids.TypedIdAttribute> and use it as the parameter type. Each aggregate type has its own id type; do not reuse one across aggregates.
+
+## YAF2010
+
+**Invalid memento data class.** Error. Message: "The memento data class '{0}' {1}", where the second part says what is wrong:
+
+- "is not partial";
+- "implements no memento interface";
+- "implements more than one memento interface: '…'";
+- "needs a [MementoData] class for the child memento interface '…'".
+
+**What it reports.** A class marked with <xref:YAF.Persistence.EfCore.MementoDataAttribute> whose members the generator cannot emit: one that is not `partial`, and one that does not name exactly one memento interface, <xref:YAF.Domain.Mementos.IEntityMemento> or an interface that derives from it, in its base list. A class that names one is reported once for each child memento interface, the item type of a collection (`IList<Seat.IMemento> Seats { get; }`) or the return type of a factory (`Seat.IMemento NewSeat()`) of that memento interface, that no `[MementoData]` class of the same project implements. A child member that the class implements itself, in its other partial part, needs no such class. The generator skips such a class, or such a child member. Only reported in a project that references `YAF.Persistence.EfCore`.
+
+**Example.** A data class `SessionData` declared as `[MementoData] public class SessionData : Session.IMemento` is reported because it is not `partial`. Declared `partial`, it is reported while `Session.IMemento` has `IList<Seat.IMemento> Seats { get; }` and the project has no `[MementoData]` class for `Seat.IMemento`.
+
+**How to fix it.** Declare the class `partial` and let it name exactly one memento interface. Give each child memento interface its own `[MementoData]` partial class in the same project, or implement the child member in the class's other partial part. See [Domain](domain.md#mementos) for memento interfaces.
+
+## YAF2011
+
+**Aggregate version set outside persistence.** Warning. Message: "IAggregateStateSync.SyncVersion is called in '{0}'; only the YAF.Persistence packages set an aggregate's version", with the name of the calling assembly.
+
+**What it reports.** Each call of `SyncVersion` of <xref:YAF.Domain.IAggregateStateSync>, on a value of that interface or through a cast to it, in a project whose assembly name does not start with `YAF.Persistence.`. After each flush the unit of work copies the saved version into the aggregate; no other code sets it. The concurrency check does not trust a version set this way, so a forged version makes the next save fail. Generated code is not reported.
+
+**Example.** `((IAggregateStateSync)session).SyncVersion(version)` in an application or test project is reported. The same call in `YAF.Persistence.EfCore` is not.
+
+**How to fix it.** Remove the call; the version comes from the save. `YAF2011` is a warning so that an app with a reason can quieten it. Where a call is deliberate, as in a test that proves that a forged version is refused, set `dotnet_diagnostic.YAF2011.severity = none` in an `.editorconfig` section for that one file, with a comment that says why.
 
 ## YAF3001
 
@@ -73,3 +103,35 @@ An analyzer sees one compilation only. The same code declared in two assemblies 
 **Example.** In a project without `YafServiceCode`, `Error.NotFound("Session was not found.")` on a catalogue field with no `[ErrorCode]` is reported; with `<YafServiceCode>catalog</YafServiceCode>` its code is `catalog.session.not_found`. The same field with `[ErrorCode("Catalog.Session.Missing")]` is reported in any project, because of its capitals, and so is a field initialised by `new ErrorDescriptor("Catalog.Session.Missing", ErrorKind.NotFound, "Session was not found.")`.
 
 **How to fix it.** Set `<YafServiceCode>` in the project file to one lower-case segment, for example `catalog` (see [Results and errors](results-and-errors.md#configuration)). Correct an `[ErrorCode]` code, or the `code` argument of `new ErrorDescriptor(…)`, to the rules above. A default code that breaks them, for example one longer than 100 characters, is fixed with a shorter field or type name, or with an `[ErrorCode]` code.
+
+## YAF4001
+
+**Request result type is not a result.** Error. Message: "The request '{0}' has the result type '{1}', which is neither Result nor Result<T>".
+
+**What it reports.** A class or struct that implements <xref:YAF.Application.IRequest%601>, directly or through <xref:YAF.Application.ICommand%601> or <xref:YAF.Application.IQuery%601>, with a result type that is neither <xref:YAF.Core.Results.Result> nor <xref:YAF.Core.Results.Result%601>. Middleware inspects the outcome of every request, so every request returns a result. An interface, which passes its result type on to the types that implement it, a stream query (<xref:YAF.Application.IStreamQuery%601>), which is not a request, and generated code are not reported. Only reported in a project that references `YAF.Application`.
+
+**Example.** A query `GetSessionTitle` declared as `IQuery<string>` is reported. Declared as `IQuery<Result<string>>`, it is not.
+
+**How to fix it.** Declare the request as `ICommand` or `IQuery` of `Result` or `Result<T>`, and return a failure as a result with an error of a catalogue. See [Results and errors](results-and-errors.md#error-catalogues).
+
+## YAF4002
+
+**Dispatcher used inside a handler.** Warning. Message: "The handler '{0}' takes IDispatcher through '{1}'", with the name of the parameter, field or property.
+
+**What it reports.** Each constructor parameter, field or property of type <xref:YAF.Application.IDispatcher> that a class or struct implementing <xref:YAF.Application.IRequestHandler%602> or <xref:YAF.Application.IDomainEventHandler%601> declares. A handler does not dispatch other requests. Entry points, such as endpoints, consumers and jobs, dispatch and are not reported, nor is generated code. Only reported in a project that references `YAF.Application`.
+
+**Example.** A request handler `RegisterAttendeeHandler` with a constructor parameter `IDispatcher dispatcher` is reported at `dispatcher`. A minimal API endpoint that takes `IDispatcher` is not.
+
+**How to fix it.** Compose the requests in the entry point, an endpoint, a consumer or a job, or raise a domain event.
+
+## YAF4005
+
+**Two handlers for one request.** Error. Message: "The request '{0}' is handled by '{1}' and also by '{2}'", where the last part names every other handler.
+
+**What it reports.** Two or more classes or structs of one project that implement <xref:YAF.Application.IRequestHandler%602> or <xref:YAF.Application.IStreamQueryHandler%602> for the same request or stream query. The dispatcher runs exactly one handler per request type. Each of the handlers is reported. Only the handlers that the generated registry registers are counted: not an abstract type, a generic type, a type nested in a generic type or a type that the whole assembly cannot access, such as a private nested class, nor a handler whose request, result or item type the whole assembly cannot access. Only reported in a project that references `YAF.Application`.
+
+**Example.** `RegisterAttendeeHandler` and `QuickRegisterHandler`, both implementing `IRequestHandler<RegisterAttendee, Result<RegistrationId>>`, are both reported. An abstract base class that implements the contract and the one handler derived from it are one handler.
+
+**How to fix it.** Keep one handler per request: remove the others, or give each its own request.
+
+An analyzer sees one compilation only. The same request handled in two assemblies of a service, and a request declared in a registered assembly that no registered assembly handles, stop the host at startup instead.
