@@ -10,6 +10,7 @@ namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 /// </summary>
 /// <param name="options">The options <c>AddYafPostgres</c> registers.</param>
 /// <param name="services">What YAF's interceptors need.</param>
+#region context
 public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options, IYafDbContextServices services) : YafDbContext(options, services)
 {
     /// <summary>Gets the stored sessions.</summary>
@@ -23,3 +24,4 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options,
         modelBuilder.ApplyYafModel(this);
     }
 }
+#endregion

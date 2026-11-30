@@ -8,6 +8,7 @@ namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence.Configuratio
 /// Maps sessions to the table <c>sessions</c>. YAF's conventions map the typed members (05 §1) and name the columns; this sets only what
 /// they cannot know.
 /// </summary>
+#region entity-configuration
 internal sealed class SessionDataConfiguration : IEntityTypeConfiguration<SessionData>
 {
     /// <summary>The longest title; the create-session validator allows no longer one.</summary>
@@ -20,3 +21,4 @@ internal sealed class SessionDataConfiguration : IEntityTypeConfiguration<Sessio
         builder.Property(session => session.Title).HasMaxLength(TitleMaxLength);
     }
 }
+#endregion

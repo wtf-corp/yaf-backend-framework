@@ -22,9 +22,11 @@ public static class InfrastructureModule
     {
         ArgumentNullException.ThrowIfNull(builder);
 
+        #region registration
         builder.AddYafPostgres<CatalogDbContext>("catalog");
         builder.Services.TryAddScoped<ISessionRepository, SessionRepository>();
         builder.Services.TryAddScoped<ISessionReadModel, SessionReadModel>();
+        #endregion
         return builder;
     }
 }

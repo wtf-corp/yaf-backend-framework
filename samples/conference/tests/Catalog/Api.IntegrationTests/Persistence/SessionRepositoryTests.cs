@@ -25,6 +25,7 @@ public sealed class SessionRepositoryTests(YafPostgreSqlFixture postgres) : ICla
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = TenantId.New();
 
+    #region repository-test
     [Fact]
     public async Task Add_ThenFind_RestoresTheSessionAsync()
     {
@@ -45,6 +46,7 @@ public sealed class SessionRepositoryTests(YafPostgreSqlFixture postgres) : ICla
 
         found.Should().BeEquivalentTo(new { session.Id, session.Title, session.Capacity, session.Status, session.Format, session.Price, session.Schedule });
     }
+    #endregion
 
     // What one unit of work sees: the catalog registered as the service registers it, for one tenant.
     private sealed class CatalogScope : IDisposable
