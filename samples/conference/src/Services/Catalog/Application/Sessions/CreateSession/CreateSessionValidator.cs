@@ -8,6 +8,7 @@ namespace YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 /// <summary>Checks the shape of <see cref="CreateSessionCommand"/>; the session itself checks its invariants.</summary>
 internal sealed class CreateSessionValidator : Validator<CreateSessionCommand>
 {
+    #region validator
     public CreateSessionValidator()
     {
         Rule(x => x.Title).NotEmpty(Session.Errors.TitleRequired).MaxLength(200, Errors.TitleTooLong);
@@ -16,6 +17,7 @@ internal sealed class CreateSessionValidator : Validator<CreateSessionCommand>
         Rule(x => x.Price).Must(price => price >= 0m, Errors.PriceNegative);
         Rule(x => x.Currency).Must(code => code is not null && Currency.FromCode(code).IsSuccess, Errors.UnknownCurrency);
     }
+    #endregion
 
     /// <summary>The errors of the input of <see cref="CreateSessionCommand"/>.</summary>
     internal sealed class Errors : IErrorCatalog

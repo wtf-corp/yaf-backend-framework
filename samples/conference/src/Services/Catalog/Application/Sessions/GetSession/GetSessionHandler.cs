@@ -5,6 +5,7 @@ using YAF.Samples.Conference.Catalog.Domain.Sessions;
 namespace YAF.Samples.Conference.Catalog.Application.Sessions.GetSession;
 
 /// <summary>Reads the session from the read model; the query transaction around it is the pipeline's (04 §3).</summary>
+#region query-handler
 internal sealed class GetSessionHandler(ISessionReadModel sessions)
     : IRequestHandler<GetSessionQuery, Result<GetSessionResponse>>
 {
@@ -14,3 +15,4 @@ internal sealed class GetSessionHandler(ISessionReadModel sessions)
         return session is null ? Session.Errors.NotFound : session;
     }
 }
+#endregion

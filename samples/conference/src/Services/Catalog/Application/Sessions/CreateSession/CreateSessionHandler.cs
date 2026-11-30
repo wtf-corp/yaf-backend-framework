@@ -6,6 +6,7 @@ using YAF.Samples.Conference.Catalog.Domain.Sessions;
 namespace YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 
 /// <summary>Creates the session and adds it to the repository; the unit of work stores it.</summary>
+#region command-handler
 internal sealed class CreateSessionHandler(ISessionRepository sessions)
     : IRequestHandler<CreateSessionCommand, Result<CreateSessionResponse>>
 {
@@ -28,3 +29,4 @@ internal sealed class CreateSessionHandler(ISessionRepository sessions)
         return new CreateSessionResponse(session.Value.Id);
     }
 }
+#endregion
