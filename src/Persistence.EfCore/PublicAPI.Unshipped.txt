@@ -20,6 +20,7 @@ YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.Add
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.AggregateRepository(YAF.Persistence.EfCore.YafDbContext! db, YAF.Application.UnitOfWork.IAggregateTracker! tracker) -> void
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.AnyAsync(YAF.Domain.Specifications.Specification<TMemento>! specification, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.FindAsync(TId id, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TAggregate?>
+YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.ListAsync(YAF.Domain.Specifications.Specification<TMemento>! specification, YAF.Persistence.EfCore.Paging.Page page, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<TAggregate!>!>
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.RemoveAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.UpdateAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Persistence.EfCore.Conventions.EnumerationConverter<TEnumeration>
@@ -43,6 +44,32 @@ YAF.Persistence.EfCore.OwnedEntityData.OwnedEntityData() -> void
 YAF.Persistence.EfCore.IYafDbContextServices
 YAF.Persistence.EfCore.IYafDbContextServices.ExecutionContext.get -> YAF.Application.Context.IExecutionContextAccessor!
 YAF.Persistence.EfCore.IYafDbContextServices.TimeProvider.get -> System.TimeProvider!
+YAF.Persistence.EfCore.Paging.Page
+YAF.Persistence.EfCore.Paging.Page.Deconstruct(out int Offset, out int Limit) -> void
+YAF.Persistence.EfCore.Paging.Page.Equals(YAF.Persistence.EfCore.Paging.Page other) -> bool
+YAF.Persistence.EfCore.Paging.Page.Limit.get -> int
+YAF.Persistence.EfCore.Paging.Page.Limit.init -> void
+YAF.Persistence.EfCore.Paging.Page.Offset.get -> int
+YAF.Persistence.EfCore.Paging.Page.Offset.init -> void
+YAF.Persistence.EfCore.Paging.Page.Page() -> void
+YAF.Persistence.EfCore.Paging.Page.Page(int Offset, int Limit) -> void
+YAF.Persistence.EfCore.Paging.PagedList<T>
+YAF.Persistence.EfCore.Paging.PagedList<T>.<Clone>$() -> YAF.Persistence.EfCore.Paging.PagedList<T>!
+YAF.Persistence.EfCore.Paging.PagedList<T>.Deconstruct(out System.Collections.Generic.IReadOnlyList<T>! Items, out bool HasMore, out string? NextCursor, out long? TotalCount) -> void
+YAF.Persistence.EfCore.Paging.PagedList<T>.Equals(YAF.Persistence.EfCore.Paging.PagedList<T>? other) -> bool
+YAF.Persistence.EfCore.Paging.PagedList<T>.HasMore.get -> bool
+YAF.Persistence.EfCore.Paging.PagedList<T>.HasMore.init -> void
+YAF.Persistence.EfCore.Paging.PagedList<T>.Items.get -> System.Collections.Generic.IReadOnlyList<T>!
+YAF.Persistence.EfCore.Paging.PagedList<T>.Items.init -> void
+YAF.Persistence.EfCore.Paging.PagedList<T>.NextCursor.get -> string?
+YAF.Persistence.EfCore.Paging.PagedList<T>.NextCursor.init -> void
+YAF.Persistence.EfCore.Paging.PagedList<T>.PagedList(System.Collections.Generic.IReadOnlyList<T>! Items, bool HasMore, string? NextCursor, long? TotalCount) -> void
+YAF.Persistence.EfCore.Paging.PagedList<T>.TotalCount.get -> long?
+YAF.Persistence.EfCore.Paging.PagedList<T>.TotalCount.init -> void
+YAF.Persistence.EfCore.Paging.PagingOptions
+YAF.Persistence.EfCore.Paging.PagingOptions.MaxLimit.get -> int
+YAF.Persistence.EfCore.Paging.PagingOptions.MaxLimit.set -> void
+YAF.Persistence.EfCore.Paging.PagingOptions.PagingOptions() -> void
 YAF.Persistence.EfCore.Specifications.SpecificationTranslator
 YAF.Persistence.EfCore.YafDbContext
 YAF.Persistence.EfCore.YafDbContext.Services.get -> YAF.Persistence.EfCore.IYafDbContextServices!
@@ -50,7 +77,17 @@ YAF.Persistence.EfCore.YafDbContext.YafDbContext(Microsoft.EntityFrameworkCore.D
 YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions
 YAF.Persistence.EfCore.YafModelBuilderExtensions
 abstract YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.WithChildren(System.Linq.IQueryable<TData!>! source) -> System.Linq.IQueryable<TData!>!
+override YAF.Persistence.EfCore.Paging.Page.GetHashCode() -> int
+override YAF.Persistence.EfCore.Paging.PagedList<T>.Equals(object? obj) -> bool
+override YAF.Persistence.EfCore.Paging.PagedList<T>.GetHashCode() -> int
+override YAF.Persistence.EfCore.Paging.PagedList<T>.ToString() -> string!
 override YAF.Persistence.EfCore.YafDbContext.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder! configurationBuilder) -> void
+static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
+static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
+static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
+static YAF.Persistence.EfCore.Paging.PagedList<T>.operator ==(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
 static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
 static YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions.AddYafDbContext<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.YafModelBuilderExtensions.ApplyYafModel(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, YAF.Persistence.EfCore.YafDbContext! context) -> void
+~override YAF.Persistence.EfCore.Paging.Page.Equals(object obj) -> bool
+~override YAF.Persistence.EfCore.Paging.Page.ToString() -> string

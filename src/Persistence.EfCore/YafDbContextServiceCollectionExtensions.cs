@@ -1,11 +1,14 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Context;
 using YAF.Application.UnitOfWork;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Interceptors;
+using YAF.Persistence.EfCore.Paging;
 using YAF.Persistence.EfCore.Tenancy;
 using YAF.Persistence.EfCore.UnitOfWork;
 
@@ -14,6 +17,8 @@ namespace YAF.Persistence.EfCore;
 /// <summary>Registers a <see cref="YafDbContext"/> with YAF's conventions.</summary>
 public static class YafDbContextServiceCollectionExtensions
 {
+    private const string MaxLimitKey = "Paging:MaxLimit";
+
     /// <summary>
     /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that stamp the rows of a save, enforce
     /// their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. It also registers
@@ -38,6 +43,10 @@ public static class YafDbContextServiceCollectionExtensions
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already
     /// registered without it, for example by a plain <c>AddDbContext</c>: that registration would lack YAF's conventions, interceptors and
     /// model check. Register the context with this method alone.
+    /// </para>
+    /// <para>
+    /// It registers <see cref="PagingOptions"/>, read from the key <c>Paging:MaxLimit</c> of the host's configuration when it is set; a value
+    /// that is not a whole number of at least 1 fails startup with a message that names the key.
     /// </para>
     /// </remarks>
     /// <example>
@@ -66,6 +75,17 @@ public static class YafDbContextServiceCollectionExtensions
         services.TryAddScoped<IYafDbContextServices, YafDbContextServices>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork<TContext>>();
         services.TryAddScoped<IQueryTransaction, EfQueryTransaction<TContext>>();
+        services.AddOptions<PagingOptions>()
+            .Configure<IConfiguration>(static (options, configuration) =>
+            {
+                if (configuration[MaxLimitKey] is { } value)
+                {
+                    // A value that is not a whole number becomes 0, which the check below reports with the key.
+                    options.MaxLimit = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var limit) ? limit : 0;
+                }
+            })
+            .Validate(static options => options.MaxLimit >= 1, $"{MaxLimitKey} must be a whole number of at least 1.")
+            .ValidateOnStart();
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
