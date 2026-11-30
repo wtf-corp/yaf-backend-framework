@@ -45,7 +45,7 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// <returns>The aggregate, the same instance on every call in the scope; <see langword="null"/> when none is stored.</returns>
     public async ValueTask<TAggregate?> FindAsync(TId id, CancellationToken ct)
     {
-        if (_loaded.TryGetValue(id, out var loaded))
+        if (TryGetRemembered(id, out var loaded))
         {
             return loaded.Aggregate;
         }
@@ -120,12 +120,25 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     private async ValueTask<TData> ForChangeAsync(TAggregate aggregate, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(aggregate);
-        var data = _loaded.TryGetValue(aggregate.Id, out var loaded)
+        var data = TryGetRemembered(aggregate.Id, out var loaded)
             ? loaded.Data
             : await LoadAsync(aggregate.Id, ct).ConfigureAwait(false) ?? throw new ConcurrencyConflictException();
         return _db.Entry(data).Property<Guid>(nameof(IVersionedMemento.Version)).OriginalValue == aggregate.Version.Value
             ? data
             : throw new ConcurrencyConflictException();
+    }
+
+    // A data object the context no longer tracks, after a retried unit of work cleared the change tracker, is forgotten, so that the
+    // aggregate is loaded again rather than the one the failed attempt changed (05 §5).
+    private bool TryGetRemembered(TId id, out (TData Data, TAggregate Aggregate) loaded)
+    {
+        if (_loaded.TryGetValue(id, out loaded) && _db.Entry(loaded.Data).State is not EntityState.Detached)
+        {
+            return true;
+        }
+
+        _loaded.Remove(id);
+        return false;
     }
 
     private TAggregate Remember(TData data, TAggregate aggregate)
