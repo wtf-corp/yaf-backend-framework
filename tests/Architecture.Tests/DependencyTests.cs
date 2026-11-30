@@ -66,7 +66,7 @@ public sealed class DependencyTests
     {
         var references = ReferencedAssemblyNames("YAF.Testing");
 
-        references.Should().Contain("YAF.Domain").And.OnlyContain(name => IsAllowedForTesting(name));
+        references.Should().Contain("YAF.Domain").And.OnlyContain(name => IsAllowedForTesting(name) || name == "ArchUnitNET"); // ADR-0033
     }
 
     [Fact]
