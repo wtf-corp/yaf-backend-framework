@@ -32,10 +32,13 @@ internal sealed class CourseScope : IDisposable
         _services = builder.Services.BuildServiceProvider();
         _scope = _services.CreateScope();
         Context = _scope.ServiceProvider.GetRequiredService<CourseContext>();
-        Repository = new CourseRepository(Context, _scope.ServiceProvider.GetRequiredService<IAggregateTracker>());
+        Tracker = _scope.ServiceProvider.GetRequiredService<IAggregateTracker>();
+        Repository = new CourseRepository(Context, Tracker);
     }
 
     public CourseContext Context { get; }
+
+    public IAggregateTracker Tracker { get; }
 
     public ICourseRepository Repository { get; }
 
