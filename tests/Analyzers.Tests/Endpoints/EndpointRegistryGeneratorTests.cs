@@ -135,6 +135,52 @@ public sealed class EndpointRegistryGeneratorTests
         Routes(Registry(secondResult)).Should().Equal("/speakers");
     }
 
+    [Fact]
+    public async Task Registry_MapHelper_RequiresAParameterlessConstructor()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            internal sealed class ListSessions : IEndpoint
+            {
+                public static void Map(IEndpointRouteBuilder routes) => routes.MapGet("/sessions", context => Task.CompletedTask);
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var helper = Registry(result).GetType().GetMethod("MapEndpoint", BindingFlags.NonPublic | BindingFlags.Static);
+        helper.Should().NotBeNull();
+        helper!.GetGenericArguments().Single().GenericParameterAttributes
+            .Should().HaveFlag(GenericParameterAttributes.DefaultConstructorConstraint);
+    }
+
+    [Fact]
+    public async Task EndpointWithoutPublicParameterlessConstructor_IsStillMapped()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            internal sealed class WithParameter : IEndpoint
+            {
+                public WithParameter(string name) => Name = name;
+                public string Name { get; }
+                public static void Map(IEndpointRouteBuilder routes) => routes.MapGet("/parameter", context => Task.CompletedTask);
+            }
+            public sealed class WithPrivateConstructor : IEndpoint
+            {
+                private WithPrivateConstructor()
+                {
+                }
+                public static void Map(IEndpointRouteBuilder routes) => routes.MapGet("/private", context => Task.CompletedTask);
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        Routes(Registry(result)).Should().Equal("/parameter", "/private");
+    }
+
     private static Task<HarnessResult> RunAsync(string source, string assemblyName = "Snippet", IEnumerable<MetadataReference>? references = null) =>
         GeneratorHarness.RunAsync(source, [new EndpointRegistryGenerator()], assemblyName: assemblyName, references: references);
 
