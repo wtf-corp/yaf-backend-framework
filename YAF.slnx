@@ -22,6 +22,7 @@
     <Project Path="tests/Domain.Tests/Domain.Tests.csproj" />
     <Project Path="tests/Fixtures/ErrorsAlpha/ErrorsAlpha.csproj" />
     <Project Path="tests/Fixtures/ErrorsBeta/ErrorsBeta.csproj" />
+    <Project Path="tests/Fixtures/IntegrationTestApp/IntegrationTestApp.csproj" />
     <Project Path="tests/Http.MinimalApis.Tests/Http.MinimalApis.Tests.csproj" />
     <Project Path="tests/Http.Tests/Http.Tests.csproj" />
     <Project Path="tests/Infrastructure.Tests/Infrastructure.Tests.csproj" />
