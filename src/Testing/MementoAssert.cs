@@ -3,13 +3,15 @@ using System.Reflection;
 using YAF.Core.Ids;
 using YAF.Domain;
 using YAF.Domain.Mementos;
+using YAF.Testing.Mementos;
 
 namespace YAF.Testing;
 
 /// <summary>
 /// Asserts that an entity's hand-written <c>Snapshot</c> and <c>Restore</c> lose nothing: a snapshot, a restore from it and a second
-/// snapshot give two mementos that are equal in every member. A failed assertion throws <see cref="YafAssertionException"/>, whose message
-/// names the path of the first member that differs and never a value.
+/// snapshot give two mementos that are equal in every member. <see cref="RoundTrips{TData}"/> starts from a data class it fills instead of
+/// from an entity. A failed assertion throws <see cref="YafAssertionException"/>, whose message names the path of the first member that
+/// differs and never a value.
 /// </summary>
 /// <example>
 /// <code>
@@ -58,6 +60,75 @@ public static class MementoAssert
                 $"Expected the memento of {typeof(TEntity).Name} to survive Snapshot, Restore and Snapshot unchanged, but {difference}.");
         }
     }
+
+    /// <summary>
+    /// Fills a new <typeparamref name="TData"/> with a distinct value in every member the domain owns, restores the entity that declares its
+    /// memento interface with <c>TEntity.Restore</c>, snapshots that entity into a second <typeparamref name="TData"/>, and compares the two.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The memento interface is the interface of <typeparamref name="TData"/> that is nested in an entity, its originator. Each member the
+    /// domain owns gets a value that is not its type's default and differs from the other members' values: primitives, typed ids, enums,
+    /// smart enumerations, the value objects of <c>YAF.Domain.ValueObjects</c> and their nullable forms. Each child collection gets one
+    /// child from the memento's factory method, filled the same way. The members persistence fills, the tenant, the stamps and the deletion,
+    /// keep their default in both data classes and so are not round-tripped. The two are compared as by the overload that takes an entity.
+    /// </para>
+    /// <para>
+    /// A memento with a member of another type is round-tripped with
+    /// <see cref="RoundTrips{TId, TEntity, TMemento}(Entity{TId, TEntity, TMemento}, Func{TMemento})"/>, from an entity with a value in
+    /// every member.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TData">The data class of an entity's memento interface, usually the one <c>[MementoData]</c> generates.</typeparam>
+    /// <exception cref="YafAssertionException">
+    /// No interface of <typeparamref name="TData"/> is nested in its entity, a member has a type that is not filled, or a member differs
+    /// after the round trip; the message names the data class or the member's path.
+    /// </exception>
+    /// <example>
+    /// <code>
+    /// MementoAssert.RoundTrips&lt;BookingData&gt;();
+    /// </code>
+    /// </example>
+    public static void RoundTrips<TData>()
+        where TData : class, IEntityMemento, new()
+    {
+        var entityBase = OriginatorOf(typeof(TData)) ?? throw new YafAssertionException(
+            $"Cannot find the entity of {typeof(TData).Name}: none of its interfaces is nested in an entity that it is the memento of. "
+            + "Round-trip this memento with MementoAssert.RoundTrips(entity, mementoFactory).");
+        var types = entityBase.GetGenericArguments();
+        var before = new TData();
+        MementoValueFiller.Fill(before, types[2]);
+        var after = new TData();
+        typeof(MementoAssert).GetMethod(nameof(RestoreAndSnapshot), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(types).CreateDelegate<Action<IEntityMemento, IEntityMemento>>()(before, after);
+
+        var difference = Compare(types[2], before, after, string.Empty);
+        if (difference is not null)
+        {
+            throw new YafAssertionException(
+                $"Expected the memento of {types[1].Name}, filled in a {typeof(TData).Name}, to survive Restore and Snapshot unchanged, but {difference}.");
+        }
+    }
+
+    private static void RestoreAndSnapshot<TId, TEntity, TMemento>(IEntityMemento before, IEntityMemento after)
+        where TId : struct, ITypedId<TId>
+        where TEntity : Entity<TId, TEntity, TMemento>, IOriginator<TEntity, TMemento>
+        where TMemento : IEntityMemento =>
+        TEntity.Restore((TMemento)before).Snapshot((TMemento)after);
+
+    // The Entity<TId, TSelf, TMemento> base of the entity in which one of the data class's interfaces is nested as its memento, or null.
+    private static Type? OriginatorOf(Type dataType) =>
+        dataType.GetInterfaces()
+            .Select(contract => (Contract: contract, Entity: EntityBaseOf(contract.DeclaringType)))
+            .Where(pair => pair.Entity?.GetGenericArguments() is [_, var self, var memento]
+                && self == pair.Contract.DeclaringType && memento == pair.Contract)
+            .Select(pair => pair.Entity)
+            .FirstOrDefault();
+
+    private static Type? EntityBaseOf(Type? type) =>
+        type is null ? null
+        : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Entity<,,>) ? type
+        : EntityBaseOf(type.BaseType);
 
     private static string? Compare(Type mementoType, object before, object after, string path)
     {
