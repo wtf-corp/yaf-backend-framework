@@ -12,6 +12,7 @@ namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 /// </summary>
 internal sealed class CatalogDbContextFactory : IDesignTimeDbContextFactory<CatalogDbContext>
 {
+    #region design-time-factory
     public CatalogDbContext CreateDbContext(string[] args)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
@@ -23,6 +24,7 @@ internal sealed class CatalogDbContextFactory : IDesignTimeDbContextFactory<Cata
         // The provider lives as long as the design-time process; the context it returns is disposed by its caller.
         return builder.Services.BuildServiceProvider().GetRequiredService<CatalogDbContext>();
     }
+    #endregion
 
     // Building the model needs an accessor but reads no context; a save, which needs one, fails.
     private sealed class NoExecutionContext : IExecutionContextAccessor

@@ -12,6 +12,7 @@ public sealed class SessionDataTests
 {
     private static readonly DateTimeOffset s_start = new(2027, 3, 4, 9, 0, 0, TimeSpan.Zero);
 
+    #region data-class-test
     [Fact]
     public void RoundTrips_ThroughTheGeneratedClass()
     {
@@ -21,4 +22,5 @@ public sealed class SessionDataTests
 
         MementoAssert.RoundTrips(session, () => new SessionData());
     }
+    #endregion
 }
