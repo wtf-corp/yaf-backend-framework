@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Services/Catalog/Api/Catalog.Api.csproj" />
     <Project Path="src/Services/Catalog/Application/Catalog.Application.csproj" />
     <Project Path="src/Services/Catalog/Domain/Catalog.Domain.csproj" />
     <Project Path="src/Services/Catalog/Infrastructure/Catalog.Infrastructure.csproj" />
