@@ -17,6 +17,7 @@ public sealed class SessionEndpointsTests
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
+    #region create-then-get
     [Fact]
     public async Task CreateSession_ThenGetSession_ReturnsItAsync()
     {
@@ -30,6 +31,7 @@ public sealed class SessionEndpointsTests
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         session.Should().BeEquivalentTo(new { Title = "Event storming", Capacity = 12, Format = "workshop", Price = 120m, Currency = "EUR" });
     }
+    #endregion
 
     [Fact]
     public async Task CreateSession_EmptyTitle_Is400WithTheCodeAsync()
@@ -44,6 +46,7 @@ public sealed class SessionEndpointsTests
         (await CodeOfAsync(response).ConfigureAwait(true)).Should().Be(Session.Errors.TitleRequired.Code);
     }
 
+    #region not-found
     [Fact]
     public async Task GetSession_Unknown_Is404ProblemAsync()
     {
@@ -56,7 +59,9 @@ public sealed class SessionEndpointsTests
         response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
         (await CodeOfAsync(response).ConfigureAwait(true)).Should().Be(Session.Errors.NotFound.Code);
     }
+    #endregion
 
+    #region start-app
     private static async Task<YafWebApplicationFactory<Program, CatalogDbContext>> StartAsync()
     {
         var app = new YafWebApplicationFactory<Program, CatalogDbContext>("catalog");
@@ -64,6 +69,7 @@ public sealed class SessionEndpointsTests
         app.ActAs(UserId.New(), app.NewTenant());
         return app;
     }
+    #endregion
 
     private async Task<string?> CodeOfAsync(HttpResponseMessage response)
     {
