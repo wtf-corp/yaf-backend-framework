@@ -1,9 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Domain;
 using YAF.Domain.Mementos;
 using YAF.Domain.Specifications;
+using YAF.Persistence.EfCore.Paging;
 using YAF.Persistence.EfCore.Specifications;
 
 namespace YAF.Persistence.EfCore;
@@ -107,6 +111,32 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
         _tracker.Track(aggregate);
     }
 
+    /// <summary>
+    /// Returns one page of the aggregates that meet <paramref name="specification"/>, ordered by id, loaded for change with their children,
+    /// and tracks them.
+    /// </summary>
+    /// <param name="specification">The condition, translated with <see cref="SpecificationTranslator"/>.</param>
+    /// <param name="page">The page. Its limit is clamped to [1, <see cref="PagingOptions.MaxLimit"/>] and a negative offset to zero.</param>
+    /// <param name="ct">Cancels the query.</param>
+    /// <returns>The aggregates of the page; an aggregate the scope loaded already is the same instance.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The specification reads a member that is not a mapped property of the data class.</exception>
+    protected async ValueTask<IReadOnlyList<TAggregate>> ListAsync(Specification<TMemento> specification, Page page, CancellationToken ct)
+    {
+        var filter = SpecificationTranslator.Translate<TMemento, TData>(specification);
+        var clamped = page.Clamp(Paging);
+        var rows = await WithChildren(_db.Set<TData>())
+            .Where(filter)
+            .OrderBy(data => EF.Property<Guid>(data, nameof(IEntityMemento.Id)))
+            .Skip(clamped.Offset)
+            .Take(clamped.Limit)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(data => TryGetRemembered(TId.From(data.Id), out var loaded)
+            ? loaded.Aggregate
+            : Remember(data, TAggregate.Restore(data)))];
+    }
+
     /// <summary>Returns whether the store holds an aggregate that meets <paramref name="specification"/>, without loading or tracking one.</summary>
     /// <param name="specification">The condition, translated with <see cref="SpecificationTranslator"/>.</param>
     /// <param name="ct">Cancels the query.</param>
@@ -120,6 +150,12 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// <param name="source">The query of the data class.</param>
     /// <returns>The query that also loads every child of the aggregate.</returns>
     protected abstract IQueryable<TData> WithChildren(IQueryable<TData> source);
+
+    // The constructor takes no options (05 §3), so they come from the application's services the context was created with; an application
+    // that registered none pages with the defaults.
+    private PagingOptions Paging
+        => _db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider
+            ?.GetService<IOptions<PagingOptions>>()?.Value ?? new PagingOptions();
 
     private Task<TData?> LoadAsync(TId id, CancellationToken ct)
     {
