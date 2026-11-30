@@ -19,8 +19,11 @@
     <!-- Assertions in test projects (ADR-0018). Latest stable on nuget.org, checked 2026-11-24. -->
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
     <!-- Roslyn for src/Analyzers (private assets) and tests/Analyzers.Tests (ADR-0003 allow-list). Pinned to 5.0.0, the oldest
-         version with every API the generators use, so hosts with an older compiler load them (specs/0006-core/research.md §3). -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+         version with every API the generators use, so hosts with an older compiler load them (specs/0006-core/research.md §3). A
+         project that sets YafEfDesignTools to true runs `dotnet ef` and gets 5.9.0, the version Microsoft.EntityFrameworkCore.Design
+         11.0.0 depends on (specs/0013-thin-slice/plan.md, decision log 2026-11-30). -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" Condition="'$(YafEfDesignTools)' != 'true'" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" Condition="'$(YafEfDesignTools)' == 'true'" />
     <!-- Architecture rules in tests/Architecture.Tests (ADR-0018). Version from specs/0006-core/research.md §10, on nuget.org 2026-11-24. -->
     <PackageVersion Include="TngTech.ArchUnitNET.xUnitV3" Version="0.13.5" />
     <!-- Benchmarks in tests/Benchmarks only, never in a package (ADR-0030). Latest stable on nuget.org, checked 2026-11-24. -->
@@ -31,8 +34,9 @@
     <!-- Npgsql's EF Core provider in YAF.Persistence.EfCore.PostgreSql (ADR-0003 row YAF.Persistence.EfCore, .PostgreSql). Licence
          PostgreSQL (nuspec). Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
-    <!-- Design-time EF Core for `dotnet ef` in the sample's infrastructure project, private assets, never in a package (ADR-0003, EF
-         Core). Licence MIT (nuspec). Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
+    <!-- Design-time EF Core for `dotnet ef` in tests/Persistence.EfCore.PostgreSql.Tests and the sample's infrastructure project, each
+         setting YafEfDesignTools, private assets, never in a package (ADR-0003, EF Core). Licence MIT (nuspec). Latest stable on
+         nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
     <!-- PostgreSQL container in YAF.Testing.Integration (ADR-0003 row YAF.Testing.Integration, Testcontainers). Licence MIT (nuspec).
          Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
