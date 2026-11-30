@@ -4,6 +4,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <YafServiceCode>tests</YafServiceCode>
+    <!-- dotnet ef runs here for the test model's migrations: Roslyn is then the version EF Core Design needs (Directory.Packages.props). -->
+    <YafEfDesignTools>true</YafEfDesignTools>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +16,7 @@
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
 
   <!-- The generic host the tests start; the package needs only the hosting abstractions of the base framework. -->
@@ -27,6 +30,7 @@
     <ProjectReference Include="../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
     <ProjectReference Include="../../src/Testing/Testing.csproj" />
+    <ProjectReference Include="../../src/Testing.Integration/Testing.Integration.csproj" />
   </ItemGroup>
 
   <Import Project="../../src/Core/buildTransitive/YAF.Core.props" />
