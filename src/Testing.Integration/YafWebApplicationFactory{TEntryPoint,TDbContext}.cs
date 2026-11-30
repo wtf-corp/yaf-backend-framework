@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Xunit;
-using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 
@@ -27,8 +26,9 @@ namespace YAF.Testing.Integration;
 /// <typeparamref name="TEntryPoint"/>'s assembly as its content root. Tests isolate their data by a tenant of their own
 /// (<see cref="NewTenant"/>), not by cleaning the database.
 /// <para>
-/// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. Each scope gets an execution
-/// context accessor that holds no context, so work that needs one fails closed.
+/// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. Unless the app registered its own,
+/// each scope gets an execution context accessor that starts with no context. An in-process request runs with the context that
+/// <see cref="ActAs"/> set; before any call it has none, so work that needs one fails closed.
 /// </para>
 /// </remarks>
 /// <example>
@@ -48,7 +48,7 @@ namespace YAF.Testing.Integration;
 /// </code>
 /// </example>
 /// <param name="connectionName">The name of the app's connection string, as passed to <c>AddYafPostgres</c>.</param>
-public class YafWebApplicationFactory<TEntryPoint, TDbContext>(string connectionName) : WebApplicationFactory<TEntryPoint>, IAsyncLifetime
+public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string connectionName) : WebApplicationFactory<TEntryPoint>, IAsyncLifetime
     where TEntryPoint : class
     where TDbContext : YafDbContext
 {
@@ -108,7 +108,7 @@ public class YafWebApplicationFactory<TEntryPoint, TDbContext>(string connection
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock.TimeProvider);
-            services.TryAddScoped<IExecutionContextAccessor, ExecutionContextScope>();
+            AddRequestContext(services);
         });
     }
 }
