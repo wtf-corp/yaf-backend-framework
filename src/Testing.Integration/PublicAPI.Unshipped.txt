@@ -13,3 +13,4 @@ YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Clock.
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.InitializeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.NewTenant() -> YAF.Core.Ids.TenantId
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.YafWebApplicationFactory(string! connectionName) -> void
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.ActAs(YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant) -> void
