@@ -1,7 +1,10 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using YAF.Domain;
 
 namespace YAF.Http;
 
@@ -13,9 +16,10 @@ public static class YafHttpExtensions
     private const string ProblemDetailsSection = "Http:ProblemDetails";
 
     /// <summary>
-    /// Registers <see cref="IProblemDetailsMapper"/> and the exception handler that <see cref="UseYafHttp"/> installs, and binds
-    /// <see cref="HttpOptions"/> from the section <c>Http</c> and <see cref="ProblemDetailsOptions"/> from <c>Http:ProblemDetails</c>.
-    /// Calling it again changes nothing.
+    /// Registers <see cref="IProblemDetailsMapper"/> and the exception handler that <see cref="UseYafHttp"/> installs, binds
+    /// <see cref="HttpOptions"/> from the section <c>Http</c> and <see cref="ProblemDetailsOptions"/> from <c>Http:ProblemDetails</c>, and
+    /// sets the JSON of minimal API requests and responses: camelCase property names, enums as their names, and smart enumerations as their
+    /// <see cref="Enumeration{TSelf}.Code"/> through <see cref="EnumerationJsonConverterFactory"/>. Calling it again changes nothing.
     /// </summary>
     /// <remarks>
     /// Both options are validated when the host starts: a <c>Http:ValidationStatusCode</c> other than 400 or 422, or a
@@ -51,6 +55,12 @@ public static class YafHttpExtensions
         builder.Services.AddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
         builder.Services.AddExceptionHandler<YafExceptionHandler>();
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+        builder.Services.ConfigureHttpJsonOptions(static options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            options.SerializerOptions.Converters.Add(new EnumerationJsonConverterFactory());
+        });
         return builder;
     }
 
