@@ -7,6 +7,7 @@ using YAF.Samples.Conference.Catalog.Domain.Sessions;
 namespace YAF.Samples.Conference.Catalog.Api.Sessions;
 
 /// <summary><c>GET /api/v1/sessions/{id}</c>: reads one session.</summary>
+#region get-endpoint
 internal sealed class GetSessionEndpoint : IEndpoint
 {
     /// <inheritdoc />
@@ -17,3 +18,4 @@ internal sealed class GetSessionEndpoint : IEndpoint
         SessionId id, IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct)
         => (await dispatcher.SendAsync(new GetSessionQuery(id), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }
+#endregion

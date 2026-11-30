@@ -6,6 +6,7 @@ using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 namespace YAF.Samples.Conference.Catalog.Api.Sessions;
 
 /// <summary><c>POST /api/v1/sessions</c>: creates a draft session.</summary>
+#region create-endpoint
 internal sealed class CreateSessionEndpoint : IEndpoint
 {
     /// <inheritdoc />
@@ -20,3 +21,4 @@ internal sealed class CreateSessionEndpoint : IEndpoint
         => (await dispatcher.SendAsync(command, ct).ConfigureAwait(false))
             .ToCreatedHttpResult(session => new Uri($"/api/v1/sessions/{session.Id}", UriKind.Relative), httpContext);
 }
+#endregion
