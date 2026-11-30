@@ -140,7 +140,7 @@ internal sealed class TenantQuotaMiddleware<TRequest, TResult>(ITenantQuota quot
     public async ValueTask<TResult> InvokeAsync(TRequest request, RequestDelegate<TResult> next, CancellationToken ct)
     {
         if (!await quota.HasRoomAsync(context.Current.TenantId, ct))
-            return ResultFactory.Failure<TResult>(QuotaErrors.Exceeded);     // short-circuit with a declared error
+            return ResultFactory.Failure<TResult>([QuotaErrors.Exceeded.ToError()]);     // short-circuit with a declared error
 
         return await next(ct);
     }
@@ -150,7 +150,7 @@ internal sealed class TenantQuotaMiddleware<TRequest, TResult>(ITenantQuota quot
 services.AddYafApplication(app => app
     .AddHandlersFrom<ApplicationModule>()
     .UsePipeline(p => p.UseDefaults()
-        .ForCommands(c => c.InsertAfter<ValidationMiddleware, TenantQuotaMiddleware>())));
+        .ForCommands(c => c.InsertAfter(typeof(ValidationMiddleware<,>), typeof(TenantQuotaMiddleware<,>)))));
 ```
 
 After adding it, run the pipeline snapshot test and accept the new `pipeline.approved.txt`.
