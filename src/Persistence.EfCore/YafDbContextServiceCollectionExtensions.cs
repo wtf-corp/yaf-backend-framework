@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Context;
+using YAF.Application.UnitOfWork;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Interceptors;
 using YAF.Persistence.EfCore.Tenancy;
+using YAF.Persistence.EfCore.UnitOfWork;
 
 namespace YAF.Persistence.EfCore;
 
@@ -14,8 +16,10 @@ public static class YafDbContextServiceCollectionExtensions
 {
     /// <summary>
     /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that stamp the rows of a save, enforce
-    /// their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. Calling it again for
-    /// the same context registers nothing and does not run <paramref name="configure"/>.
+    /// their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. It also registers
+    /// the <see cref="IUnitOfWork"/> of the scope over <typeparamref name="TContext"/>, unless one is registered already: the first context
+    /// registered is the unit-of-work context. Calling it again for the same context registers nothing and does not run
+    /// <paramref name="configure"/>.
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
     /// <param name="services">The application's services. They must also hold an <see cref="IExecutionContextAccessor"/> and a
@@ -60,6 +64,7 @@ public static class YafDbContextServiceCollectionExtensions
 
         services.AddSingleton(new Registered<TContext>());
         services.TryAddScoped<IYafDbContextServices, YafDbContextServices>();
+        services.TryAddScoped<IUnitOfWork, EfUnitOfWork<TContext>>();
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
