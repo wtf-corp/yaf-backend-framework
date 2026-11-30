@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The application tests reference YAF.Testing only (specs/0000-framework/16-reference-sample.md §2). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>YAF.Samples.Conference.Catalog.Application.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="AwesomeAssertions" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the tests get both here as an app gets them from the
+       YAF.Core package (specs/0009-domain/research.md §6). -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../../../src/Testing/Testing.csproj" />
+    <ProjectReference Include="../../../src/Services/Catalog/Application/Catalog.Application.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
