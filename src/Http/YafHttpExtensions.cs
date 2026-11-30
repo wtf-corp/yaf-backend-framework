@@ -60,8 +60,8 @@ public static class YafHttpExtensions
     /// the generic detail for anything else, which is logged once, with the trace id, and by nothing else.
     /// </summary>
     /// <remarks>
-    /// Call <see cref="AddYafHttp"/> first, and call this once, before mapping endpoints, so that it encloses them. A request the client
-    /// cancelled closes with 499 and no error log.
+    /// Call <see cref="AddYafHttp"/> first, and call this once, on the service's <c>WebApplication</c> (an <see cref="IApplicationBuilder"/>)
+    /// before mapping endpoints, so that it encloses them. A request the client cancelled closes with 499 and no error log.
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -73,9 +73,9 @@ public static class YafHttpExtensions
     /// app.Run();
     /// </code>
     /// </example>
-    /// <param name="app">The application of the service.</param>
-    /// <returns>The same application, for chaining.</returns>
-    public static WebApplication UseYafHttp(this WebApplication app)
+    /// <param name="app">The application builder of the service.</param>
+    /// <returns>The same builder, for chaining.</returns>
+    public static IApplicationBuilder UseYafHttp(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
