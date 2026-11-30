@@ -17,8 +17,8 @@ public static class YafDbContextServiceCollectionExtensions
     /// <summary>
     /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that stamp the rows of a save, enforce
     /// their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. It also registers
-    /// the <see cref="IUnitOfWork"/> of the scope over <typeparamref name="TContext"/>, unless one is registered already: the first context
-    /// registered is the unit-of-work context. Calling it again for the same context registers nothing and does not run
+    /// the <see cref="IUnitOfWork"/> and the <see cref="IQueryTransaction"/> of the scope over <typeparamref name="TContext"/>, unless they
+    /// are registered already: the first context registered is the unit-of-work context. Calling it again for the same context registers nothing and does not run
     /// <paramref name="configure"/>.
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -65,6 +65,7 @@ public static class YafDbContextServiceCollectionExtensions
         services.AddSingleton(new Registered<TContext>());
         services.TryAddScoped<IYafDbContextServices, YafDbContextServices>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork<TContext>>();
+        services.TryAddScoped<IQueryTransaction, EfQueryTransaction<TContext>>();
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
