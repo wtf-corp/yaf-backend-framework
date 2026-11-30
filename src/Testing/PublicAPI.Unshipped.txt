@@ -2,6 +2,7 @@
 static YAF.Testing.AggregateAssert.InvariantsHold(YAF.Domain.IAggregateRoot! aggregate) -> void
 static YAF.Testing.Approvals.Verify(string! actualText, string! name, string! callerFilePath = "") -> void
 static YAF.Testing.DomainEventAssert.Raised<TEvent>(YAF.Domain.IAggregateRoot! aggregate) -> TEvent
+static YAF.Testing.ErrorCatalogAssert.MatchesApproved(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, string! name = "errors", string! callerFilePath = "") -> void
 static YAF.Testing.FakeExecutionContext.ForSystem(string! reason, YAF.Core.Ids.TenantId tenant, YAF.Core.Ids.UserId? initiator = null) -> YAF.Testing.FakeExecutionContext!
 static YAF.Testing.FakeExecutionContext.ForUser(YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant) -> YAF.Testing.FakeExecutionContext!
 static YAF.Testing.MementoAssert.RoundTrips<TData>() -> void
@@ -16,6 +17,7 @@ static YAF.Testing.SyntheticData.Name(int index, string! role = "Attendee") -> s
 YAF.Testing.AggregateAssert
 YAF.Testing.Approvals
 YAF.Testing.DomainEventAssert
+YAF.Testing.ErrorCatalogAssert
 YAF.Testing.FakeExecutionContext
 YAF.Testing.FakeExecutionContext.Actor.get -> YAF.Application.Context.Principal!
 YAF.Testing.FakeExecutionContext.AdditionalTenants.get -> System.Collections.Generic.IReadOnlySet<YAF.Core.Ids.TenantId>!

@@ -31,6 +31,13 @@
     <ProjectReference Include="../../src/Persistence.EfCore/Persistence.EfCore.csproj" />
   </ItemGroup>
 
+  <!-- The duplicate-code fixtures are built and copied next to the test assembly, but are no reference of it and not in its deps.json, so
+       the default load context never loads them; ErrorCatalogAssertTests loads them into a collectible one (specs/0013-thin-slice/plan.md, T68). -->
+  <ItemGroup>
+    <ProjectReference Include="../Fixtures/ErrorsAlpha/ErrorsAlpha.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../Fixtures/ErrorsBeta/ErrorsBeta.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <Import Project="../../src/Core/buildTransitive/YAF.Core.props" />
 
 </Project>
