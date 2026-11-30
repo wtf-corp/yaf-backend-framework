@@ -1,1 +1,10 @@
 #nullable enable
+YAF.Http.MinimalApis.EndpointRouteBuilderExtensions
+YAF.Http.MinimalApis.IEndpoint
+YAF.Http.MinimalApis.IEndpoint.Map(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! routes) -> void
+YAF.Http.MinimalApis.Registration.IEndpointRegistry
+YAF.Http.MinimalApis.Registration.IEndpointRegistry.Map(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! routes) -> void
+YAF.Http.MinimalApis.Registration.YafEndpointsAttribute
+YAF.Http.MinimalApis.Registration.YafEndpointsAttribute.Registry.get -> System.Type!
+YAF.Http.MinimalApis.Registration.YafEndpointsAttribute.YafEndpointsAttribute(System.Type! registry) -> void
+static YAF.Http.MinimalApis.EndpointRouteBuilderExtensions.MapEndpoints<TMarker>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! routes) -> Microsoft.AspNetCore.Routing.IEndpointRouteBuilder!
