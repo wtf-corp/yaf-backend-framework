@@ -14,7 +14,8 @@ public static class YafPostgresServiceCollectionExtensions
     /// Registers <typeparamref name="TContext"/> with <see cref="YafDbContextServiceCollectionExtensions.AddYafDbContext{TContext}"/> on
     /// PostgreSQL over the connection string <c>ConnectionStrings:&lt;connectionName&gt;</c>: retry on transient failures, a command
     /// timeout of 30 seconds, PostgreSQL's error detail only in Development, and snake_case names for tables and columns, also the columns
-    /// of complex types (<c>price_amount</c>). Calling it again for the same context registers nothing.
+    /// of complex types (<c>price_amount</c>). EF Core's migration history table is <c>__ef_migrations_history</c>, with no schema. Calling
+    /// it again for the same context registers nothing.
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
     /// <param name="builder">The host builder of the service. Its services must also hold an
@@ -72,7 +73,9 @@ public static class YafPostgresServiceCollectionExtensions
             {
                 IncludeErrorDetail = development,
             };
-            options.UseNpgsql(connection.ConnectionString, npgsql => npgsql.EnableRetryOnFailure().CommandTimeout(30));
+            options.UseNpgsql(
+                connection.ConnectionString,
+                npgsql => npgsql.EnableRetryOnFailure().CommandTimeout(30).MigrationsHistoryTable("__ef_migrations_history"));
             ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new PostgresOptionsExtension());
         });
         return builder;
