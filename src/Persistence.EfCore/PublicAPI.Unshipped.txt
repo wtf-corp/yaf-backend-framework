@@ -18,6 +18,7 @@ YAF.Persistence.EfCore.AggregateData.Version.set -> void
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.AddAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.AggregateRepository(YAF.Persistence.EfCore.YafDbContext! db, YAF.Application.UnitOfWork.IAggregateTracker! tracker) -> void
+YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.AnyAsync(YAF.Domain.Specifications.Specification<TMemento>! specification, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.FindAsync(TId id, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TAggregate?>
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.RemoveAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.UpdateAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
@@ -42,6 +43,7 @@ YAF.Persistence.EfCore.OwnedEntityData.OwnedEntityData() -> void
 YAF.Persistence.EfCore.IYafDbContextServices
 YAF.Persistence.EfCore.IYafDbContextServices.ExecutionContext.get -> YAF.Application.Context.IExecutionContextAccessor!
 YAF.Persistence.EfCore.IYafDbContextServices.TimeProvider.get -> System.TimeProvider!
+YAF.Persistence.EfCore.Specifications.SpecificationTranslator
 YAF.Persistence.EfCore.YafDbContext
 YAF.Persistence.EfCore.YafDbContext.Services.get -> YAF.Persistence.EfCore.IYafDbContextServices!
 YAF.Persistence.EfCore.YafDbContext.YafDbContext(Microsoft.EntityFrameworkCore.DbContextOptions! options, YAF.Persistence.EfCore.IYafDbContextServices! services) -> void
@@ -49,5 +51,6 @@ YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions
 YAF.Persistence.EfCore.YafModelBuilderExtensions
 abstract YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.WithChildren(System.Linq.IQueryable<TData!>! source) -> System.Linq.IQueryable<TData!>!
 override YAF.Persistence.EfCore.YafDbContext.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder! configurationBuilder) -> void
+static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
 static YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions.AddYafDbContext<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.YafModelBuilderExtensions.ApplyYafModel(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, YAF.Persistence.EfCore.YafDbContext! context) -> void
