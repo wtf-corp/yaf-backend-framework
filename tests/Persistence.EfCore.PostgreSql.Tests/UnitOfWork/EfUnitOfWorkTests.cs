@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
@@ -98,6 +99,27 @@ public sealed class EfUnitOfWorkTests(YafPostgreSqlFixture postgres) : IClassFix
         var execute = () => RenameOnAStaleReadAsync(connectionString);
 
         (await execute.Should().ThrowAsync<ConcurrencyConflictException>()).WithInnerException<DbUpdateConcurrencyException>();
+    }
+
+    [Fact]
+    public async Task Execute_TransientFailure_RetriesWithAFreshlyLoadedAggregate()
+    {
+        using var host = new UnitOfWorkHost(await SeedAsync(), _tenant, new CourseChangedHandler.Reaction());
+        List<Course> attempts = [];
+
+        var result = await ExecuteAsync(host, async courses =>
+        {
+            var course = await FindAsync(courses, _ct).ConfigureAwait(true);
+            attempts.Add(course);
+            course.Rename($"Attempt {attempts.Count}");
+            await courses.UpdateAsync(course, _ct).ConfigureAwait(true);
+            return attempts.Count == 1 ? throw new NpgsqlException("Transient", new TimeoutException()) : Result.Success();
+        });
+
+        result.ShouldSucceed();
+        attempts.Should().HaveCount(2);
+        attempts[1].Should().NotBeSameAs(attempts[0]);
+        (await StoredTitleAsync(host)).Should().Be("Attempt 2");
     }
 
     [Fact]
