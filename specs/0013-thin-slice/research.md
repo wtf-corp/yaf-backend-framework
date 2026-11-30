@@ -20,7 +20,11 @@ Latest stable versions on nuget.org on 2026-11-26:
 | `Microsoft.EntityFrameworkCore` | 11.0.0 | MIT | `…Abstractions`, `…Analyzers` [11.0.0, 12), `Microsoft.Extensions.Caching.Memory`, `Microsoft.Extensions.Logging` 11.0.0 | transitively |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | 11.0.0 | PostgreSQL | `Microsoft.EntityFrameworkCore` and `.Relational` [11.0.0, 12), `Npgsql` 11.0.0 | `YAF.Persistence.EfCore.PostgreSql` |
 | `Npgsql` | 11.0.0 | PostgreSQL | (`net10.0`) `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Logging.Abstractions` 11.0.0 | transitively |
-| `Microsoft.EntityFrameworkCore.Design` | 11.0.0 | MIT | — | the sample's infrastructure project, private assets, for `dotnet ef` |
+| `Microsoft.EntityFrameworkCore.Design` | 11.0.0 | MIT | `Microsoft.EntityFrameworkCore.Relational` [11.0.0, 12), `Microsoft.CodeAnalysis.CSharp`, `.CSharp.Workspaces` and `.Workspaces.MSBuild` 5.9.0, `Humanizer.Core` 3.0.10, `Mono.TextTemplating` 3.0.0, `Microsoft.Build.Framework` 18.9.6, `Microsoft.Extensions.DependencyModel`, `.Caching.Memory` and `.Logging` 11.0.0 (read 2026-11-30; this cell said "—" before) | `tests/Persistence.EfCore.PostgreSql.Tests` and the sample's infrastructure project, private assets, for `dotnet ef` (plan, decision log 2026-11-30) |
+| `Microsoft.CodeAnalysis.CSharp`, `.CSharp.Workspaces`, `.Workspaces.MSBuild` | 5.9.0 | MIT | `Microsoft.CodeAnalysis.Common` and `.Workspaces.Common` [5.9.0] (exactly), `Microsoft.CodeAnalysis.Analyzers` 5.9.0-1.26328.17, `System.Composition` 10.0.1; `.Workspaces.MSBuild` also `Microsoft.Build.Framework` 17.11.48, `Microsoft.VisualStudio.SolutionPersistence` 1.0.52 and `Microsoft.Extensions.*` 10.0.1 | transitively, through Design, in the projects that set `YafEfDesignTools`; every other project keeps the central 5.0.0 of `Microsoft.CodeAnalysis.CSharp` |
+| `Humanizer.Core` | 3.0.10 | MIT | (`net8.0`) none | transitively, through Design |
+| `Mono.TextTemplating` | 3.0.0 | MIT | (`netstandard2.0`) `System.CodeDom` 6.0.0 | transitively, through Design |
+| `Microsoft.Build.Framework` | 18.9.6 | MIT | (`net10.0`) `Microsoft.NET.StringTools` 18.9.6 | transitively, through Design |
 | `dotnet-ef` (tool) | 11.0.0 | MIT | — | `.config/dotnet-tools.json` |
 | `Testcontainers.PostgreSql` | 4.17.0 | MIT | `Testcontainers` 4.17.0 | `YAF.Testing.Integration` |
 | `Testcontainers` | 4.17.0 | MIT | (`net10.0`) `Docker.DotNet.Enhanced` 4.3.3, `Docker.DotNet.Enhanced.X509` 4.3.3, `Microsoft.Extensions.Logging.Abstractions` 8.0.3, `SSH.NET` 2026.0.0, `SharpZipLib` 1.4.2 | transitively |
@@ -28,7 +32,7 @@ Latest stable versions on nuget.org on 2026-11-26:
 | `xunit.v3.extensibility.core` | 4.0.3 | Apache-2.0 | `xunit.v3.common` [4.0.3] | `YAF.Testing.Integration` (fixtures, collections); the same version line as `xunit.v3` 4.0.3 on `main` |
 | `TngTech.ArchUnitNET` | 0.13.5 | Apache-2.0 | (`netstandard2.0`) `CycleDetection` 2.0.0, `JetBrains.Annotations` 2026.2.0, `Mono.Cecil` 0.11.6, `Newtonsoft.Json` 13.0.4, `System.ValueTuple` 4.6.2 | `YAF.Testing` (Q3, decided by the owner on 2026-11-26; ADR-0033) |
 
-All are permissively licensed (ADR-0003, licence policy). `TngTech.ArchUnitNET.xUnitV3` 0.13.5 is already pinned for `tests/Architecture.Tests`; the core package above is what a library that must not reference a test framework would use.
+The rows of Design's transitive packages were read from their nuspecs on 2026-11-30 (plan, decision log 2026-11-30, #365); their own dependencies `Microsoft.CodeAnalysis.Common` and `.Workspaces.Common` 5.9.0, `System.Composition` 10.0.1, `System.CodeDom` 6.0.0, `Microsoft.NET.StringTools` 18.9.6 and `Microsoft.VisualStudio.SolutionPersistence` 1.0.52 are MIT too. Design has private assets, so none of them reaches a project that references one of those two projects. All are permissively licensed (ADR-0003, licence policy). `TngTech.ArchUnitNET.xUnitV3` 0.13.5 is already pinned for `tests/Architecture.Tests`; the core package above is what a library that must not reference a test framework would use.
 
 ADR-0003 allows EF Core and Npgsql in `YAF.Persistence.EfCore(.PostgreSql)`, "Test framework, Testcontainers, ASP.NET Core test host" in `YAF.Testing.Integration`, and "nothing beyond `YAF.Application`'s row" in `YAF.Testing`, which is why ArchUnitNET needs ADR-0033 (Q3, T69).
 
