@@ -1,0 +1,30 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using YAF.Persistence.EfCore.PostgreSql;
+using YAF.Samples.Conference.Catalog.Application.Sessions;
+using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
+using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.ReadModels;
+using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.Repositories;
+
+namespace YAF.Samples.Conference.Catalog.Infrastructure;
+
+/// <summary>Adds the Catalog service's storage to a host.</summary>
+public static class InfrastructureModule
+{
+    /// <summary>
+    /// Adds <see cref="CatalogDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:catalog</c>, the session repository
+    /// and the session read model. Calling it again registers nothing.
+    /// </summary>
+    /// <param name="builder">The host's builder. Its services must also hold the application layer and an execution context accessor.</param>
+    /// <returns><paramref name="builder"/>.</returns>
+    public static IHostApplicationBuilder AddCatalogInfrastructure(this IHostApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.AddYafPostgres<CatalogDbContext>("catalog");
+        builder.Services.TryAddScoped<ISessionRepository, SessionRepository>();
+        builder.Services.TryAddScoped<ISessionReadModel, SessionReadModel>();
+        return builder;
+    }
+}
