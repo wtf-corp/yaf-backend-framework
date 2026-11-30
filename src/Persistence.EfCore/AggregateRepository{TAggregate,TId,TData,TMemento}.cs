@@ -3,6 +3,8 @@ using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Domain;
 using YAF.Domain.Mementos;
+using YAF.Domain.Specifications;
+using YAF.Persistence.EfCore.Specifications;
 
 namespace YAF.Persistence.EfCore;
 
@@ -104,6 +106,15 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
         _loaded.Remove(aggregate.Id);
         _tracker.Track(aggregate);
     }
+
+    /// <summary>Returns whether the store holds an aggregate that meets <paramref name="specification"/>, without loading or tracking one.</summary>
+    /// <param name="specification">The condition, translated with <see cref="SpecificationTranslator"/>.</param>
+    /// <param name="ct">Cancels the query.</param>
+    /// <returns><see langword="true"/> when at least one stored aggregate meets the condition.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The specification reads a member that is not a mapped property of the data class.</exception>
+    protected async ValueTask<bool> AnyAsync(Specification<TMemento> specification, CancellationToken ct)
+        => await _db.Set<TData>().AnyAsync(SpecificationTranslator.Translate<TMemento, TData>(specification), ct).ConfigureAwait(false);
 
     /// <summary>Adds the aggregate's children to a query of its data class, with <c>Include</c>.</summary>
     /// <param name="source">The query of the data class.</param>
