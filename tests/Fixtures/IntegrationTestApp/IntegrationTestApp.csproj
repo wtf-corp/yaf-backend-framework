@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The web app that tests/Testing.Integration.Tests starts with YafWebApplicationFactory (specs/0013-thin-slice/plan.md, T72). A project
+       of its own, because an xUnit v3 test project is an executable whose entry point xUnit generates (research §9). Never packed. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <YafServiceCode>tests</YafServiceCode>
+    <!-- dotnet ef runs here for the app's migration: Roslyn is then the version EF Core Design needs (Directory.Packages.props). -->
+    <YafEfDesignTools>true</YafEfDesignTools>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the app gets both here as an app gets them from the
+       package (specs/0009-domain/research.md §6). YAF.Testing gives the design-time factory its execution context and clock. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
+    <ProjectReference Include="../../../src/Testing/Testing.csproj" />
+  </ItemGroup>
+
+  <!-- The tests name the app's internal context (CA1515 keeps an application's types internal). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Testing.Integration.Tests" />
+  </ItemGroup>
+
+  <Import Project="../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>

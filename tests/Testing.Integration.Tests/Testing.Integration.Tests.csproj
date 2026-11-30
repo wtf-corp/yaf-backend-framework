@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Testing.Integration/Testing.Integration.csproj" />
+    <ProjectReference Include="../Fixtures/IntegrationTestApp/IntegrationTestApp.csproj" />
   </ItemGroup>
 
   <Import Project="../../src/Core/buildTransitive/YAF.Core.props" />

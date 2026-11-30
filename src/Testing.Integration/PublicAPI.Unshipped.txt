@@ -6,3 +6,10 @@ YAF.Testing.Integration.YafPostgreSqlFixture.CreateDatabaseAsync(string! name) -
 YAF.Testing.Integration.YafPostgreSqlFixture.DisposeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafPostgreSqlFixture.InitializeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafPostgreSqlFixture.YafPostgreSqlFixture() -> void
+override YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder! builder) -> void
+override YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.DisposeAsync() -> System.Threading.Tasks.ValueTask
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Clock.get -> YAF.Testing.TestClock!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.InitializeAsync() -> System.Threading.Tasks.ValueTask
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.NewTenant() -> YAF.Core.Ids.TenantId
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.YafWebApplicationFactory(string! connectionName) -> void
