@@ -52,7 +52,7 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 
 **Example.** `((IAggregateStateSync)session).SyncVersion(version)` in an application or test project is reported. The same call in `YAF.Persistence.EfCore` is not.
 
-**How to fix it.** Remove the call; the version comes from the save. `YAF2011` is a warning so that an app with a reason can quieten it. Where a call is deliberate, as in a test that proves that a forged version is refused, set `dotnet_diagnostic.YAF2011.severity = none` in an `.editorconfig` section for that one file, with a comment that says why.
+**How to fix it.** Remove the call; the version comes from the save. `YAF2011` is a warning so that an app with a reason can quieten it. Where a call is deliberate, as in a test that proves that a forged version is refused, set YAF2011's severity to `none` in an `.editorconfig` section for that one file, with a comment that says why.
 
 ## YAF3001
 
