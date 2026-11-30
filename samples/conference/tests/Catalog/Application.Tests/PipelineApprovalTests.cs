@@ -6,6 +6,7 @@ namespace YAF.Samples.Conference.Catalog.Application.Tests;
 
 public sealed class PipelineApprovalTests
 {
+    #region pipeline-approval
     [Fact]
     public void Pipeline_MatchesTheApprovedFile()
     {
@@ -18,4 +19,5 @@ public sealed class PipelineApprovalTests
 
         Approvals.Verify(text, "pipeline");
     }
+    #endregion
 }

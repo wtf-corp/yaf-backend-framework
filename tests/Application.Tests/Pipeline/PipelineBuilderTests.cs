@@ -10,12 +10,14 @@ public sealed class PipelineBuilderTests
     [Fact]
     public void InsertAfter_OpenGenericAnchor_PlacesTheMiddlewareAfterIt()
     {
+        #region insert-after
         var builder = new PipelineBuilder().Use(typeof(OuterMiddleware<,>)).Use(typeof(InnerMiddleware<,>));
 
         builder.InsertAfter(typeof(OuterMiddleware<,>), typeof(RenameMiddleware));
 
         builder.Build().Steps.Select(step => step.Middleware).Should()
             .Equal(typeof(OuterMiddleware<,>), typeof(RenameMiddleware), typeof(InnerMiddleware<,>));
+        #endregion
     }
 
     [Fact]

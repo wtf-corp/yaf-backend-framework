@@ -1,0 +1,141 @@
+# Application pipeline
+
+The application layer turns a call from outside, such as an HTTP request, a message or a job, into a use case. Each use case is a request: a command that changes state or a query that only reads. Exactly one handler handles each request. YAF's own dispatcher finds that handler and runs it inside an ordered pipeline of middleware: telemetry, the exception boundary, validation, and a unit of work for a command or a read-only transaction for a query.
+
+The types live in `YAF.Application`. YAF uses no third-party mediator. Handlers are registered from a registry that a source generator writes at build time, so nothing is scanned at runtime, and a missing or duplicate handler stops the build or the host before the first request.
+
+## Commands and queries
+
+A request is an immutable record that implements <xref:YAF.Application.ICommand%601> or <xref:YAF.Application.IQuery%601>, both of which derive from <xref:YAF.Application.IRequest%601>. Implement one of the two, not `IRequest<TResult>` itself: the pipeline uses the difference to choose a unit of work or a read-only transaction. The result type is <xref:YAF.Core.Results.Result> or <xref:YAF.Core.Results.Result%601>, so middleware can inspect the outcome of any request (`YAF4001` reports any other result type).
+
+A command's members are its input. In the sample's Catalog service, creating a session is a command whose result carries the new session's id:
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/CreateSession/CreateSessionCommand.cs#command)]
+
+Reading a session is a query:
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/GetSession/GetSessionQuery.cs#query)]
+
+A read whose items are streamed rather than returned at once is an <xref:YAF.Application.IStreamQuery%601>, handled by an <xref:YAF.Application.IStreamQueryHandler%602>. It is not a request and has no result type: the dispatcher's `StreamAsync` returns its items as an `IAsyncEnumerable<TItem>`.
+
+## Handlers
+
+A handler implements <xref:YAF.Application.IRequestHandler%602> for one request, with one method, `HandleAsync(request, ct)`. It returns a result: a business outcome is a failure with an error of a catalogue, never an exception (see [Results and errors](results-and-errors.md)). Handlers are `internal sealed` and take their dependencies through the constructor.
+
+The command handler creates the aggregate and adds it to the repository. It does not save: the unit of work around it does.
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/CreateSession/CreateSessionHandler.cs#command-handler)]
+
+The query handler reads from a read model and reports a missing session as `NotFound`. The read-only transaction around it belongs to the pipeline.
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/GetSession/GetSessionHandler.cs#query-handler)]
+
+A handler never dispatches another request (`YAF4002` reports an <xref:YAF.Application.IDispatcher> in a handler). Requests are composed at the entry point, or a handler raises a domain event.
+
+## Validators
+
+A validator checks the shape of a request before the handler runs: required members, lengths, ranges, known codes. It derives from <xref:YAF.Application.Validation.Validator%601> and declares its rules in its constructor. Each check names an `ErrorDescriptor` of a catalogue; there is no inline message.
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/CreateSession/CreateSessionValidator.cs#validator)]
+
+- `Rule(x => x.Member)` starts a chain of checks: `NotNull`, `NotEmpty`, `MaxLength`, `MinLength`, `InRange`, `Matches`, `Must` and `MustAsync`. Within one chain the checks run in order, and the first that fails ends the chain.
+- `RuleForEach` checks each item of a collection, `When` applies rules only under a condition, `Include` adds another validator of the same input, and `Nested` validates a member with the validator of its type.
+- Every rule runs, so a failure lists every broken rule. An error's `Target` is the camelCase path of the member, as in the JSON contract: `title`, `speakers[1]`, `venue.name`.
+- A validator checks the input. The aggregate still checks its own invariants: in the sample, `Session.Create` rejects a blank title too.
+
+## The dispatcher
+
+Entry points, such as endpoints, consumers and jobs, send a request through <xref:YAF.Application.IDispatcher>:
+
+- `SendAsync(request, ct)` runs the pipeline and the handler once and returns the result: the handler's, or that of the middleware that stopped the request early.
+- `StreamAsync(query, ct)` runs the query steps of the pipeline around a stream handler and holds the read-only transaction until the caller has finished enumerating the items.
+
+The dispatcher is registered per scope. The handler and every middleware are resolved from the caller's scope, so they share its unit of work and execution context.
+
+There is no reflection when a request is dispatched. In every assembly that references the YAF analyzers, through the `YAF.Core` package, the handler registry generator emits a registry and an `[assembly: YafHandlers(…)]` attribute that names it. The registry lists the requests the assembly declares and the ones it handles, registers its request handlers, stream query handlers, domain event handlers and validators as scoped services, and holds a switch from a request's type to the call that runs its handler. Do not implement the registry or apply the attribute by hand.
+
+A request handled twice in one project fails the build (`YAF4005`). An analyzer sees one project only. So at startup the host also refuses to start, naming every such request together, when a request is handled by two registered assemblies, or declared by one and handled by none.
+
+## The pipeline
+
+Middleware implements <xref:YAF.Application.Pipeline.IRequestMiddleware%602>. `InvokeAsync(request, next, ct)` either calls `next` to run the rest of the pipeline and the handler, or returns a failure without calling it. A middleware for every request is an open generic type with the two type parameters of the interface. A middleware for one request is a closed type.
+
+The order is data. Middleware is registered explicitly with <xref:YAF.Application.Pipeline.PipelineBuilder>, outermost first, and the order becomes the service's <xref:YAF.Application.Pipeline.IPipelineDescriptor>. Nothing is ordered by attributes or by discovery. `UseDefaults()` registers the built-in steps:
+
+| Step | Runs for | Does |
+|---|---|---|
+| `TelemetryMiddleware` | all requests | Runs the rest in the activity `yaf.request {RequestName}` of source `YAF.Application`, records `yaf.request.duration` with the request's name, kind and outcome, and logs the request's name and error codes, never values |
+| `ExceptionBoundaryMiddleware` | all requests | Turns `ConcurrencyConflictException` into `core.concurrency.conflict` and `DependencyUnavailableException` into `core.dependency.unavailable`. Cancellation and any other exception propagate unchanged, to be logged once by the entry point |
+| `ValidationMiddleware` | all requests | Runs every validator of the request, in registration order, and returns their combined errors without running the handler when any fails |
+| `UnitOfWorkMiddleware` | commands | Runs the rest inside the `IUnitOfWork` |
+| `QueryTransactionMiddleware` | queries | Runs the rest inside one read-only `IQueryTransaction` |
+
+The builder places an app's own middleware relative to the steps already registered:
+
+- `Use(type)` or `Use<TMiddleware>()` appends a step as the innermost so far.
+- `InsertBefore(existing, type)` and `InsertAfter(existing, type)` place a step directly outside or inside a registered one. The anchor is named as it was registered: `InsertAfter(typeof(ValidationMiddleware<,>), typeof(TenantQuotaMiddleware<,>))`.
+- `ForCommands(…)` and `ForQueries(…)` limit the steps they register to commands or to queries.
+
+A type that is not a middleware, or an anchor that is not registered, throws while the pipeline is built, so the service fails at startup. This test of the builder places a closed middleware inside an open generic one:
+
+[!code-csharp[](../../tests/Application.Tests/Pipeline/PipelineBuilderTests.cs#insert-after)]
+
+`Render()` of the descriptor lists the steps, one line each, with their scope. The sample's Catalog service runs the default order, as its approved file `pipeline.approved.txt` records:
+
+[!code-text[](../../samples/conference/tests/Catalog/Application.Tests/pipeline.approved.txt)]
+
+## The unit of work and domain events
+
+<xref:YAF.Application.UnitOfWork.IUnitOfWork> runs a command's work as one transaction:
+
+1. It runs the rest of the pipeline and the handler.
+2. It saves the changes, then publishes the domain events that the changed aggregates raised. Repositories track every aggregate they add, load for change or remove in the scope's <xref:YAF.Application.UnitOfWork.IAggregateTracker>; after each save the unit of work takes the queued events from it.
+3. Event handlers may change further aggregates, which raise further events, so it repeats step 2 until no event is left. Events still raised after ten rounds fail the command with `core.unit_of_work.event_depth_exceeded`.
+4. It commits.
+
+A failed result of the handler or of any event handler rolls everything back and is returned. The work may run again after a transient store failure, so a handler and a middleware have no effect outside the transaction.
+
+<xref:YAF.Application.IDomainEventHandler%601> reacts to a domain event inside the command's transaction. Domain events do not go through the dispatcher or the pipeline. The publisher stamps each event's occurrence time from the `TimeProvider`, then runs its handlers in registration order and stops at the first that fails. An event handler sends no email, calls no other service and publishes nothing directly: the transaction may be rolled back or run again.
+
+A query runs in one <xref:YAF.Application.UnitOfWork.IQueryTransaction>, a `READ ONLY` transaction: the store rejects a write, and the handler sees one consistent snapshot.
+
+`YAF.Application` declares both contracts and implements neither. `AddYafDbContext` in `YAF.Persistence.EfCore` registers the implementations for an EF Core context (see the persistence article).
+
+## Rules
+
+1. Every use case is a command or a query, an immutable record whose result is `Result` or `Result<T>` (`YAF4001`).
+2. Exactly one handler per request (`YAF4005`, and the startup check across assemblies).
+3. Handlers, validators and middleware are `internal sealed`. Middleware in a `YAF.*` assembly may be public, so that an app can name it as an anchor.
+4. Handlers return results for business outcomes and never dispatch other requests (`YAF4002`).
+5. Every validation check names an error of a catalogue. Validators check the input; aggregates keep checking their invariants.
+6. The pipeline order is registered explicitly and approved in a test. Change `pipeline.approved.txt` only on purpose.
+7. A middleware is safe to run twice and never swallows a failed result.
+8. A handler or middleware has no effect outside the transaction: no HTTP call, no email, no direct publish.
+9. Domain event handlers run inside the command's transaction, in registration order, and a failure rolls the command back.
+10. Logs and spans carry request names and error codes, never request values.
+
+## Configuration
+
+`AddYafApplication` adds the application layer to the service collection. Its builder names the assemblies whose handlers are registered, with `AddHandlersFrom<TMarker>()`, where `TMarker` is any type of the assembly, and the pipeline, with `UsePipeline(…)`. It registers the dispatcher, the aggregate tracker and the domain event publisher per scope, the pipeline descriptor, the service's error catalogue, and the startup checks of the handlers and of duplicate error codes. It adds `TimeProvider.System` only when no `TimeProvider` is registered yet. A second call adds to the same configuration and registers nothing twice. An assembly without a generated registry makes `AddHandlersFrom` throw.
+
+Each service wraps the call in one method of its application project. The sample's Catalog service calls `builder.AddCatalogApplication()`:
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/ApplicationModule.cs#add-application)]
+
+`YAF.Application` has no options and no configuration keys.
+
+## Testing it
+
+- Test a handler directly, without a host or a dispatcher: construct it with in-memory fakes of its ports, call `HandleAsync` and assert on the result and on what was stored. `YAF.Testing` has `InMemoryRepository<TAggregate, TId>`, `FakeUnitOfWork` and `FakeExecutionContext` (see the [testing article](testing.md#application-fakes)).
+- Test the failure paths as well, and assert on error codes, never on messages: `result.ShouldFailWith(Session.Errors.TitleRequired)`.
+- Test each validator rule with one broken member at a time, and check the error's code and its `Target`.
+- Test your own middleware on its own, passing `next` as a delegate, including a request it stops early.
+- A test name says the method, the scenario and the outcome, for example `Handle_BlankTitle_FailsAndStoresNothingAsync`.
+
+### The approval test of the pipeline
+
+Each service has one test that renders its pipeline and compares it with the committed file `pipeline.approved.txt`, so a reordered, added or removed step shows up in review. The sample's test registers the Catalog application as its host does and reads the descriptor:
+
+[!code-csharp[](../../samples/conference/tests/Catalog/Application.Tests/PipelineApprovalTests.cs#pipeline-approval)]
+
+`Approvals.Verify(text, "pipeline")` compares the text with `pipeline.approved.txt` in the directory of the test's source file. When they differ, or the file is missing, it writes `pipeline.received.txt` beside it and fails. Read the difference: the order decides, for example, whether a failed validation is recorded in telemetry and whether a step runs inside the transaction. When the change is intended, replace the approved file with the received file and commit it with the change. The test project sets `DeterministicSourcePaths` to `false`, as for every approval file.

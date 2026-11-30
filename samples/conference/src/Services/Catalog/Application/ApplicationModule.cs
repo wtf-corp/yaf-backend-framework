@@ -12,6 +12,7 @@ public static class ApplicationModule
     /// </summary>
     /// <param name="builder">The host's builder.</param>
     /// <returns><paramref name="builder"/>.</returns>
+    #region add-application
     public static IHostApplicationBuilder AddCatalogApplication(this IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -22,4 +23,5 @@ public static class ApplicationModule
             .UsePipeline(pipeline => pipeline.UseDefaults()));
         return builder;
     }
+    #endregion
 }
