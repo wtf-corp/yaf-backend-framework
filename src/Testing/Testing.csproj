@@ -18,6 +18,10 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Testing.Tests" />
+  </ItemGroup>
+
   <Import Project="../Core/buildTransitive/YAF.Core.props" />
 
 </Project>
