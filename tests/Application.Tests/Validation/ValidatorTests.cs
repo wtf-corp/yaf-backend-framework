@@ -130,6 +130,11 @@ public sealed class ValidatorTests
             .Should().Throw<InvalidOperationException>().WithMessage("*capacity*");
     }
 
+    [Fact]
+    public void Matches_InvalidPattern_ThrowsWhenTheRuleIsBuilt() =>
+        FluentActions.Invoking(() => new TalkValidator(v => v.For(x => x.TalkTitle).Matches("[a-", TalkErrors.TitleRequired)))
+            .Should().Throw<ArgumentException>();
+
     private static async Task<Error> SingleErrorAsync(TalkValidator validator, ScheduleTalkCommand command) =>
         (await ValidateAsync(validator, command).ConfigureAwait(false)).Errors.Should().ContainSingle().Subject;
 

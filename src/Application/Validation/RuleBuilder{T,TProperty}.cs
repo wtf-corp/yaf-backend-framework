@@ -69,14 +69,16 @@ public sealed class RuleBuilder<T, TProperty>
     /// <summary>Fails when a string does not match the regular expression, matched culture-invariantly within one second.</summary>
     /// <param name="pattern">The regular expression, for example <c>^[A-Z]{3}$</c>.</param>
     /// <param name="error">The error to fail with.</param>
+    /// <exception cref="ArgumentException"><paramref name="pattern"/> is <see langword="null"/>, empty or not a valid regular expression;
+    /// thrown when the rule is built, not at validation.</exception>
     /// <exception cref="InvalidOperationException">The member is not a string.</exception>
     /// <exception cref="RegexMatchTimeoutException">At validation: matching took longer than the time limit.</exception>
     public RuleBuilder<T, TProperty> Matches(string pattern, ErrorDescriptor error)
     {
         ArgumentException.ThrowIfNullOrEmpty(pattern);
         RequireMember(typeof(string), nameof(Matches));
-        return Add(
-            error, (_, value) => value is not string text || Regex.IsMatch(text, pattern, RegexOptions.CultureInvariant, s_matchTimeout));
+        var regex = new Regex(pattern, RegexOptions.CultureInvariant, s_matchTimeout);
+        return Add(error, (_, value) => value is not string text || regex.IsMatch(text));
     }
 
     /// <summary>Fails when the predicate returns <see langword="false"/> for the value, which may be <see langword="null"/>.</summary>
