@@ -31,7 +31,10 @@ public abstract class YafDbContext(DbContextOptions options, IYafDbContextServic
     /// </summary>
     /// <param name="configurationBuilder">The builder of the conventions of the context's model.</param>
     /// <remarks>
-    /// A derived context that overrides it calls this implementation. <c>Money</c>, <c>Period</c> and <c>DateRange</c> are mapped by
+    /// The typed ids and smart enumerations are found on the properties of every type in the derived context's assembly and of the base
+    /// classes of those types, also an unmapped base class in another assembly. A typed id or smart enumeration used only by a data class
+    /// declared in another assembly is not found: convert it in the context's own override. A derived context that overrides it calls
+    /// this implementation. <c>Money</c>, <c>Period</c> and <c>DateRange</c>, also on an unmapped base class, are mapped by
     /// <see cref="YafModelBuilderExtensions.ApplyYafModel"/>. An app's own value objects are mapped in its entity configuration.
     /// </remarks>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
