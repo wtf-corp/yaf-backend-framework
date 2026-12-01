@@ -105,6 +105,17 @@ public sealed class AggregateRepositoryTests(YafPostgreSqlFixture postgres) : IC
         found.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Find_AfterRemoveInTheSameScope_ReturnsNull()
+    {
+        using var scope = new CourseScope(await SeedAsync(), _tenant);
+        await scope.Repository.RemoveAsync(await FindAsync(scope), _ct);
+
+        var found = await scope.Repository.FindAsync(_id, _ct);
+
+        found.Should().BeNull();
+    }
+
     private Task<string> SeedAsync()
     {
         var course = Course.Create(_id, "Course");
