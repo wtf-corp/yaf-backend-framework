@@ -81,7 +81,7 @@ public sealed class YafApplicationBuilder
     /// <summary>Registers request middleware explicitly and in order, outermost first; later calls continue the same order.</summary>
     /// <param name="configure">Adds the steps to the pipeline.</param>
     /// <returns>This builder.</returns>
-    /// <exception cref="ArgumentException">A step is not a middleware type.</exception>
+    /// <exception cref="ArgumentException">A step is not a middleware type, or is registered twice, also across calls.</exception>
     /// <exception cref="InvalidOperationException">An anchor of an insertion is not registered.</exception>
     public YafApplicationBuilder UsePipeline(Action<PipelineBuilder> configure)
     {
