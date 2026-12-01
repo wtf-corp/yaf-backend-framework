@@ -1,6 +1,6 @@
 # ADR-0031 — Results and the error catalogue, revised for M1
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 > **Supersedes** 0008
