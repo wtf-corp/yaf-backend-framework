@@ -8,7 +8,8 @@ namespace YAF.Analyzers.Handlers;
 /// Reports <c>YAF4001</c> on a class or struct that implements <c>IRequest&lt;TResult&gt;</c>, directly or through <c>ICommand</c> or
 /// <c>IQuery</c>, with a <c>TResult</c> that is neither <c>Result</c> nor <c>Result&lt;T&gt;</c>, so that middleware can always inspect
 /// the outcome (04 §2). Only in a compilation that has YAF.Application's <c>IRequest&lt;TResult&gt;</c>. An interface, which passes its
-/// result type on to the types that implement it, a stream query, which is no request, and generated code are not reported.
+/// result type on to the types that implement it, a result type that is a type parameter, as in an open generic request base whose
+/// closed subtypes are checked instead, a stream query, which is no request, and generated code are not reported.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class RequestResultAnalyzer : DiagnosticAnalyzer
@@ -55,7 +56,7 @@ internal sealed class RequestResultAnalyzer : DiagnosticAnalyzer
         {
             var argument = contract.TypeArguments.FirstOrDefault();
             if (SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, request)
-                && argument is { TypeKind: not TypeKind.Error }
+                && argument is { TypeKind: not (TypeKind.Error or TypeKind.TypeParameter) }
                 && !SymbolEqualityComparer.Default.Equals(argument.OriginalDefinition, result)
                 && !SymbolEqualityComparer.Default.Equals(argument.OriginalDefinition, resultOfT))
             {
