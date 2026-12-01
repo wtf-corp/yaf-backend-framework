@@ -7,9 +7,9 @@ using YAF.Domain.Events;
 namespace YAF.Application.UnitOfWork;
 
 /// <summary>
-/// Stamps the events with one instant of the clock, then hands each event to every registry's <see cref="IHandlerRegistry.TryPublish"/>,
-/// whose generated switch runs the event's handlers through the dispatcher in registration order (<c>04</c> §6). Each event runs in an
-/// activity <c>yaf.domain_event {EventName}</c> of source <c>YAF.Application</c> (<c>12</c> §4).
+/// Stamps the events with one instant of the clock, then hands each event to the first registry whose <see cref="IHandlerRegistry.TryPublish"/>
+/// handles it, and only that one: its generated switch runs all of the event's handlers through the dispatcher, once, in registration order
+/// (<c>04</c> §6). Each event runs in an activity <c>yaf.domain_event {EventName}</c> of source <c>YAF.Application</c> (<c>12</c> §4).
 /// </summary>
 /// <remarks>
 /// The status of the activity is <see cref="ActivityStatusCode.Error"/> only for an exception and for a <see cref="ErrorKind.Failure"/> or
@@ -49,15 +49,12 @@ internal sealed class DomainEventPublisher(ApplicationRegistrations registration
                 }
 
                 var result = await running.ConfigureAwait(false);
-                if (result.IsFailure)
+                if (result.IsFailure && result.Errors.Any(error => error.Kind is ErrorKind.Failure or ErrorKind.Unavailable))
                 {
-                    if (result.Errors.Any(error => error.Kind is ErrorKind.Failure or ErrorKind.Unavailable))
-                    {
-                        activity?.SetStatus(ActivityStatusCode.Error);
-                    }
-
-                    return result;
+                    activity?.SetStatus(ActivityStatusCode.Error);
                 }
+
+                return result;
             }
 
             return Result.Success();

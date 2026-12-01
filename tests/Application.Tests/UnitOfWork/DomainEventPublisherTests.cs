@@ -36,6 +36,23 @@ public sealed class DomainEventPublisherTests
     }
 
     [Fact]
+    public async Task Publish_TwoRegistriesHandleTheEvent_RunsEachHandlerOnce()
+    {
+        var registrations = new ApplicationRegistrations();
+        registrations.Add(new PublishingRegistry());
+        registrations.Add(new SecondPublishingRegistry());
+        var publisher = new DomainEventPublisher(
+            registrations,
+            Runner(registrations, new RecordingHandler(_log, "first"), new RecordingHandler(_log, "second")),
+            _clock.TimeProvider);
+
+        var result = await publisher.PublishAsync([new SessionScheduled(1)], TestContext.Current.CancellationToken);
+
+        result.IsSuccess.Should().BeTrue();
+        _log.Entries.Should().Equal("first:1", "second:1");
+    }
+
+    [Fact]
     public async Task Publish_StampsOccurredAt()
     {
         var publisher = Publisher(new RecordingHandler(_log, "first"));
