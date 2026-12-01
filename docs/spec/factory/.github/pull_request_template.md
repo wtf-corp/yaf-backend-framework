@@ -42,3 +42,5 @@ none
 The tier label, auto-merge and the status of the ticket are set by workflows. Do not set them by hand.
 Agents never merge, approve, or apply `guard-change`, `major-release` or `size-accepted`.
 -->
+
+Throwaway line for the #151 test; this pull request is never merged.
