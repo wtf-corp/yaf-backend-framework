@@ -7,8 +7,9 @@ namespace YAF.Application.Pipeline;
 /// <remarks>
 /// A middleware type is either an open generic type with the two type parameters of
 /// <see cref="IRequestMiddleware{TRequest, TResult}"/> (<c>typeof(TenantQuotaMiddleware&lt;,&gt;)</c>), which runs for every request in its
-/// scope, or a closed type for one request. A type that is not a middleware, or an anchor that is not registered, throws while the pipeline
-/// is built, so the service fails at startup.
+/// scope, or a closed type for one request. Each type is registered once, for all requests or for one scope. A type that is not a
+/// middleware, an open generic type of another shape, a type already registered, or an anchor that is not registered, throws while the
+/// pipeline is built, so the service fails at startup.
 /// </remarks>
 /// <example>
 /// <code>
@@ -52,7 +53,7 @@ public sealed class PipelineBuilder
     /// <summary>Appends a middleware as the innermost step so far.</summary>
     /// <param name="middleware">The middleware type, open generic or closed.</param>
     /// <returns>This builder.</returns>
-    /// <exception cref="ArgumentException"><paramref name="middleware"/> is not a middleware type.</exception>
+    /// <exception cref="ArgumentException"><paramref name="middleware"/> is not a middleware type, or is already registered.</exception>
     public PipelineBuilder Use(Type middleware)
     {
         _steps.Add(CreateStep(middleware));
@@ -62,14 +63,14 @@ public sealed class PipelineBuilder
     /// <summary>Appends a closed middleware type as the innermost step so far.</summary>
     /// <typeparam name="TMiddleware">The middleware type.</typeparam>
     /// <returns>This builder.</returns>
-    /// <exception cref="ArgumentException"><typeparamref name="TMiddleware"/> is not a middleware type.</exception>
+    /// <exception cref="ArgumentException"><typeparamref name="TMiddleware"/> is not a middleware type, or is already registered.</exception>
     public PipelineBuilder Use<TMiddleware>() => Use(typeof(TMiddleware));
 
     /// <summary>Inserts a middleware directly inside a registered one.</summary>
     /// <param name="existing">The registered middleware type, as it was registered (an open generic type for a generic middleware).</param>
     /// <param name="middleware">The middleware type to insert, open generic or closed.</param>
     /// <returns>This builder.</returns>
-    /// <exception cref="ArgumentException"><paramref name="middleware"/> is not a middleware type.</exception>
+    /// <exception cref="ArgumentException"><paramref name="middleware"/> is not a middleware type, or is already registered.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="existing"/> is not registered.</exception>
     public PipelineBuilder InsertAfter(Type existing, Type middleware)
     {
@@ -82,7 +83,7 @@ public sealed class PipelineBuilder
     /// <param name="existing">The registered middleware type, as it was registered (an open generic type for a generic middleware).</param>
     /// <param name="middleware">The middleware type to insert, open generic or closed.</param>
     /// <returns>This builder.</returns>
-    /// <exception cref="ArgumentException"><paramref name="middleware"/> is not a middleware type.</exception>
+    /// <exception cref="ArgumentException"><paramref name="middleware"/> is not a middleware type, or is already registered.</exception>
     /// <exception cref="InvalidOperationException"><paramref name="existing"/> is not registered.</exception>
     public PipelineBuilder InsertBefore(Type existing, Type middleware)
     {
@@ -123,7 +124,15 @@ public sealed class PipelineBuilder
         if (!IsMiddleware(middleware))
         {
             throw new ArgumentException(
-                $"{middleware} is not a request middleware: a non-abstract class implementing IRequestMiddleware<TRequest, TResult>.",
+                $"{middleware} is not a request middleware: a non-abstract class implementing IRequestMiddleware<TRequest, TResult>, "
+                + "open generic with exactly those two type parameters in that order, or closed.",
+                nameof(middleware));
+        }
+
+        if (_steps.Exists(step => step.Middleware == middleware))
+        {
+            throw new ArgumentException(
+                $"{middleware} is already registered: register it once, for all requests or for one scope.",
                 nameof(middleware));
         }
 
@@ -146,6 +155,7 @@ public sealed class PipelineBuilder
 
         return type.GetInterfaces().Any(contract =>
             contract.IsGenericType
-            && contract.GetGenericTypeDefinition() == typeof(IRequestMiddleware<,>));
+            && contract.GetGenericTypeDefinition() == typeof(IRequestMiddleware<,>)
+            && (!type.IsGenericTypeDefinition || contract.GetGenericArguments().SequenceEqual(type.GetGenericArguments())));
     }
 }
