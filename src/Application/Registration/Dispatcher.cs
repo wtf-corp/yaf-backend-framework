@@ -51,7 +51,10 @@ internal sealed class Dispatcher(IServiceProvider services, ApplicationRegistrat
     ValueTask<TResult> IRequestRunner.SendAsync<TRequest, TResult>(TRequest request, CancellationToken ct)
     {
         var handler = services.GetRequiredService<IRequestHandler<TRequest, TResult>>();
-        return Compose(request, token => handler.HandleAsync(request, token))(ct);
+        var steps = registrations.Middleware.StepsFor<TRequest, TResult>(pipeline.Steps);
+
+        // Without steps the handler runs directly: the call allocates nothing for a pipeline it does not have.
+        return steps.Count == 0 ? handler.HandleAsync(request, ct) : Compose(request, steps, Handle(request, handler))(ct);
     }
 
     IAsyncEnumerable<TItem> IRequestRunner.StreamAsync<TQuery, TItem>(TQuery query, CancellationToken ct) =>
@@ -81,8 +84,9 @@ internal sealed class Dispatcher(IServiceProvider services, ApplicationRegistrat
         using var demand = new SemaphoreSlim(0);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
+        var steps = registrations.Middleware.StepsFor<StreamQueryRequest<TQuery>, Result>(pipeline.Steps);
         var running = RunAsync(
-            Compose<StreamQueryRequest<TQuery>, Result>(new StreamQueryRequest<TQuery>(query), async token =>
+            Compose<StreamQueryRequest<TQuery>, Result>(new StreamQueryRequest<TQuery>(query), steps, async token =>
             {
                 // The caller asked for the first item by starting the enumeration; a middleware that calls next again starts over. The step
                 // also stops when the caller does, whatever token the middleware passed.
@@ -146,45 +150,26 @@ internal sealed class Dispatcher(IServiceProvider services, ApplicationRegistrat
         }
     }
 
-    /// <summary>Wraps <paramref name="next"/> in the steps that apply to <paramref name="request"/>, outermost first.</summary>
-    private RequestDelegate<TResult> Compose<TRequest, TResult>(TRequest request, RequestDelegate<TResult> next)
+    /// <summary>The handler as the innermost step of the pipeline.</summary>
+    private static RequestDelegate<TResult> Handle<TRequest, TResult>(TRequest request, IRequestHandler<TRequest, TResult> handler)
+        where TRequest : IRequest<TResult> =>
+        token => handler.HandleAsync(request, token);
+
+    /// <summary>
+    /// Wraps <paramref name="next"/> in the closed middleware types that apply to <paramref name="request"/> (from the
+    /// <see cref="MiddlewareCache"/>), outermost first. Each middleware comes from the scope, or is created with its services when not
+    /// registered.
+    /// </summary>
+    private RequestDelegate<TResult> Compose<TRequest, TResult>(TRequest request, IReadOnlyList<Type> steps, RequestDelegate<TResult> next)
         where TRequest : IRequest<TResult>
     {
-        var steps = pipeline.Steps;
         for (var i = steps.Count - 1; i >= 0; i--)
         {
-            var middleware = Middleware<TRequest, TResult>(steps[i], request);
-            if (middleware is not null)
-            {
-                var inner = next;
-                next = token => middleware.InvokeAsync(request, inner, token);
-            }
+            var middleware = (IRequestMiddleware<TRequest, TResult>)ActivatorUtilities.GetServiceOrCreateInstance(services, steps[i]);
+            var inner = next;
+            next = token => middleware.InvokeAsync(request, inner, token);
         }
 
         return next;
-    }
-
-    /// <summary>The step's middleware from the scope (created with its services when not registered), or <see langword="null"/> when the
-    /// step is scoped to the other request kind or is a closed middleware of another request.</summary>
-    private IRequestMiddleware<TRequest, TResult>? Middleware<TRequest, TResult>(PipelineStep step, TRequest request)
-        where TRequest : IRequest<TResult>
-    {
-        var applies = step.AppliesTo switch
-        {
-            PipelineScope.Commands => request is ICommand<TResult>,
-            PipelineScope.Queries => request is IQuery<TResult>,
-            _ => true,
-        };
-        if (!applies)
-        {
-            return null;
-        }
-
-        var type = step.Middleware.IsGenericTypeDefinition
-            ? step.Middleware.MakeGenericType(typeof(TRequest), typeof(TResult))
-            : step.Middleware;
-        return typeof(IRequestMiddleware<TRequest, TResult>).IsAssignableFrom(type)
-            ? (IRequestMiddleware<TRequest, TResult>)ActivatorUtilities.GetServiceOrCreateInstance(services, type)
-            : null;
     }
 }
