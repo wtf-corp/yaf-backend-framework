@@ -82,6 +82,36 @@ public sealed class RequestResultTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task OpenGenericRequestBase_ReportsNothing()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            public abstract record AuditedQuery<T> : IQuery<T>;
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ClosedRequestOverOpenBase_NonResult_ReportsYAF4001()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            public abstract record AuditedQuery<T> : IQuery<T>;
+            public sealed record Ping : AuditedQuery<string>;
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF4001");
+        diagnostic.GetMessage(CultureInfo.InvariantCulture).Should()
+            .Be("The request 'Probe.Ping' has the result type 'string', which is neither Result nor Result<T>");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) =>
         GeneratorHarness.RunAsync(source, analyzers: [new RequestResultAnalyzer()]);
 
