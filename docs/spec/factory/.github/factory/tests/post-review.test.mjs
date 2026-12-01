@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadPolicy } from '../lib.mjs';
-import { verdictOf, renderSummary, heldForHuman, humanNeeded } from '../post-review.mjs';
+import { verdictOf, renderSummary, heldForHuman, humanNeeded, appliesNeedsHuman } from '../post-review.mjs';
 
 const policy = loadPolicy();
 const DOC = 'factory/doc-review';
@@ -89,4 +89,12 @@ test('the schema allows the marker', () => {
   assert.deepEqual(item.properties.for, { type: 'string', enum: ['owner'] });
   assert.equal(item.required.includes('for'), false);
   assert.equal(item.additionalProperties, false);
+});
+
+test('postReview_ThirdFailedReviewWithTwoFixRounds_AppliesNeedsHuman', () => {
+  const two = { ...policy, limits: { ...policy.limits, fixRounds: 2 } };
+  assert.equal(appliesNeedsHuman(false, 1, two), false); // the first failed review: fix round 1 follows
+  assert.equal(appliesNeedsHuman(false, 2, two), false); // fix round 1 failed: fix round 2 follows
+  assert.equal(appliesNeedsHuman(false, 3, two), true); // fix round 2 failed: the rounds are used up
+  assert.equal(appliesNeedsHuman(true, 3, two), false); // a passed review applies nothing
 });

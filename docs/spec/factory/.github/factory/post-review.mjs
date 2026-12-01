@@ -35,6 +35,14 @@ export function humanNeeded(pass, labels, held) {
 }
 
 /**
+ * True when the failed review being posted uses up the fix rounds: rounds counts the failed reviews, so the first
+ * failed review plus `fixRounds` failed fix attempts. Then a human decides (inflight.mjs nextAction agrees).
+ */
+export function appliesNeedsHuman(pass, rounds, policy) {
+  return !pass && (rounds > policy.limits.fixRounds);
+}
+
+/**
  * held: whether the pull request is held for a human (heldForHuman). Only then, and only for factory/doc-review,
  * are findings marked `for: "owner"` left out of the counts; otherwise they count by their severity.
  * → { pass, title, owner } (owner: the findings left out)
@@ -104,8 +112,7 @@ if (process.argv[1]?.endsWith('post-review.mjs')) {
   if (existing) api(`repos/${repo}/issues/comments/${existing.id}`, { method: 'PATCH', body: { body } });
   else api(`repos/${repo}/issues/${pr.number}/comments`, { method: 'POST', body: { body } });
 
-  // The first failed review plus `fixRounds` fix attempts; after that a human decides.
-  if (!verdict.pass && rounds > policy.limits.fixRounds + 1) {
+  if (appliesNeedsHuman(verdict.pass, rounds, policy)) {
     api(`repos/${repo}/issues/${pr.number}/labels`, { method: 'POST', body: { labels: ['needs-human'] } });
     console.log(`fix rounds exhausted (${rounds - 1} of ${policy.limits.fixRounds}): needs-human applied`);
   }
