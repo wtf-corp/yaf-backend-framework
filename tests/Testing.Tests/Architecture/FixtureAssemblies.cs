@@ -11,9 +11,11 @@ namespace Testing.Tests.Architecture;
 // Writes assemblies that hold nothing but a name and assembly references, which is all the reference rules read, or one class as well, for
 // the shape rules, and loads them into a collectible context of their own, so that each test can have its own "Acme.Domain". Each file is
 // named by a hash of what it holds, has the same bytes on every run, and is written once and kept: a virus scanner checks a new executable
-// for seconds.
+// for seconds. The hash covers a format version too, which changes with Image, so that a file written by an older Image is not reused.
 internal sealed class FixtureAssemblies : IDisposable
 {
+    private const string FormatVersion = "2";
+
     private static readonly string s_directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "architecture-fixtures")).FullName;
 
     private readonly AssemblyLoadContext _context = new("ArchitectureFixtures", isCollectible: true);
@@ -32,7 +34,9 @@ internal sealed class FixtureAssemblies : IDisposable
 
     private Assembly Write(string name, string[] references, (string Name, TypeAttributes Attributes, Type? Contract)? declared)
     {
-        string[] parts = declared is var (type, attributes, contract) ? [name, .. references, type, $"{attributes}", $"{contract}"] : [name, .. references];
+        string[] parts = declared is var (type, attributes, contract)
+            ? [FormatVersion, name, .. references, type, $"{attributes}", $"{contract}"]
+            : [FormatVersion, name, .. references];
         var identity = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', parts))).AsSpan(0, 16));
         var path = Path.Combine(s_directory, $"{identity:N}.dll");
         if (!File.Exists(path))

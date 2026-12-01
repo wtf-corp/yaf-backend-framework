@@ -22,6 +22,13 @@ internal static class ShapeRules
         "YAF.Application.Validation.IValidator`1",
     ];
 
+    // YAF's own packages, whose middleware rule 4 leaves out. A package added to YAF is added here before it may carry public middleware.
+    private static readonly HashSet<string> s_yafPackages =
+    [
+        "YAF.Analyzers", "YAF.Application", "YAF.Core", "YAF.Domain", "YAF.Http", "YAF.Http.MinimalApis", "YAF.Infrastructure",
+        "YAF.Persistence.EfCore", "YAF.Persistence.EfCore.PostgreSql", "YAF.Testing", "YAF.Testing.Integration",
+    ];
+
     // The irregular past participles an event's name may end in; a regular one ends in "ed".
     private static readonly string[] s_irregularPastTense =
     [
@@ -63,15 +70,16 @@ internal static class ShapeRules
         select $"{subject}: a domain event is a record, named with a past-tense verb, that carries no aggregate type.";
 
     /// <summary>
-    /// Rule 4: a handler, validator, repository or middleware class is <c>internal sealed</c>. Middleware in an assembly whose name starts
-    /// with <c>YAF.</c> is left out: YAF's own middleware is public, so that an app can name it when it orders its pipeline (<c>04</c> §3).
+    /// Rule 4: a handler, validator, repository or middleware class is <c>internal sealed</c>. Middleware in one of YAF's own packages is left
+    /// out: YAF's own middleware is public, so that an app can name it when it orders its pipeline (<c>04</c> §3). An app's assembly whose
+    /// name starts with <c>YAF.</c> is not one of them.
     /// </summary>
     public static IEnumerable<string> InternalSealed(ArchUnitArchitecture architecture) =>
         from type in Ordered(architecture)
         where type.IsAbstract != true
             && (s_internalSealedContracts.Any(contract => Implements(type, contract))
                 || NameOf(type).EndsWith("Repository", StringComparison.Ordinal)
-                || (Implements(type, Middleware) && !type.Assembly.Name.StartsWith("YAF.", StringComparison.Ordinal)))
+                || (Implements(type, Middleware) && !s_yafPackages.Contains(type.Assembly.Name)))
             && (type.Visibility != Visibility.Internal || type.IsSealed != true)
         let shape = VisibilityStrings.ToString(type.Visibility) + (type.IsSealed == true ? " sealed" : string.Empty)
         select $"{type.FullName} is {shape}: handlers, validators, repositories and middleware are internal sealed.";
