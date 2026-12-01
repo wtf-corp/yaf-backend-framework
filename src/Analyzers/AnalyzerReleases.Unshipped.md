@@ -11,6 +11,7 @@ YAF3001 | YAF.Errors | Error | CatalogueAnalyzer
 YAF3002 | YAF.Errors | Error | DuplicateCodeAnalyzer
 YAF3003 | YAF.Errors | Warning | TemplateArgumentAnalyzer
 YAF3004 | YAF.Errors | Error | ErrorCodeAnalyzer
+YAF3005 | YAF.Errors | Error | ErrorRegistryGenerator
 YAF4001 | YAF.Application | Error | RequestResultAnalyzer
 YAF4005 | YAF.Application | Error | DuplicateHandlerAnalyzer
 YAF4002 | YAF.Application | Warning | DispatcherInHandlerAnalyzer

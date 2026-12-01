@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using YAF.Analyzers.ErrorCodes;
@@ -97,7 +98,7 @@ public sealed class ErrorRegistryGeneratorTests
     }
 
     [Fact]
-    public async Task PrivateCatalogue_IsLeftOut()
+    public async Task PrivateCatalogueField_ReportsYAF3005()
     {
         const string source = """
             using YAF.Core.Results;
@@ -107,6 +108,7 @@ public sealed class ErrorRegistryGeneratorTests
                 public sealed class Errors : IErrorCatalog
                 {
                     public static readonly ErrorDescriptor Full = Error.Conflict("Session is full.");
+                    private static readonly ErrorDescriptor Secret = new("catalog.session.secret", ErrorKind.Conflict, "Secret.");
                 }
 
                 private sealed class HiddenErrors : IErrorCatalog
@@ -118,8 +120,73 @@ public sealed class ErrorRegistryGeneratorTests
 
         using var result = await RunAsync(source, s_catalog);
 
-        result.Diagnostics.Should().BeEmpty();
+        result.Diagnostics.Select(diagnostic => (diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture))).Should().Equal(
+            ("YAF3005", "The error registry cannot list the catalogue field 'Probe.Session.Errors.Secret'; make the field and its catalogue public or internal, outside a generic type"),
+            ("YAF3005", "The error registry cannot list the catalogue field 'Probe.Session.HiddenErrors.Hidden'; make the field and its catalogue public or internal, outside a generic type"));
+        result.Diagnostics.Should().AllSatisfy(diagnostic => diagnostic.Location.IsInSource.Should().BeTrue());
         Registry(result).Errors.Select(error => error.Field).Should().Equal("Full");
+    }
+
+    [Fact]
+    public async Task CatalogueFieldInGenericType_ReportsYAF3005()
+    {
+        const string source = """
+            using YAF.Core.Results;
+            namespace Probe;
+            public static class Holder<T>
+            {
+                public sealed class Errors : IErrorCatalog
+                {
+                    public static readonly ErrorDescriptor Gone = new("catalog.holder.gone", ErrorKind.NotFound, "Gone.");
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source, s_catalog);
+
+        result.Diagnostics.Should().ContainSingle().Which.Id.Should().Be("YAF3005");
+        result.Assembly!.GetCustomAttribute<YafServiceAttribute>().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnnameableCatalogueFieldWithoutServiceCode_ReportsNothing()
+    {
+        const string source = """
+            using YAF.Core.Results;
+            namespace Probe;
+            public static class Session
+            {
+                private sealed class Errors : IErrorCatalog
+                {
+                    public static readonly ErrorDescriptor Closed = new("catalog.session.closed", ErrorKind.Conflict, "Closed.");
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source, new Dictionary<string, string>());
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ErrorTypedCatalogueField_IsListed()
+    {
+        const string source = """
+            using YAF.Core.Results;
+            namespace Probe;
+            public sealed class SessionErrors : IErrorCatalog
+            {
+                public static readonly ErrorDescriptor Full = Error.Conflict("Session is full.");
+                public static readonly Error Gone = new("catalog.session.gone", ErrorKind.NotFound, "Session is gone.");
+            }
+            """;
+
+        using var result = await RunAsync(source, s_catalog);
+
+        result.Diagnostics.Should().BeEmpty();
+        Registry(result).Errors.Should().Equal(
+            new ErrorRegistration(new ErrorDescriptor("catalog.full", ErrorKind.Conflict, "Session is full."), "Probe.SessionErrors", "Full"),
+            new ErrorRegistration(new ErrorDescriptor("catalog.session.gone", ErrorKind.NotFound, "Session is gone."), "Probe.SessionErrors", "Gone"));
     }
 
     [Fact]
