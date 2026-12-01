@@ -74,3 +74,36 @@ test('api_NotFound_DoesNotRetry', () => {
   assert.throws(() => api('repos/o/r/issues/9', { run: gh.run, sleep: noSleep }), /HTTP 404/);
   assert.equal(gh.calls.length, 1);
 });
+
+// Calls `endpoint` once with a server error, then a success, and checks how often gh was called (#668).
+function serverErrorOnce(endpoint, method, expectedCalls) {
+  const gh = fakeGh(failed('gh: Server Error (HTTP 502)'), '{"id":1}');
+  const options = { method, body: method === 'DELETE' ? undefined : {}, run: gh.run, sleep: noSleep };
+  if (expectedCalls === 1) assert.throws(() => api(endpoint, options), /HTTP 502/);
+  else assert.deepEqual(api(endpoint, options), { id: 1 });
+  assert.equal(gh.calls.length, expectedCalls);
+}
+
+test('api_PostToIssuesServerErrorOnce_DoesNotRetry', () => {
+  serverErrorOnce('repos/o/r/issues', 'POST', 1);
+});
+
+test('api_PostToCommentsServerErrorOnce_DoesNotRetry', () => {
+  serverErrorOnce('repos/o/r/issues/7/comments', 'POST', 1);
+});
+
+test('api_PostToIssueLabelsServerErrorOnce_Retries', () => {
+  serverErrorOnce('repos/o/r/issues/7/labels', 'POST', 2);
+});
+
+test('api_PostToRequestedReviewersServerErrorOnce_Retries', () => {
+  serverErrorOnce('repos/o/r/pulls/7/requested_reviewers', 'POST', 2);
+});
+
+test('api_PutServerErrorOnce_Retries', () => {
+  serverErrorOnce('repos/o/r/pulls/7/merge', 'PUT', 2);
+});
+
+test('api_DeleteServerErrorOnce_Retries', () => {
+  serverErrorOnce('repos/o/r/issues/7/labels/tier%3Alow', 'DELETE', 2);
+});

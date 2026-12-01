@@ -38,11 +38,20 @@ function isTransient(error) {
   return /\bHTTP 5\d\d\b|unexpected end of JSON input|invalid character/i.test(`${error?.stderr ?? ''}\n${error?.message ?? ''}`);
 }
 
-const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** Whether a repeat cannot duplicate what GitHub may have stored (#668): an idempotent method (RFC 9110 §9.2.2), or a
+ * POST to a status, a check run, an issue's labels or requested reviewers. Not a POST creating an issue or a comment. */
+function isRepeatable(method, endpoint) {
+  const m = method.toUpperCase();
+  if (['GET', 'HEAD', 'PUT', 'DELETE'].includes(m)) return true;
+  return m === 'POST' && /^\/?repos\/[^/]+\/[^/]+\/(statuses\/[^/?]+|check-runs|issues\/\d+\/labels|pulls\/\d+\/requested_reviewers)(\?|$)/.test(endpoint);
+}
+
+const sleepSync =(ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
  * Calls the GitHub REST API through gh. `body` is sent as JSON when given. A rate limit is waited out as `withRetry`
- * of ratelimit.mjs says; a transient failure (`isTransient`) is tried once more after `retryMs`; anything else, a 404
+ * of ratelimit.mjs says; a transient failure (`isTransient`) of a request whose repeat is harmless (`isRepeatable`) is tried once more after
+ * `retryMs`; anything else, a 404
  * included, is thrown at once. `run`, `sleep`, `now` and `rateLimit` are parameters so that a test passes fakes.
  */
 export function api(endpoint, { method = 'GET', body, paginate = false, run: gh = run, sleep = sleepSync, now, rateLimit, retryMs = 2000 } = {}) {
@@ -59,7 +68,7 @@ export function api(endpoint, { method = 'GET', body, paginate = false, run: gh 
     try {
       return call();
     } catch (e) {
-      if (!isTransient(e)) throw e;
+      if (!isTransient(e) || !isRepeatable(method, endpoint)) throw e;
       sleep(retryMs);
       return call();
     }
