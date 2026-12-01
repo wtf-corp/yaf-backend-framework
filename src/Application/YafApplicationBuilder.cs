@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Pipeline;
@@ -37,27 +38,43 @@ public sealed class YafApplicationBuilder
             ?? throw new InvalidOperationException(
                 $"Assembly {assembly.GetName().Name} has no [assembly: YafHandlers(...)] attribute. The handler registry generator emits it "
                 + "in an assembly that references the YAF analyzers (through the YAF.Core package).");
-        if (Activator.CreateInstance(attribute.Registry) is not IHandlerRegistry registry)
+        return AddHandlers(assembly, attribute.Registry);
+    }
+
+    /// <summary>
+    /// Registers the handlers of <paramref name="assembly"/> from a new instance of <paramref name="registryType"/>, once per assembly: the
+    /// type is checked first, and the instance is created only for an assembly not yet added.
+    /// </summary>
+    /// <param name="assembly">The assembly whose handlers the registry registers.</param>
+    /// <param name="registryType">The registry type the assembly's <see cref="YafHandlersAttribute"/> names.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="registryType"/> is not an <see cref="IHandlerRegistry"/> with a public parameterless constructor.
+    /// </exception>
+    internal YafApplicationBuilder AddHandlers(
+        Assembly assembly, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type registryType)
+    {
+        if (!typeof(IHandlerRegistry).IsAssignableFrom(registryType) || registryType.GetConstructor(Type.EmptyTypes) is null)
         {
             throw new InvalidOperationException(
-                $"The handler registry {attribute.Registry} named by assembly {assembly.GetName().Name} does not implement IHandlerRegistry.");
+                $"The handler registry {registryType} named by assembly {assembly.GetName().Name} is not an IHandlerRegistry with a public "
+                + "parameterless constructor.");
         }
 
-        return AddHandlers(assembly, registry);
+        return _registrations.TryAddAssembly(assembly) ? Register((IHandlerRegistry)Activator.CreateInstance(registryType)!) : this;
     }
 
     /// <summary>Registers the handlers of <paramref name="assembly"/> from <paramref name="registry"/>, once per assembly.</summary>
     /// <param name="assembly">The assembly whose handlers <paramref name="registry"/> registers.</param>
     /// <param name="registry">The assembly's handler registry.</param>
     /// <returns>This builder.</returns>
-    internal YafApplicationBuilder AddHandlers(Assembly assembly, IHandlerRegistry registry)
-    {
-        if (_registrations.TryAddAssembly(assembly))
-        {
-            registry.Register(_services);
-            _registrations.Add(registry);
-        }
+    internal YafApplicationBuilder AddHandlers(Assembly assembly, IHandlerRegistry registry) =>
+        _registrations.TryAddAssembly(assembly) ? Register(registry) : this;
 
+    private YafApplicationBuilder Register(IHandlerRegistry registry)
+    {
+        registry.Register(_services);
+        _registrations.Add(registry);
         return this;
     }
 

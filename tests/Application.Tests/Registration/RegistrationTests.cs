@@ -5,6 +5,7 @@ using YAF.Application;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Core.Results;
+using YAF.Domain.Events;
 
 namespace Application.Tests.Registration;
 
@@ -52,6 +53,28 @@ public sealed class RegistrationTests
         var act = () => services.AddYafApplication(app => app.AddHandlersFrom<Result>());
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*YAF.Core*YafHandlers*");
+    }
+
+    [Fact]
+    public void CreateRegistry_NoParameterlessConstructor_ThrowsInvalidOperationException()
+    {
+        var services = new ServiceCollection();
+
+        var act = () => services.AddYafApplication(app => app.AddHandlers(ThisAssembly, typeof(RegistryWithoutParameterlessConstructor)));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{typeof(RegistryWithoutParameterlessConstructor)}*parameterless*");
+    }
+
+    [Fact]
+    public void AddHandlersFrom_SameAssemblyTwice_CreatesTheRegistryOnce()
+    {
+        var services = new ServiceCollection();
+
+        var act = () => services.AddYafApplication(app => app
+            .AddHandlers(ThisAssembly, new HandBuiltRegistry())
+            .AddHandlers(ThisAssembly, CreatableRegistry<RegistryThatMustNotBeCreated>()));
+
+        act.Should().NotThrow();
     }
 
     [Fact]
@@ -119,6 +142,10 @@ public sealed class RegistrationTests
             && descriptor.ImplementationInstance is HandlerStartupCheck).ImplementationInstance!;
     }
 
+    /// <summary>A registry type that has a public parameterless constructor, as the constraint shows.</summary>
+    private static Type CreatableRegistry<TRegistry>()
+        where TRegistry : IHandlerRegistry, new() => typeof(TRegistry);
+
     private static object Instance(IServiceCollection services, Type serviceType) =>
         services.Single(descriptor => descriptor.ServiceType == serviceType).ImplementationInstance!;
 
@@ -131,5 +158,30 @@ public sealed class RegistrationTests
     private sealed class PingMiddleware : IRequestMiddleware<PingQuery, Result>
     {
         public ValueTask<Result> InvokeAsync(PingQuery request, RequestDelegate<Result> next, CancellationToken ct) => next(ct);
+    }
+
+    /// <summary>A registry the reader cannot create: its only constructor takes an argument.</summary>
+    private class RegistryWithoutParameterlessConstructor(IHandlerRegistry inner) : IHandlerRegistry
+    {
+        public IReadOnlyCollection<Type> DeclaredRequests => inner.DeclaredRequests;
+
+        public IReadOnlyCollection<Type> HandledRequests => inner.HandledRequests;
+
+        public void Register(IServiceCollection services) => inner.Register(services);
+
+        public bool TrySend<TResult>(IRequest<TResult> request, IRequestRunner runner, CancellationToken ct, out ValueTask<TResult> result) =>
+            inner.TrySend(request, runner, ct, out result);
+
+        public bool TryStream<TItem>(IStreamQuery<TItem> query, IRequestRunner runner, CancellationToken ct, out IAsyncEnumerable<TItem> items) =>
+            inner.TryStream(query, runner, ct, out items);
+
+        public bool TryPublish(IDomainEvent domainEvent, IRequestRunner runner, CancellationToken ct, out ValueTask<Result> result) =>
+            inner.TryPublish(domainEvent, runner, ct, out result);
+    }
+
+    /// <summary>A registry whose creation fails the test: the reader may create it only for an assembly not yet added.</summary>
+    private sealed class RegistryThatMustNotBeCreated() : RegistryWithoutParameterlessConstructor(Fail())
+    {
+        private static IHandlerRegistry Fail() => throw new InvalidOperationException("The registry of an assembly already added was created.");
     }
 }

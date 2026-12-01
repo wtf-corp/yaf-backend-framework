@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.AspNetCore.Routing;
 using YAF.Http.MinimalApis.Registration;
@@ -43,14 +44,28 @@ public static class EndpointRouteBuilderExtensions
             ?? throw new InvalidOperationException(
                 $"Assembly {assembly.GetName().Name} has no [assembly: YafEndpoints(...)] attribute. The endpoint registry generator emits it "
                 + "in an assembly that implements IEndpoint and references the YAF analyzers (through the YAF.Core package).");
-        if (Activator.CreateInstance(attribute.Registry) is not IEndpointRegistry registry)
-        {
-            throw new InvalidOperationException(
-                $"The endpoint registry {attribute.Registry} named by assembly {assembly.GetName().Name} does not implement IEndpointRegistry.");
-        }
-
-        registry.Map(routes);
+        CreateRegistry(assembly, attribute.Registry).Map(routes);
         routes.DataSources.Add(new MappedEndpoints(assembly));
         return routes;
+    }
+
+    /// <summary>Creates the endpoint registry that the <see cref="YafEndpointsAttribute"/> of <paramref name="assembly"/> names.</summary>
+    /// <param name="assembly">The assembly whose endpoints the registry maps.</param>
+    /// <param name="registryType">The registry type the attribute names.</param>
+    /// <returns>A new instance of <paramref name="registryType"/>.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="registryType"/> is not an <see cref="IEndpointRegistry"/> with a public parameterless constructor.
+    /// </exception>
+    internal static IEndpointRegistry CreateRegistry(
+        Assembly assembly, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type registryType)
+    {
+        if (!typeof(IEndpointRegistry).IsAssignableFrom(registryType) || registryType.GetConstructor(Type.EmptyTypes) is null)
+        {
+            throw new InvalidOperationException(
+                $"The endpoint registry {registryType} named by assembly {assembly.GetName().Name} is not an IEndpointRegistry with a "
+                + "public parameterless constructor.");
+        }
+
+        return (IEndpointRegistry)Activator.CreateInstance(registryType)!;
     }
 }

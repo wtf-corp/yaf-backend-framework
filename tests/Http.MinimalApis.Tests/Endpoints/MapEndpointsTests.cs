@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
 using YAF.Core.Results;
 using YAF.Http.MinimalApis;
+using YAF.Http.MinimalApis.Registration;
 
 namespace Http.MinimalApis.Tests.Endpoints;
 
@@ -40,9 +41,28 @@ public sealed class MapEndpointsTests
         act.Should().Throw<InvalidOperationException>().WithMessage("*YAF.Core*YafEndpoints*");
     }
 
+    [Fact]
+    public void CreateRegistry_NoParameterlessConstructor_ThrowsInvalidOperationException()
+    {
+        using var app = BuildApp();
+        new RegistryWithoutParameterlessConstructor(HandWrittenEndpointRegistry.Route).Map(app);
+
+        var act = () => YAF.Http.MinimalApis.EndpointRouteBuilderExtensions.CreateRegistry(
+            typeof(MapEndpointsTests).Assembly, typeof(RegistryWithoutParameterlessConstructor));
+
+        RoutesOf(app).Should().Equal([HandWrittenEndpointRegistry.Route], "built by hand, the stand-in is a working registry");
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{typeof(RegistryWithoutParameterlessConstructor)}*parameterless*");
+    }
+
     private static WebApplication BuildApp() =>
         WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production }).Build();
 
     private static IEnumerable<string?> RoutesOf(IEndpointRouteBuilder routes) =>
         routes.DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().Select(endpoint => endpoint.RoutePattern.RawText);
+
+    /// <summary>A registry the reader cannot create: its only constructor takes an argument.</summary>
+    private sealed class RegistryWithoutParameterlessConstructor(string route) : IEndpointRegistry
+    {
+        public void Map(IEndpointRouteBuilder routes) => routes.MapGet(route, static () => "pong");
+    }
 }
