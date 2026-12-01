@@ -11,8 +11,9 @@ namespace YAF.Persistence.EfCore.Specifications;
 /// <remarks>
 /// The rewrite replaces the parameter and maps each member of the interface to the data class's public property of the same name and type.
 /// Typed members keep their type, so a specification compares a status with the enumeration value and EF Core applies the member's
-/// converter. A member the data class implements explicitly, such as a child collection, is not a mapped property and fails the
-/// translation.
+/// converter. A member the data class implements explicitly, such as a child collection, has no such public property and fails the
+/// translation. The check is by reflection, not against the EF Core model: a public property the model ignores passes the translation and
+/// fails when EF Core runs the query.
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -56,8 +57,8 @@ public static class SpecificationTranslator
             return property is { CanRead: true } && property.PropertyType == node.Type
                 ? Expression.Property(to, property)
                 : throw new NotSupportedException(
-                    $"The member '{node.Member.DeclaringType?.Name}.{node.Member.Name}' is not a mapped property of '{to.Type.Name}', so the "
-                    + "specification cannot be translated into a store query.");
+                    $"The member '{node.Member.DeclaringType?.Name}.{node.Member.Name}' is not a public property of '{to.Type.Name}' "
+                    + "with the same type, so the specification cannot be translated into a store query.");
         }
 
         protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
