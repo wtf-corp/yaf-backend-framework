@@ -186,6 +186,47 @@ public sealed class HandlerRegistryGeneratorTests
     }
 
     [Fact]
+    public async Task UnnameableEventHandler_RegistrationThrowsNamingIt()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            public sealed record SessionOpened : YAF.Domain.Events.DomainEvent;
+            internal static class Notifications
+            {
+                private sealed class NotifySpeakers : IDomainEventHandler<SessionOpened>
+                {
+                    public ValueTask<Result> HandleAsync(SessionOpened domainEvent, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var register = Registering(result);
+        register.Should().Throw<InvalidOperationException>().WithMessage("*Probe.Notifications.NotifySpeakers*");
+    }
+
+    [Fact]
+    public async Task StructHandler_RegistrationThrowsNamingIt()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            public sealed record Open : ICommand<Result>;
+            internal struct OpenHandler : IRequestHandler<Open, Result>
+            {
+                public ValueTask<Result> HandleAsync(Open request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var register = Registering(result);
+        register.Should().Throw<InvalidOperationException>().WithMessage("*Probe.OpenHandler*");
+    }
+
+    [Fact]
     public async Task HandlerOfInaccessibleType_IsLeftOut()
     {
         const string source = Usings + """
@@ -296,6 +337,15 @@ public sealed class HandlerRegistryGeneratorTests
         GeneratorHarness.RunAsync(source, [new HandlerRegistryGenerator()], assemblyName: assemblyName, references: references);
 
     private static Type Type(HarnessResult result, string name) => result.Assembly!.GetType(name, throwOnError: true)!;
+
+    /// <summary>A call of <c>Register</c> on the registry the assembly's attribute names.</summary>
+    private static Action Registering(HarnessResult result)
+    {
+        var attribute = result.Assembly!.GetCustomAttribute<YafHandlersAttribute>();
+        attribute.Should().NotBeNull("the generator emits [assembly: YafHandlers(...)]");
+        var registry = (IHandlerRegistry)Activator.CreateInstance(attribute!.Registry)!;
+        return () => registry.Register(new ServiceCollection());
+    }
 
     /// <summary>The registry the assembly's attribute names, the services it registered, and a runner over them.</summary>
     private static (IHandlerRegistry Registry, IServiceCollection Services, RecordingRunner Runner) Registered(HarnessResult result)

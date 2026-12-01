@@ -11,8 +11,10 @@ namespace YAF.Analyzers.Handlers;
 /// registration of every request handler, stream query handler, domain event handler and validator as a scoped service, and a switch on
 /// the runtime type of a request, stream query or domain event to the <c>IRequestRunner</c> call with its static types. A type the
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
-/// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles: then
-/// <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that the request does not run unvalidated. Being
+/// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
+/// domain event handler of an event the registry can name, and a handler or validator that is a struct (which <c>AddScoped</c> refuses):
+/// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
+/// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
 /// file-local, the registry is reached only through the attribute and is invisible to every other assembly, so that a friend assembly with
 /// its own handlers does not clash with it.
 /// </summary>
@@ -45,9 +47,17 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
         if (!RegistryNaming.CanName(type, compilation))
         {
-            // Not registrable; a validator is kept by name, so that Emit can refuse a handled request that would run without it.
-            return type.AllInterfaces.Where(contract => Contract(contract) == "YAF.Application.Validation.IValidator`1")
-                .Select(contract => new Entry(Kind.Unnamed, type.ToDisplayString(), contract.TypeArguments[0].ToDisplayString(s_typeFormat), null, 0))
+            // Not registrable; a validator is kept by name, so that Emit can refuse a handled request that would run without it, and an
+            // event handler (not itself generic) of an event the registry can name, so that Emit refuses it instead of leaving it out.
+            return type.AllInterfaces.Select(contract => Contract(contract) switch
+                {
+                    "YAF.Application.Validation.IValidator`1" =>
+                        new Entry(Kind.Unnamed, type.ToDisplayString(), contract.TypeArguments[0].ToDisplayString(s_typeFormat), null, 0),
+                    "YAF.Application.IDomainEventHandler`1" when !type.IsGenericType && RegistryNaming.CanNameAll(contract.TypeArguments, compilation) =>
+                        new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0),
+                    _ => null,
+                })
+                .OfType<Entry>()
                 .ToImmutableArray();
         }
 
@@ -64,6 +74,10 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             {
                 case "YAF.Application.IRequest`1" or "YAF.Application.IStreamQuery`1":
                     entries.Add(new Entry(Kind.Declared, name, name, null, 0));
+                    break;
+                case "YAF.Application.IRequestHandler`2" or "YAF.Application.IStreamQueryHandler`2" or "YAF.Application.IDomainEventHandler`1"
+                    or "YAF.Application.Validation.IValidator`1" when type.TypeKind == TypeKind.Struct:
+                    entries.Add(new Entry(Kind.StructHandler, type.ToDisplayString(), string.Empty, null, 0));
                     break;
                 case "YAF.Application.IRequestHandler`2" when named:
                     entries.Add(new Entry(Kind.Request, name, arguments[0], arguments[1], depth));
@@ -99,8 +113,10 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Entry> found)
     {
-        var entries = found.Distinct().Where(entry => entry.Kind != Kind.Unnamed).ToList();
-        if (entries.Count == 0)
+        var entries = found.Distinct().Where(entry => entry.Kind is not (Kind.Unnamed or Kind.UnnamedEventHandler or Kind.StructHandler)).ToList();
+        var unnamedEventHandlers = Names(found, Kind.UnnamedEventHandler);
+        var structHandlers = Names(found, Kind.StructHandler);
+        if (entries.Count == 0 && unnamedEventHandlers.Count == 0 && structHandlers.Count == 0)
         {
             return;
         }
@@ -122,11 +138,19 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         // A validator the registry cannot name, of a request it handles, fails the registration instead of being left out (fail closed).
         var handled = entries.Where(entry => entry.Kind is Kind.Request or Kind.Stream).Select(entry => entry.Target).ToList();
         var unnamed = found.Where(entry => entry.Kind == Kind.Unnamed && handled.Contains(entry.Target)).Select(entry => entry.Type).Distinct().ToList();
-        if (unnamed.Count > 0)
+
+        // So does an event handler it cannot name, and a handler or validator that is a struct, which AddScoped cannot register.
+        var refusals = new[]
+            {
+                Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
+                Refusal("name these domain event handlers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
+                Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
+            }
+            .Where(refusal => refusal is not null).ToList();
+        if (refusals.Count > 0)
         {
-            register.Clear().Append("            throw new global::System.InvalidOperationException(\"The generated handler registry cannot name ")
-                .Append("these validators of requests it handles, which would run unvalidated: ").Append(string.Join(", ", unnamed))
-                .AppendLine(". Make each one internal, outside any generic type.\");");
+            register.Clear().Append("            throw new global::System.InvalidOperationException(\"").Append(string.Join(" ", refusals))
+                .AppendLine("\");");
         }
 
         output.AddSource("YAF.HandlerRegistry.g.cs", $$"""
@@ -183,6 +207,13 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             """);
     }
 
+    private static string? Refusal(string what, List<string> names, string fix) => names.Count == 0
+        ? null
+        : $"The generated handler registry cannot {what}: {string.Join(", ", names)}. Make each one {fix}.";
+
+    private static List<string> Names(ImmutableArray<Entry> found, Kind kind) =>
+        found.Where(entry => entry.Kind == kind).Select(entry => entry.Type).Distinct().ToList();
+
     private static string TypeList(List<Entry> entries, params Kind[] kinds) =>
         string.Join(", ", entries.Where(entry => kinds.Contains(entry.Kind)).Select(entry => $"typeof({entry.Target})").Distinct());
 
@@ -212,6 +243,10 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
         // A validator the registry cannot name: Type is its name for the message, Target the request it validates.
         Unnamed,
+
+        // An event handler the registry cannot name, and a handler or validator that is a struct: Type is its name for the message.
+        UnnamedEventHandler,
+        StructHandler,
     }
 
     private sealed record Entry(Kind Kind, string Type, string Target, string? Result, int Depth);
