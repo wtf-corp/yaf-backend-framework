@@ -38,7 +38,7 @@ internal sealed class RecordingHandler(HandlerLog log, string name, bool fails =
 }
 
 /// <summary>A hand-written stand-in for the generated registry's switch (the generator is T26): it publishes <see cref="SessionScheduled"/>.</summary>
-internal sealed class PublishingRegistry : IHandlerRegistry
+internal class PublishingRegistry : IHandlerRegistry
 {
     public IReadOnlyCollection<Type> DeclaredRequests { get; } = [];
 
@@ -66,6 +66,9 @@ internal sealed class PublishingRegistry : IHandlerRegistry
         return domainEvent is SessionScheduled;
     }
 }
+
+/// <summary>A second registry that also publishes <see cref="SessionScheduled"/>, as when two assemblies' registries both handle the event.</summary>
+internal sealed class SecondPublishingRegistry : PublishingRegistry;
 
 /// <summary>Answers only the list of <see cref="SessionScheduled"/> handlers, in the order given.</summary>
 internal sealed class HandlerProvider(params IDomainEventHandler<SessionScheduled>[] handlers) : IServiceProvider
