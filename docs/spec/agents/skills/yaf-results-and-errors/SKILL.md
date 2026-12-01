@@ -87,7 +87,7 @@ The HTTP layer maps the result; handlers never build `ProblemDetails`. The body 
 | `catch (Exception e) { return Errors.Unexpected; }` | Hides bugs, skips the single error boundary | Let it propagate |
 | `throw new SessionFullException()` | Business outcome as exception | `return Errors.Full.With(("Capacity", Capacity));` |
 | `default(Result<T>)` treated as success | It is a failure (`CoreErrors.Uninitialised`) | `Result.Success(value)` |
-| `return list;` where `list` is an `IReadOnlyList<T>` and the method returns `Result<IReadOnlyList<T>>` | C# defines no implicit conversion from an interface type | `return Result.Success(list);` |
+| `return list;` where `list` is an `IReadOnlyList<Error>` and the method returns `Result<IReadOnlyList<Error>>` | The union conversions of `[Union]` convert from an interface `T`, but `Result<IReadOnlyList<Error>>` has none from that list (`03` §1) | `return Result.Success(list);` |
 | Returning `Forbidden` for another tenant's id | Confirms the resource exists | `NotFound` |
 | Editing `errors.approved.txt` to make CI green without reading the diff | Silently breaks clients | Review each changed code; mark breaking |
 | Asserting `result.FirstError.Message` | Brittle, and messages are not the contract | Assert the code |

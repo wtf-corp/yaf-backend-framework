@@ -99,7 +99,8 @@ A fenced block in `plan.md`, read by `delta.mjs`. It lists what the tickets toge
   "contracts": [],
   "configuration": ["Outbox:OnParked"],
   "telemetry": [],
-  "dependencies": []
+  "dependencies": [],
+  "editorconfig": []
 }
 ```
 ````
