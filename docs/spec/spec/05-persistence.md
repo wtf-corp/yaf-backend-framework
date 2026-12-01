@@ -210,6 +210,9 @@ Both are partitioned and purged as described in §7.
 - Applied by a **separate migrator worker** (`MigratorWorker<TDbContext>`): takes a PostgreSQL advisory lock, creates the database if missing (bounded retry with backoff), migrates, applies role grants and RLS checks, creates the current and next partitions of the partitioned tables, runs idempotent seeders, stops the host with exit code 0, or non-zero on failure. Services never migrate at startup and their readiness check fails while migrations are pending.
 - Expand/contract: a release's migrations must be compatible with the previous release's code. Destructive steps go in a later release. `EnsureCreated` is banned.
 - Renaming a table or a column that holds protected values needs no data step (§6, logical field ids).
+- Under `AddYafPostgres`, EF Core's migration history table is `__ef_migrations_history`, with columns `migration_id` and `product_version`. Changing the name is a breaking change.
+
+> **Amended 2026-12-01**, by the owner's decisions of 2026-12-01 (`specs/0016-m3-maintenance/plan.md`, decision log): the name of the migration history table.
 
 ## 10. Other store facilities
 

@@ -82,7 +82,6 @@ Parallelism: within a milestone the orchestrator runs tickets in parallel worktr
 | API versioning package | Compatibility of `Asp.Versioning` with the pinned OpenAPI package on `net11.0` | Current stable in `YAF.Http.Versioning`; verify document-per-version support |
 | Aspire AppHost project shape | SDK vs package-reference style | Whatever the current stable Aspire prescribes |
 | LocalStack wiring | Own container wrapper vs community integration | Own wrapper in `YAF.Aspire.Hosting` (§`14`), opt-in |
-| `[Union]` support on `Result` | Exact shape of the non-boxing pattern in the shipped C# 15 | Follow the language reference; if the pattern cannot be made non-boxing, ship without `[Union]` and record it |
 | semantic-release before 1.0.0 | Whether a never-used `stable` release branch with `main` as a prerelease branch gives `1.0.0-alpha.N` as intended | The arrangement of `17` §3; otherwise the nearest configuration that publishes only prereleases from `main` |
 | Commit-safe order for the audit sealer | How the sealer knows that no transaction older than a row can still commit | Seal only rows whose transaction id is below the oldest running transaction's snapshot minimum; verify with a concurrency test |
 | Partitions of append-only tables | Native declarative partitioning managed by the retention job vs an extension | Native partitioning; the maintenance role creates the next months ahead and drops expired ones |
@@ -98,7 +97,9 @@ Parallelism: within a milestone the orchestrator runs tickets in parallel worktr
 | Claude Code specifics | Agent definition fields, worktree isolation, headless flags and the review action's inputs change between versions | Take them from the current documentation when installing the kit; record the versions verified against |
 | Docs hosting of `type` URIs for problem details | Whether a public error-doc site exists | `urn:yaf:error:<code>` until an app configures a base URI |
 
-Settled elsewhere and therefore not open: the test libraries (ADR-0018), the cron library and the policy for later .NET versions (ADR-0003), the dispatcher (ADR-0009).
+Settled elsewhere and therefore not open: the test libraries (ADR-0018), the cron library and the policy for later .NET versions (ADR-0003), the dispatcher (ADR-0009), `[Union]` support on `Result` (ADR-0031; `specs/0006-core/plan.md`, decision log Q3).
+
+> **Amended 2026-12-01**, by the owner's decisions of 2026-12-01 (`specs/0016-m3-maintenance/plan.md`, decision log): the row "`[Union]` support on `Result`" moves from the table to the sentence above.
 
 ## 5. Suggested first plans
 

@@ -147,7 +147,9 @@ Guarantees of the dispatcher (each has a test):
 2. The YAF pipeline runs once per `SendAsync`, in the configured order, with true around-semantics (a middleware can catch, retry and short-circuit).
 3. The handler and all middleware share the caller's DI scope.
 4. Cancellation flows to the handler.
-5. `StreamAsync` runs the query pipeline (including the `READ ONLY` transaction, held while the stream is enumerated) around an `IStreamQueryHandler<TQuery, TItem>`.
+5. `StreamAsync` runs the query pipeline (including the `READ ONLY` transaction, held while the stream is enumerated) around an `IStreamQueryHandler<TQuery, TItem>`. A middleware that short-circuits a stream query with a failure surfaces as an `InvalidOperationException` naming the error codes. It is thrown when the enumeration reaches the end of the items the pipeline let through, since a stream has no result to carry it.
+
+   > **Amended 2026-12-01**, by the owner's decisions of 2026-12-01 (`specs/0016-m3-maintenance/plan.md`, decision log; `specs/0013-thin-slice/plan.md`, deviation 17, the owner's choice of 2026-11-27): the exception of a short-circuited stream query.
 
 Domain events do not go through `IDispatcher`. `IDomainEventPublisher` (§6) is YAF's own in-process, sequential, in-transaction publisher.
 
