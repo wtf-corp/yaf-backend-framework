@@ -66,12 +66,18 @@ public sealed class DomainEventPublisherTests
         using var capture = new TelemetryCapture();
         var publisher = Publisher(new RecordingHandler(_log, "first", fails: true));
 
-        await publisher.PublishAsync([new SessionScheduled(1)], TestContext.Current.CancellationToken);
+        // The listener is process-wide; this test's own parent activity keeps out the activities of tests running in parallel.
+        ActivityTraceId traceId;
+        using (var parent = new Activity(nameof(Publish_StartsADomainEventActivityPerEvent)))
+        {
+            traceId = parent.Start().TraceId;
+            await publisher.PublishAsync([new SessionScheduled(1)], TestContext.Current.CancellationToken);
+        }
 
         Activity[] activities;
         lock (capture.Activities)
         {
-            activities = [.. capture.Activities.Where(activity => activity.DisplayName == "yaf.domain_event SessionScheduled")];
+            activities = [.. capture.Activities.Where(activity => activity.TraceId == traceId && activity.DisplayName == "yaf.domain_event SessionScheduled")];
         }
 
         activities.Should().ContainSingle().Which.OperationName.Should().Be("yaf.domain_event");
