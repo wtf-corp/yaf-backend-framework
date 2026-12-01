@@ -5,6 +5,7 @@
 // `sync` moves closed tickets to Done and tickets whose blockers are all closed from Backlog to Ready.
 // Blockers are read from the "Blocked by: #1, #2" line that create-tickets.mjs writes into the issue body,
 // so the automation does not depend on the dependency API.
+// `set` reads the issue first and refuses any status but Done on a closed one, with exit 2 (the status race of #673).
 import { api, repoSlug } from './lib.mjs';
 import { setStatus, statuses } from './project.mjs';
 
@@ -12,6 +13,11 @@ import { setStatus, statuses } from './project.mjs';
 export function blockers(body = '') {
   const m = body.match(/^Blocked by:\s*(.*)$/m);
   return m ? [...m[1].matchAll(/#(\d+)/g)].map((x) => Number(x[1])) : [];
+}
+
+/** The refusal to set `status` on an issue ({ number, state }), or null when it may be set. */
+export function setRefusal(issue, status) {
+  return issue.state === 'closed' && status !== 'Done' ? `#${issue.number} is closed: refusing to set its status to ${status}` : null;
 }
 
 /**
@@ -40,6 +46,11 @@ if (process.argv[1]?.endsWith("status.mjs")) {
   const repo = repoSlug();
   const url = (n) => `https://github.com/${repo}/issues/${n}`;
   if (command === 'set') {
+    const refusal = setRefusal(api(`repos/${repo}/issues/${Number(a)}`), b);
+    if (refusal) {
+      console.error(refusal);
+      process.exit(2);
+    }
     setStatus(url(Number(a)), b);
   } else if (command === 'sync') {
     const issues = api(`repos/${repo}/issues?labels=factory&state=all&per_page=100`, { paginate: true })
