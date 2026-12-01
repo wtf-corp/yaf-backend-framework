@@ -94,7 +94,11 @@ The classes are <xref:YAF.Http.HttpOptions> and <xref:YAF.Http.ProblemDetailsOpt
 
 Test an endpoint over HTTP, against the real host and a real database. <xref:YAF.Testing.Integration.YafWebApplicationFactory%602> starts the app in memory over a PostgreSQL database of its own and applies the migrations (see the [testing article](testing.md#integration-tests)). Docker must be running; such tests carry the trait `Category=Docker`.
 
-The sample's tests start the Catalog app for each test and act as a new user in a tenant of their own:
+The sample's tests share one Catalog app per xUnit collection: the collection's definition is also its fixture, so the app and its database start once for all its tests.
+
+[!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/CatalogApiHost.cs#host)]
+
+Each test takes the shared app and acts as a new user in a tenant of its own:
 
 [!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/Sessions/SessionEndpointsTests.cs#start-app)]
 
