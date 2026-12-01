@@ -48,7 +48,9 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// <summary>Returns the aggregate stored with <paramref name="id"/>, loaded for change with its children, and tracks it.</summary>
     /// <param name="id">The aggregate's id.</param>
     /// <param name="ct">Cancels the query.</param>
-    /// <returns>The aggregate, the same instance on every call in the scope; <see langword="null"/> when none is stored.</returns>
+    /// <returns>
+    /// The aggregate, the same instance on every call in the scope; <see langword="null"/> when none is stored or the scope removed it.
+    /// </returns>
     public async ValueTask<TAggregate?> FindAsync(TId id, CancellationToken ct)
     {
         if (TryGetRemembered(id, out var loaded))
@@ -56,8 +58,9 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
             return loaded.Aggregate;
         }
 
+        // The query resolves to the data object the context tracks, also one this scope marked for deletion: that aggregate is gone.
         var data = await LoadAsync(id, ct).ConfigureAwait(false);
-        return data is null ? null : Remember(data, TAggregate.Restore(data));
+        return data is null || _db.Entry(data).State is EntityState.Deleted ? null : Remember(data, TAggregate.Restore(data));
     }
 
     /// <summary>Attaches a new data object with the snapshot of <paramref name="aggregate"/> to the context, and tracks the aggregate.</summary>
