@@ -121,9 +121,12 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// <param name="specification">The condition, translated with <see cref="SpecificationTranslator"/>.</param>
     /// <param name="page">The page. Its limit is clamped to [1, <see cref="PagingOptions.MaxLimit"/>] and a negative offset to zero.</param>
     /// <param name="ct">Cancels the query.</param>
-    /// <returns>The aggregates of the page; an aggregate the scope loaded already is the same instance.</returns>
+    /// <returns>
+    /// The aggregates of the page; an aggregate the scope loaded already is the same instance. One the scope removed is left out, so the page
+    /// can hold fewer than its limit until the unit of work saves.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
-    /// <exception cref="NotSupportedException">The specification reads a member that is not a mapped property of the data class.</exception>
+    /// <exception cref="NotSupportedException">The specification reads a member that is not a public property of the data class.</exception>
     protected async ValueTask<IReadOnlyList<TAggregate>> ListAsync(Specification<TMemento> specification, Page page, CancellationToken ct)
     {
         var filter = SpecificationTranslator.Translate<TMemento, TData>(specification);
@@ -135,9 +138,11 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
             .Take(clamped.Limit)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return [.. rows.Select(data => TryGetRemembered(TId.From(data.Id), out var loaded)
-            ? loaded.Aggregate
-            : Remember(data, TAggregate.Restore(data)))];
+        // A row this scope removed is still in the store until the unit of work saves; its tracked data object is marked for deletion.
+        return [.. rows.Where(data => _db.Entry(data).State is not EntityState.Deleted)
+            .Select(data => TryGetRemembered(TId.From(data.Id), out var loaded)
+                ? loaded.Aggregate
+                : Remember(data, TAggregate.Restore(data)))];
     }
 
     /// <summary>Returns whether the store holds an aggregate that meets <paramref name="specification"/>, without loading or tracking one.</summary>
@@ -145,7 +150,7 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// <param name="ct">Cancels the query.</param>
     /// <returns><see langword="true"/> when at least one stored aggregate meets the condition.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
-    /// <exception cref="NotSupportedException">The specification reads a member that is not a mapped property of the data class.</exception>
+    /// <exception cref="NotSupportedException">The specification reads a member that is not a public property of the data class.</exception>
     protected async ValueTask<bool> AnyAsync(Specification<TMemento> specification, CancellationToken ct)
         => await _db.Set<TData>().AnyAsync(SpecificationTranslator.Translate<TMemento, TData>(specification), ct).ConfigureAwait(false);
 
