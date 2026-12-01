@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPolicy } from '../lib.mjs';
+import { isFolder, loadPolicy } from '../lib.mjs';
 import { tierFloor } from '../plan-tier.mjs';
 
 const policy = loadPolicy();
@@ -63,6 +63,15 @@ test('tierFloor_FolderWithASensitiveSubfolder_IsANote', () => {
   assert.deepEqual(found.problems, []);
   assert.equal(found.notes.length, 1);
   assert.match(found.notes[0], /T3: `src\/Application\/` contains sensitive paths: src\/Application\/Authorization\/\*\*/);
+});
+
+test('isFolder_DotFile_IsAFile', () => {
+  // #469 item 6: one rule for plan-deps and plan-tier. A last segment without an extension is a folder, a dot file is not.
+  assert.equal(isFolder('.editorconfig'), false);
+  assert.equal(isFolder('src/Http/.gitignore'), false);
+  assert.equal(isFolder('.github/'), true);
+  assert.equal(isFolder('src/Http'), true);
+  assert.equal(isFolder('src/Http/*.cs'), false);
 });
 
 test('tierFloor_FeatTitleOutsideLowPaths_IsMedium', () => {

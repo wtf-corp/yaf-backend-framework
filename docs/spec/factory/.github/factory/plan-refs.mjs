@@ -16,12 +16,14 @@ function strategyKeys(markdown) {
   return lines.slice(2).flatMap((l) => cells(l)[column]?.match(KEY) ?? []);
 }
 
-/** Each `T<n>` cited in the files, with where: key → ["plan.md:12", …]. A key's own Tickets row is no citation. */
+/** Each `T<n>` cited in the files, with where: key → ["plan.md:12", …]. A key's own row in the Tickets table is no citation. */
 function citations(files) {
   const found = new Map();
   for (const [name, text] of Object.entries(files)) {
+    let tickets = false;
     text.split('\n').forEach((line, i) => {
-      const own = line.match(/^\s*\|\s*(T\d+)\s*\|/)?.[1];
+      if (/^##\s/.test(line)) tickets = /^##\s+Tickets\s*$/.test(line);
+      const own = tickets ? line.match(/^\s*\|\s*(T\d+)\s*\|/)?.[1] : undefined;
       for (const key of new Set(line.match(KEY) ?? [])) {
         if (key === own) continue;
         if (!found.has(key)) found.set(key, []);

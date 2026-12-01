@@ -1,7 +1,7 @@
 // Checks of a plan's Tickets table that follow its dependency graph (plan 0015, idea 1).
 // Input: the tickets of `parseTickets` (plan.mjs). Output: problems as strings, as `ticketProblems` gives them.
 import path from 'node:path';
-import { matchesAny } from './lib.mjs';
+import { isFolder, isGlob } from './lib.mjs';
 
 /**
  * Every ticket's ancestors through `Depends on`, transitively: Map key → Set of keys.
@@ -28,18 +28,26 @@ function pathOf(entry) {
   return (span ? span[1] : entry.split(/\s/)[0]).replaceAll('\\', '/').replace(/^\.\//, '');
 }
 
-const isGlob = (p) => /[*?]/.test(p);
-const isFolder = (p) => p.endsWith('/') || (!isGlob(p) && path.posix.extname(p.split('/').pop()) === '');
-const folder = (p) => (p.endsWith('/') ? p : `${p}/`);
 const migrations = (p) => p.match(/^(.*?\/)?Migrations\//)?.[0] ?? null;
+/** The segments of a touched path; a folder stands for every file below it, `**` and `*` at its end. */
+const segments = (p) => [...p.split('/').filter(Boolean), ...(isFolder(p) ? ['**', '*'] : [])];
+
+/**
+ * True when two segment lists can match one path. `**` takes any number of segments. Two different globs
+ * in one segment, `*.cs` and `*.txt`, count as meeting: the check errs towards an overlap.
+ */
+function meet(a, b) {
+  if (a[0] === '**') return meet(a.slice(1), b) || (b.length > 0 && meet(a, b.slice(1)));
+  if (b[0] === '**') return meet(b, a);
+  if (!a.length || !b.length) return a.length === b.length;
+  const [x, y] = [a[0], b[0]];
+  const one = x === y || (isGlob(x) && isGlob(y)) || path.posix.matchesGlob(y, x) || path.posix.matchesGlob(x, y);
+  return one && meet(a.slice(1), b.slice(1));
+}
 
 /** True when two touched paths can name the same file. */
 function overlap(a, b) {
-  if (a === b) return true;
-  for (const [x, y] of [[a, b], [b, a]]) {
-    if (isFolder(x) && y.startsWith(folder(x))) return true;
-    if (isGlob(x) && !isGlob(y) && !isFolder(y) && matchesAny(y, [x])) return true;
-  }
+  if (a === b || meet(segments(a), segments(b))) return true;
   const m = migrations(a);
   return m !== null && m === migrations(b);
 }

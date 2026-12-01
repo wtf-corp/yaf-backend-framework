@@ -1,7 +1,7 @@
 // Checks each ticket's declared tier against the floor its touches and title give under the policy (plan 0015, idea 1).
 // The floor is classify.mjs's, computed from the touches as if they were the pull request's files.
 import path from 'node:path';
-import { matchesAny } from './lib.mjs';
+import { isFolder, isGlob, matchesAny } from './lib.mjs';
 import { classify, TIERS } from './classify.mjs';
 
 /** The path of a touches entry without a note after it: "`.editorconfig` (three sections)" → ".editorconfig". */
@@ -10,9 +10,6 @@ function pathOf(entry) {
   return (span ? span[1] : entry.split(/\s/)[0]).replaceAll('\\', '/').replace(/^\.\//, '');
 }
 
-const isGlob = (p) => /[*?]/.test(p);
-// A last segment without an extension is a folder, except a dot file such as `.editorconfig`.
-const isFolder = (p) => p.endsWith('/') || (!isGlob(p) && !p.split('/').pop().startsWith('.') && path.posix.extname(p.split('/').pop()) === '');
 const folder = (p) => (p.endsWith('/') ? p : `${p}/`);
 
 /** The approved files of `policy.delta.sources` a touch names, less the PublicAPI files that are new on the base. */
