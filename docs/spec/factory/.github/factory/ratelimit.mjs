@@ -3,7 +3,8 @@
 //   - a primary or secondary limit answers 403 or 429;
 //   - with `retry-after`, wait that many seconds;
 //   - with `x-ratelimit-remaining: 0`, wait until `x-ratelimit-reset` (UTC epoch seconds);
-//   - otherwise wait a minute, doubling on each further failure;
+//   - otherwise, or when a header is not a number, wait a minute, doubling on each further failure;
+//   - never less than a second, so that a reset the local clock has passed does not retry back to back;
 //   - many writes: at least one second apart.
 // `gh api -i` writes the status line and the headers also when it fails, so a failed call can be
 // read. `gh project` prints no headers: after its "API rate limit exceeded", `GET /rate_limit`
@@ -11,6 +12,7 @@
 // that a test passes fakes.
 import { run as runCommand } from './lib.mjs';
 
+const SECOND = 1000;
 const MINUTE = 60_000;
 const BUDGET = 30 * MINUTE;
 
@@ -40,8 +42,13 @@ export function parseIncluded(text) {
   return { status: Number(status[1]), headers, body };
 }
 
+/** At least a second, or null when the header is not a number. */
+function atLeastASecond(ms) {
+  return Number.isFinite(ms) ? Math.max(SECOND, ms) : null;
+}
+
 function untilReset(resetSeconds, now) {
-  return Math.max(0, Number(resetSeconds) * 1000 - now());
+  return atLeastASecond(Number(resetSeconds) * 1000 - now());
 }
 
 const backoff = (attempt) => MINUTE * 2 ** attempt;
@@ -53,8 +60,8 @@ const backoff = (attempt) => MINUTE * 2 ** attempt;
 export function waitFor(response, { now = Date.now, attempt = 0 } = {}) {
   if (!response || (response.status !== 403 && response.status !== 429)) return null;
   const h = response.headers ?? {};
-  if (h['retry-after'] !== undefined) return Number(h['retry-after']) * 1000;
-  if (h['x-ratelimit-remaining'] === '0' && h['x-ratelimit-reset'] !== undefined) return untilReset(h['x-ratelimit-reset'], now);
+  if (h['retry-after'] !== undefined) return atLeastASecond(Number(h['retry-after']) * 1000) ?? backoff(attempt);
+  if (h['x-ratelimit-remaining'] === '0' && h['x-ratelimit-reset'] !== undefined) return untilReset(h['x-ratelimit-reset'], now) ?? backoff(attempt);
   const message = typeof response.body === 'object' ? response.body?.message : response.body;
   if (response.status === 403 && !/rate limit/i.test(String(message ?? ''))) return null;
   return backoff(attempt);
@@ -75,24 +82,23 @@ export function errorWait(error, attempt, { now = Date.now, rateLimit = readRate
   if (!/rate limit/i.test(String(error?.message ?? ''))) return null;
   let graphql;
   try { graphql = rateLimit()?.resources?.graphql; } catch { graphql = null; }
-  if (graphql?.remaining === 0) return untilReset(graphql.reset, now);
-  return backoff(attempt);
+  return (graphql?.remaining === 0 ? untilReset(graphql.reset, now) : null) ?? backoff(attempt);
 }
 
 /**
  * Calls `call` and retries it while it fails on a rate limit, waiting as `errorWait` says. When the
- * next wait would take the total past `budgetMs`, the last error is thrown.
+ * next wait would take the time since the first call (by `now`, the calls included) past `budgetMs`,
+ * the last error is thrown.
  */
 export function withRetry(call, { now = Date.now, sleep = sleepSync, budgetMs = BUDGET, rateLimit = readRateLimit } = {}) {
-  let waited = 0;
+  const start = now();
   for (let attempt = 0; ; attempt++) {
     try {
       return call();
     } catch (e) {
       const ms = errorWait(e, attempt, { now, rateLimit });
-      if (ms === null || waited + ms > budgetMs) throw e;
+      if (ms === null || now() - start + ms > budgetMs) throw e;
       sleep(ms);
-      waited += ms;
     }
   }
 }

@@ -65,6 +65,20 @@ test('waitFor_SecondaryLimitWithoutHeaders_WaitsAMinuteThenDoubles', () => {
   assert.equal(waitFor(response(429), { now: () => 0, attempt: 0 }), 60_000);
 });
 
+test('waitFor_RetryAfterZero_WaitsAtLeastASecond', () => {
+  assert.equal(waitFor(response(429, { 'retry-after': '0' }), { now: () => 0, attempt: 0 }), 1000);
+  // a reset the local clock has already passed
+  const past = response(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '900' }, { message: 'API rate limit exceeded.' });
+  assert.equal(waitFor(past, { now: () => 1_000_000, attempt: 0 }), 1000);
+});
+
+test('waitFor_RetryAfterNotANumber_BacksOff', () => {
+  const r = response(403, { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }, { message: 'You have exceeded a secondary rate limit.' });
+  assert.deepEqual([0, 1].map((attempt) => waitFor(r, { now: () => 0, attempt })), [60_000, 120_000]);
+  const reset = response(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'soon' }, { message: 'API rate limit exceeded.' });
+  assert.equal(waitFor(reset, { now: () => 0, attempt: 0 }), 60_000);
+});
+
 test('waitFor_NotARateLimit_IsNull', () => {
   assert.equal(waitFor(parseIncluded(notFound), { now: () => 0, attempt: 0 }), null);
   assert.equal(waitFor(response(403, { 'x-ratelimit-remaining': '4000' }, { message: 'Resource not accessible by integration' }), { now: () => 0, attempt: 0 }), null);
@@ -106,6 +120,20 @@ test('withRetry_BudgetUsedUp_ThrowsTheLastError', () => {
   assert.throws(() => withRetry(call, { now: c.now, sleep: c.sleep, budgetMs: 5 * 60_000 }), (x) => x === errors.at(-1));
   assert.deepEqual(c.sleeps, [60_000, 120_000]); // the next wait, 240 s, would pass the 300 s budget
   assert.equal(errors.length, 3);
+});
+
+test('withRetry_CountsElapsedTimeWithNow', () => {
+  const c = clock();
+  let calls = 0;
+  // each call takes 20 minutes before it is rate-limited; the waits alone are short
+  const call = () => {
+    calls++;
+    c.tick(20 * 60_000);
+    throw ghError(included(403, 'Forbidden', { 'Retry-After': '60' }, { message: 'You have exceeded a secondary rate limit.' }));
+  };
+  assert.throws(() => withRetry(call, { now: c.now, sleep: c.sleep }));
+  assert.deepEqual(c.sleeps, [60_000]); // after the second call, 41 minutes have passed: past the 30-minute budget
+  assert.equal(calls, 2);
 });
 
 test('paced_TwoWrites_AreASecondApart', () => {

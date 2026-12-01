@@ -4,6 +4,7 @@
 import { loadPolicy, repoSlug, run, makeHumanCheck } from './lib.mjs';
 import { prKind, TIERS } from './classify.mjs';
 import { approvingHuman } from './human-approval.mjs';
+import { withRetry } from './ratelimit.mjs';
 
 const none = (reason) => ({ action: 'none', reason });
 
@@ -49,9 +50,10 @@ export function planGateConclusion(checkRuns, gatesBot, statuses = []) {
 
 /**
  * The command part. gh: (...args) => stdout. → one { number, action, reason } per open pull request with that head.
- * A pull request whose calls fail gets the action 'failed' and does not stop the others.
+ * A pull request whose calls fail gets the action 'failed' and does not stop the others. Arming is retried on a rate
+ * limit (`withRetry` of ratelimit.mjs; `retry` passes its clock, sleep and rate-limit reader).
  */
-export function automerge({ repo, headSha, paused, gatesConclusion, policy, gh, log = console.log }) {
+export function automerge({ repo, headSha, paused, gatesConclusion, policy, gh, log = console.log, retry = {} }) {
   const get = (endpoint) => JSON.parse(gh('api', endpoint));
   // Every pull request whose head is the commit the gates ran on. Read through the API, never from the event's free text.
   const found = JSON.parse(gh('api', `repos/${repo}/commits/${headSha}/pulls`, '--paginate', '--slurp')).flat()
@@ -60,7 +62,7 @@ export function automerge({ repo, headSha, paused, gatesConclusion, policy, gh, 
   return found.map((f) => {
     let decision;
     try {
-      decision = decideOne({ repo, headSha, paused, gatesConclusion, policy, gh }, get(`repos/${repo}/pulls/${f.number}`));
+      decision = decideOne({ repo, headSha, paused, gatesConclusion, policy, gh, retry }, get(`repos/${repo}/pulls/${f.number}`));
     } catch (e) {
       decision = { action: 'failed', reason: e.message };
     }
@@ -69,7 +71,7 @@ export function automerge({ repo, headSha, paused, gatesConclusion, policy, gh, 
   });
 }
 
-function decideOne({ repo, headSha, paused, gatesConclusion, policy, gh }, pr) {
+function decideOne({ repo, headSha, paused, gatesConclusion, policy, gh, retry }, pr) {
   // A push since the list was read: the reviews and checks of headSha say nothing about this head. Its own gates run decides.
   if (pr.state !== 'open' || pr.head.sha !== headSha) return none(`the head is no longer ${headSha}`);
   const list = (endpoint) => JSON.parse(gh('api', endpoint, '--paginate', '--slurp')).flat();
@@ -92,7 +94,7 @@ function decideOne({ repo, headSha, paused, gatesConclusion, policy, gh }, pr) {
     gatesConclusion,
   });
   // Arming names the commit the decision was made on: a push in between is not armed by it.
-  if (decision.action === 'arm') gh('pr', 'merge', String(pr.number), '--repo', repo, '--auto', '--squash', '--match-head-commit', headSha);
+  if (decision.action === 'arm') withRetry(() => gh('pr', 'merge', String(pr.number), '--repo', repo, '--auto', '--squash', '--match-head-commit', headSha), retry);
   if (decision.action === 'disarm') gh('pr', 'merge', String(pr.number), '--repo', repo, '--disable-auto');
   return decision;
 }

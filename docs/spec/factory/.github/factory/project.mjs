@@ -18,7 +18,8 @@ const throttled = new WeakMap();
 /**
  * `gh` with the retry of `withRetry` on every call and `paced` on the writes, and the Project's
  * metadata once read. One per `gh`, made on its first use, so that the pacing holds from one call
- * of this module to the next.
+ * of this module to the next. The options `now`, `sleep` and `rateLimit` apply on that first use
+ * only: a later call with the same `gh` keeps the ones given first.
  */
 function throttle(gh, { now, sleep, rateLimit } = {}) {
   let t = throttled.get(gh);
