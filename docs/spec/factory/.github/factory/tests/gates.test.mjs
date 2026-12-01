@@ -34,6 +34,13 @@ test('findGuardChanges_SeverityLineInEditorconfig_IsAFinding', () => {
   assert.equal(findGuardChanges(d('.editorconfig', [`+${lowered}`])).length, 1);
 });
 
+const generated = 'generated_code = ' + 'true';
+
+test('findGuardChanges_GeneratedCodeTrueAdded_IsAFinding', () => {
+  const findings = findGuardChanges(d('.editorconfig', ['+[**/Migrations/*.cs]', `+${generated}`]));
+  assert.deepEqual(findings.map((f) => f.what), ['analyzers off (generated_code)']);
+});
+
 test('findGuardChanges_PragmaInADocsArticle_IsAFinding', () => {
   assert.equal(findGuardChanges(d('docs/articles/x.md', [`+${pragma}`])).length, 1);
 });
@@ -79,7 +86,7 @@ test('declaredGuardFiles_DeclarationOnlyInTheHeadPlan_IsNone', () => {
   const basePlan = planWith([]);
   assert.deepEqual(declaredGuardFiles(basePlan, editorconfigChange, policy), []);
   assert.deepEqual(declaredGuardFiles(null, editorconfigChange, policy), []);
-  const r = classify({ files: ['.editorconfig', 'specs/0015-x/plan.md'], diff: new Map(), title: 'build: relax CA1040', policy, declaredFiles: [] });
+  const r = classify({ files: ['.editorconfig', 'specs/0015-x/plan.md'], diff: new Map(), title: 'build: relax CA1040', policy, declaredFiles: declaredGuardFiles(basePlan, editorconfigChange, policy) });
   assert.equal(r.tier, 'high');
   // the same entry on the base plan declares the file
   assert.deepEqual(declaredGuardFiles(planWith([`[src/Core/A.cs] ${setting}`]), editorconfigChange, policy), ['.editorconfig']);
