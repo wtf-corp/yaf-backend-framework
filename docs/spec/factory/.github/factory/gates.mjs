@@ -35,6 +35,16 @@ export function declaredGuardFiles(planText, texts, policy) {
   }).map(([file]) => file);
 }
 
+/**
+ * Posts `pending` for every gate context on the head before any check runs, so that a run that crashes halfway leaves
+ * no status of an earlier run on this commit standing (issue #54). The two reviews are check runs and report elsewhere.
+ */
+export function postPending(sha, policy, post = setStatus) {
+  for (const name of policy.checks) {
+    if (name !== 'factory/review' && name !== 'factory/doc-review') post(sha, name, 'pending', 'the gates are running');
+  }
+}
+
 if (path.basename(process.argv[1] ?? '') === 'gates.mjs') {
   const args = process.argv.slice(2);
   const prDir = args[args.indexOf('--pr-dir') + 1] ?? 'pr';
@@ -56,6 +66,7 @@ if (path.basename(process.argv[1] ?? '') === 'gates.mjs') {
   const number = event.pull_request.number;
   const pr = api(`repos/${repo}/pulls/${number}`); // fresh: the event payload can be stale on label and review events
   const sha = pr.head.sha;
+  postPending(sha, policy);
   const labels = pr.labels.map((l) => l.name);
   const isHuman = makeHumanCheck(policy);
   const timeline = api(`repos/${repo}/issues/${number}/timeline?per_page=100`, { paginate: true });

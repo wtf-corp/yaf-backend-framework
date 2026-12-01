@@ -7,7 +7,7 @@ import { approvingHuman, humanApprovalVerdict } from '../human-approval.mjs';
 import { verdictOf } from '../post-review.mjs';
 import { plannedChanges, blockers } from '../status.mjs';
 import { classify } from '../classify.mjs';
-import { declaredGuardFiles } from '../gates.mjs';
+import { declaredGuardFiles, postPending } from '../gates.mjs';
 
 const policy = { ...loadPolicy(), humans: { team: 'maintainers', logins: ['alice'] } };
 const isHuman = makeHumanCheck(policy);
@@ -146,4 +146,13 @@ test('status: closed is Done, unblocked Backlog becomes Ready', () => {
 test('conventional commit title', () => {
   assert.deepEqual(parseTitle('feat(core)!: drop X'), { type: 'feat', scope: 'core', breaking: true, subject: 'drop X' });
   assert.equal(parseTitle('whatever'), null);
+});
+
+test('gates_Start_PostsPendingForEveryGateContext', () => {
+  const sha = 'b'.repeat(40);
+  const posted = [];
+  postPending(sha, policy, (...args) => posted.push(args));
+  assert.deepEqual(posted.map(([s, name, state]) => [s, name, state]), [
+    'factory/tier', 'factory/ticket', 'factory/size', 'factory/delta', 'factory/guards', 'factory/plan-gate', 'factory/human-approval',
+  ].map((name) => [sha, name, 'pending']));
 });
