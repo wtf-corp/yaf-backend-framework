@@ -32,8 +32,8 @@ public sealed class PersistenceAssemblyTests
         keys.Should().NotContain(["IsTrimmable", "IsAotCompatible"]);
     }
 
-    // YAF.Persistence.EfCore has no type yet, so the compiler emits no assembly reference; the dependency graph is read from the deps
-    // file, which lists the project and package references as the package's dependencies list them (01 §3).
+    // The compiler emits an assembly reference only for an assembly whose types the code uses, so the dependency graph is read from the
+    // deps file, which lists the project and package references as the package's dependencies list them (01 §3).
     private static List<string> DependenciesOf(string library)
     {
         var depsFile = Path.Combine(AppContext.BaseDirectory, $"{typeof(PersistenceAssemblyTests).Assembly.GetName().Name}.deps.json");

@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Empty until the data model bases, context, interceptors, repository base and unit of work arrive (specs/0013-thin-slice/plan.md,
-       T32 on). No IsAotCompatible or IsTrimmable: native AOT is a non-goal while persistence depends on EF Core (01 §4). -->
+  <!-- No IsAotCompatible or IsTrimmable: native AOT is a non-goal while persistence depends on EF Core (01 §4). -->
   <PropertyGroup>
     <YafServiceCode>core</YafServiceCode>
   </PropertyGroup>
