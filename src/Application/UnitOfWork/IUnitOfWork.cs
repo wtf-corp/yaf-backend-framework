@@ -1,3 +1,4 @@
+using YAF.Application.Errors;
 using YAF.Core.Results;
 
 namespace YAF.Application.UnitOfWork;

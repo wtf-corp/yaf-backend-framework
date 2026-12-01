@@ -1,4 +1,4 @@
-using YAF.Application.UnitOfWork;
+using YAF.Application.Errors;
 using YAF.Core.Results;
 
 namespace Application.Tests.Errors;
@@ -15,4 +15,8 @@ public sealed class ApplicationErrorsTests
         descriptor.MessageTemplate.Should().Be("Domain events kept raising further events beyond the limit of {Limit} rounds.");
         descriptor.With(("Limit", 10)).Message.Should().Be("Domain events kept raising further events beyond the limit of 10 rounds.");
     }
+
+    [Fact]
+    public void ApplicationErrors_IsInTheNamespaceOfItsFolder() =>
+        typeof(ApplicationErrors).Namespace.Should().Be("YAF.Application.Errors");
 }

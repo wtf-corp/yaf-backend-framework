@@ -75,10 +75,10 @@ YAF.Application.Registration.IRequestRunner.StreamAsync<TQuery, TItem>(TQuery qu
 YAF.Application.Registration.YafHandlersAttribute
 YAF.Application.Registration.YafHandlersAttribute.Registry.get -> System.Type!
 YAF.Application.Registration.YafHandlersAttribute.YafHandlersAttribute(System.Type! registry) -> void
-static readonly YAF.Application.UnitOfWork.ApplicationErrors.ConcurrencyConflict -> YAF.Core.Results.ErrorDescriptor!
-static readonly YAF.Application.UnitOfWork.ApplicationErrors.DependencyUnavailable -> YAF.Core.Results.ErrorDescriptor!
-static readonly YAF.Application.UnitOfWork.ApplicationErrors.DomainEventDepthExceeded -> YAF.Core.Results.ErrorDescriptor!
-YAF.Application.UnitOfWork.ApplicationErrors
+static readonly YAF.Application.Errors.ApplicationErrors.ConcurrencyConflict -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Errors.ApplicationErrors.DependencyUnavailable -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Errors.ApplicationErrors.DomainEventDepthExceeded -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Errors.ApplicationErrors
 YAF.Application.UnitOfWork.ConcurrencyConflictException
 YAF.Application.UnitOfWork.ConcurrencyConflictException.ConcurrencyConflictException() -> void
 YAF.Application.UnitOfWork.ConcurrencyConflictException.ConcurrencyConflictException(string! message) -> void

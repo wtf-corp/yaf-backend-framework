@@ -4,6 +4,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Errors;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Core.Results;

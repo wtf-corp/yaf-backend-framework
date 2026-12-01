@@ -1,6 +1,7 @@
+using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
 
-namespace YAF.Application.UnitOfWork;
+namespace YAF.Application.Errors;
 
 /// <summary>The errors that <c>YAF.Application</c> itself reports.</summary>
 public sealed class ApplicationErrors : IErrorCatalog

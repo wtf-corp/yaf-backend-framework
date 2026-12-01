@@ -1,6 +1,6 @@
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using Persistence.EfCore.PostgreSql.Tests.UnitOfWork;
-using YAF.Application.UnitOfWork;
+using YAF.Application.Errors;
 using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Testing;
