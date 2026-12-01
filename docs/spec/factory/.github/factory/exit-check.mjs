@@ -4,7 +4,9 @@
 // comment; --post runs them and posts the comment on the epic. Run as the factory app (GH_TOKEN).
 // Only a plan on `main` supplies commands: the path is `specs/<folder>/plan.md`, tracked at origin/main,
 // read with `git show`. The checks run from a clean checkout at origin/main, one after another, with
-// `bash -c` and without the app's credential. Exit 0 only when every check gave its expected exit code,
+// `bash -c` and without the app's credential, each stopped after TIMEOUT and reported as timed out. The comment
+// stays under MAX_COMMENT characters (GitHub refuses bodies over 65536): output that would pass it is cut, with a
+// mark. Exit 0 only when every check gave its expected exit code,
 // every ticket of the plan is closed and the ci.yml run of the commit passed; 1 otherwise; 2 when refused.
 import { mkdtempSync, openSync, closeSync, readFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -16,6 +18,8 @@ import { indexByMarker, epicMarker } from './create-tickets.mjs';
 
 const MODES = ['--list', '--dry-run', '--post'];
 const TAIL = 40;
+const TIMEOUT = 120 * 60_000;
+const MAX_COMMENT = 60_000;
 const PLAN_PATH = /^specs\/(?!\.{1,2}\/)[\w.-]+\/plan\.md$/;
 
 /**
@@ -54,14 +58,14 @@ export function withoutToken(env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !added.test(key)));
 }
 
-/** Runs one command with `bash -c`; stdout and stderr go to one file, in the order written. → { status, output } */
-function bash(command, { cwd, env }) {
+/** Runs one command with `bash -c`; stdout and stderr go to one file, in the order written. → { status, output, timedOut } */
+function bash(command, { cwd, env, timeout }) {
   const dir = mkdtempSync(path.join(tmpdir(), 'exit-check-'));
   const file = path.join(dir, 'output.txt');
   const fd = openSync(file, 'w');
   try {
-    const r = spawnSync('bash', ['-c', command], { cwd, env, stdio: ['ignore', fd, fd] });
-    return { status: r.status ?? -1, output: readFileSync(file, 'utf8') + (r.error ? `\n${r.error.message}\n` : '') };
+    const r = spawnSync('bash', ['-c', command], { cwd, env, timeout, stdio: ['ignore', fd, fd] });
+    return { status: r.status ?? -1, output: readFileSync(file, 'utf8') + (r.error ? `\n${r.error.message}\n` : ''), timedOut: r.error?.code === 'ETIMEDOUT' };
   } finally {
     closeSync(fd);
     rmSync(dir, { recursive: true, force: true });
@@ -71,7 +75,8 @@ function bash(command, { cwd, env }) {
 const cell = (text) => String(text).replaceAll('|', '\\|').replace(/\r?\n/g, ' ');
 const code = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
-const passed = (r) => r.status === r.expect;
+const passed = (r) => r.status === r.expect && !r.timedOut;
+const exitOf = (r) => (r.timedOut ? `timed out after ${TIMEOUT / 60_000} min` : String(r.status));
 const ciPassed = (ci) => ci?.conclusion === 'success';
 
 /** A code fence longer than any run of backticks in the text. */
@@ -85,7 +90,7 @@ function fenced(lines) {
 export function exitComment({ planFile, sha, startedAt, exit, results, openTickets, ci }) {
   const byId = new Map(results.map((r) => [r.id, r]));
   const ok = results.every(passed) && !openTickets.length && ciPassed(ci);
-  return [
+  const head = [
     `<!-- factory:exit-check ${sha} -->`,
     `## Exit check of \`${planFile}\` at ${sha.slice(0, 7)}`,
     '',
@@ -101,7 +106,7 @@ export function exitComment({ planFile, sha, startedAt, exit, results, openTicke
     '',
     '| Check | Command | Exit | Time |',
     '|---|---|---|---|',
-    ...results.map((r) => `| ${cell(`${r.id} ${r.title}`)} | ${cell(code(r.run))} | ${r.status} (expected ${r.expect}) | ${seconds(r.ms)} |`),
+    ...results.map((r) => `| ${cell(`${r.id} ${r.title}`)} | ${cell(code(r.run))} | ${exitOf(r)} (expected ${r.expect}) | ${seconds(r.ms)} |`),
     '',
     '### Tickets not closed',
     '',
@@ -113,8 +118,15 @@ export function exitComment({ planFile, sha, startedAt, exit, results, openTicke
     '',
     '### Output (last lines)',
     '',
-    ...results.flatMap((r) => [`<details><summary>${r.id} ${r.title}: exit ${r.status}</summary>`, '', fenced(r.tail), '', '</details>', '']),
   ].join('\n');
+  let comment = head;
+  for (const r of results) {
+    const details = [`<details><summary>${r.id} ${r.title}: ${r.timedOut ? exitOf(r) : `exit ${r.status}`}</summary>`, '', fenced(r.tail), '', '</details>', ''].join('\n');
+    const mark = `\n**Cut here: the output of ${r.id} and later checks would take this comment past ${MAX_COMMENT} characters.**\n`;
+    if (comment.length + 1 + details.length + mark.length >= MAX_COMMENT) return comment.slice(0, MAX_COMMENT - mark.length - 1) + mark;
+    comment += `\n${details}`;
+  }
+  return comment;
 }
 
 /** The plan's text at origin/main, or a refusal: only a tracked `specs/<folder>/plan.md` is read. */
@@ -172,9 +184,9 @@ export function exitCheck(argv, {
   const results = exit.checks.map((c) => {
     log(`$ ${c.run}`);
     const start = now();
-    const r = exec(c.run, { cwd, env: clean });
+    const r = exec(c.run, { cwd, env: clean, timeout: TIMEOUT });
     const lines = r.output.replace(/\r?\n$/, '').split(/\r?\n/);
-    return { ...c, status: r.status, ms: now() - start, tail: lines.slice(-TAIL) };
+    return { ...c, status: r.status, timedOut: Boolean(r.timedOut), ms: now() - start, tail: lines.slice(-TAIL) };
   });
 
   repo ??= repoFromOrigin(git);

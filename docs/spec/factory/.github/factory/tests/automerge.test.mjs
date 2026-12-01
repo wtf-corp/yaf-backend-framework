@@ -136,12 +136,13 @@ test('the newest plan gate status counts, whatever the order', () => {
 
 // The command part, with gh injected: answers by endpoint, records every call.
 // listed: further pull requests the commit's list returns. fetchedHead: the head the single read returns (a push in between).
-function fakeGh({ labels, reviews = [], files = ['src/Core/A.cs'], checkRuns = [], statuses = [], autoMerge = null, head = 'h2', fetchedHead = head, listed = [], failMerge = false }) {
+function fakeGh({ labels, reviews = [], files = ['src/Core/A.cs'], checkRuns = [], statuses = [], autoMerge = null, head = 'h2', fetchedHead = head, listed = [], failMerge = false, limitedMerges = 0 }) {
   const pr = { number: 7, state: 'open', draft: false, head: { sha: head }, user: { login: AUTHOR }, labels: labels.map((name) => ({ name })), auto_merge: autoMerge };
   const calls = [];
   const gh = (...args) => {
     calls.push(args.join(' '));
     if (failMerge && args.slice(0, 3).join(' ') === 'pr merge 7') throw new Error('gh failed');
+    if (limitedMerges > 0 && args.slice(0, 3).join(' ') === 'pr merge 7') { limitedMerges--; throw new Error('GraphQL: API rate limit exceeded for installation ID 1.'); }
     if (args[0] !== 'api') return '';
     const endpoint = args[1];
     if (endpoint.endsWith('/commits/h2/pulls')) return JSON.stringify([[pr, ...listed]]);
@@ -199,4 +200,14 @@ test('every open pull request on the head commit is decided on its own', () => {
   assert.deepEqual(failed.decisions.map((d) => [d.number, d.action]), [[7, 'failed'], [8, 'disarm']]);
   assert.match(failed.decisions[0].reason, /gh failed/);
   assert.equal(failed.merges.at(-1), 'pr merge 8 --repo o/r --disable-auto');
+});
+
+test('automerge_ArmRateLimitedOnce_RetriesAndArms', () => {
+  const slept = [];
+  const retry = { now: () => 1_000_000, sleep: (ms) => slept.push(ms), rateLimit: () => ({ resources: { graphql: { remaining: 0, reset: 1030 } } }) };
+  const limited = command({ labels: ['tier:low'], limitedMerges: 1 }, { retry });
+  const ARM = 'pr merge 7 --repo o/r --auto --squash --match-head-commit h2';
+  assert.deepEqual(limited.merges, [ARM, ARM]);
+  assert.deepEqual(limited.decisions.map((d) => d.action), ['arm']);
+  assert.deepEqual(slept, [30_000]); // until the GraphQL reset
 });

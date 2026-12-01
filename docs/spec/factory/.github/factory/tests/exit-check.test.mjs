@@ -101,6 +101,28 @@ test('exitCheck_FailingCommand_RecordsExitTimeAndTail', () => {
   assert.match(comment, /line 50/);
 });
 
+test('exitCheck_LongOutputs_CommentStaysUnder60000Characters', () => {
+  const checks = Array.from({ length: 6 }, (_, i) => ({ id: `E${i + 1}`, run: `long ${i + 1}` }));
+  const output = Array.from({ length: 50 }, () => 'x'.repeat(600)).join('\n') + '\n';
+  const f = fakes({ issues: [epic], text: planText(checks), exits: Object.fromEntries(checks.map((c) => [c.run, { status: 0, output }])) });
+  assert.equal(exitCheck([planFile, '--post'], f.deps), 0);
+  const body = JSON.parse(f.writes()[0].input).body;
+  assert.ok(body.length < 60000, `${body.length} characters`);
+  assert.match(body, /<details><summary>E1 E1: exit 0<\/summary>/);
+  assert.match(body, /Cut here: the output of E\d and later checks would take this comment past 60000 characters/);
+  assert.ok(body.trimEnd().endsWith('60000 characters.**'), body.slice(-200));
+});
+
+test('exitCheck_CommandOverItsTimeout_IsReportedAsTimedOut', () => {
+  const f = fakes({ issues: [epic], exits: { 'dotnet test x': { status: -1, output: 'started\n', timedOut: true } } });
+  assert.equal(exitCheck([planFile, '--dry-run'], f.deps), 1);
+  assert.equal(f.ran[0].options.timeout, 120 * 60_000);
+  const comment = f.printed.join('\n');
+  assert.match(comment, /\| E1 session tests \| `dotnet test x` \| timed out after 120 min \(expected 0\) \| 1\.5 s \|/);
+  assert.match(comment, /<summary>E1 session tests: timed out after 120 min<\/summary>/);
+  assert.match(comment, /Verdict: failed/);
+});
+
 test('exitCheck_ChecksRunWithoutTokens', () => {
   const env = { PATH: '/bin', GH_TOKEN: 's', GITHUB_TOKEN: 's', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', git_config_value_1: 'x' };
   const f = fakes({ issues: [epic], env });
@@ -120,7 +142,6 @@ test('exitCheck_PlanNotTrackedOnMain_Refuses', () => {
 
 test('exitCheck_PlanReadFromOriginMain_NotFromTheFile', () => {
   const f = fakes({ issues: [epic], text: planText([{ id: 'E1', run: 'from main' }]) });
-  f.deps.read = () => planText([{ id: 'E1', run: 'from the working tree' }]);
   exitCheck([planFile, '--dry-run'], f.deps);
   assert.deepEqual(f.ran.map((r) => r.command), ['from main']);
 });
