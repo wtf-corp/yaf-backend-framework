@@ -51,4 +51,26 @@ public sealed class SyntheticDataTests
 
         act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("index");
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Email_BlankRole_Throws(string? role)
+    {
+        var act = () => SyntheticData.Email(1, role!);
+
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(role));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Name_BlankRole_Throws(string? role)
+    {
+        var act = () => SyntheticData.Name(1, role!);
+
+        act.Should().Throw<ArgumentException>().WithParameterName(nameof(role));
+    }
 }

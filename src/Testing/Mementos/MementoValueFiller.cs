@@ -92,9 +92,26 @@ internal sealed class MementoValueFiller
             ?.Invoke(memento, null);
 
     private static YafAssertionException Unfillable(string path, Type type) =>
-        new($"Cannot give the member '{path}' a value: its type {type.Name} is none of the primitives, typed ids, enums, smart "
+        new($"Cannot give the member '{path}' a value: its type {Readable(type)} is none of the primitives, typed ids, enums, smart "
             + "enumerations and value objects of YAF.Domain.ValueObjects that are filled, nor a child collection with a factory method. "
             + "Round-trip this memento with MementoAssert.RoundTrips(entity, mementoFactory), from an entity with a value in every member.");
+
+    // The type's name with its type arguments, such as IList<String> where Type.Name gives IList`1.
+    private static string Readable(Type type) =>
+        type.IsGenericType
+            ? $"{type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)]}<{string.Join(", ", type.GetGenericArguments().Select(Readable))}>"
+            : type.Name;
+
+    // Value number n wrapped into 1 to the type's largest value, for a type too small to hold every n; zero would be the default.
+    private static int Wrapped(int n, Type type) =>
+        Type.GetTypeCode(type) switch
+        {
+            TypeCode.SByte => ((n - 1) % sbyte.MaxValue) + 1,
+            TypeCode.Byte => ((n - 1) % byte.MaxValue) + 1,
+            TypeCode.Int16 => ((n - 1) % short.MaxValue) + 1,
+            TypeCode.UInt16 or TypeCode.Char => ((n - 1) % ushort.MaxValue) + 1,
+            _ => n,
+        };
 
     private void FillMemento(object memento, Type mementoType, string path)
     {
@@ -143,7 +160,7 @@ internal sealed class MementoValueFiller
         // Type codes Boolean to Decimal: bool, char and the numbers, each of which converts from an int.
         return s_values.TryGetValue(type, out var value) ? value(n)
             : Type.GetTypeCode(type) is >= TypeCode.Boolean and <= TypeCode.Decimal
-                ? Convert.ChangeType(n, type, CultureInfo.InvariantCulture)
+                ? Convert.ChangeType(Wrapped(n, type), type, CultureInfo.InvariantCulture)
                 : null;
     }
 }

@@ -43,10 +43,10 @@ public sealed class YafPostgreSqlFixture : IAsyncLifetime
     public string ConnectionString => _container.GetConnectionString();
 
     /// <summary>Creates a new, empty database in the container and returns its connection string, as the superuser.</summary>
-    /// <param name="name">The database name: one or more of the characters <c>a</c>–<c>z</c>, <c>0</c>–<c>9</c> and <c>_</c>, unique
+    /// <param name="name">The database name: one to 63 of the characters <c>a</c>–<c>z</c>, <c>0</c>–<c>9</c> and <c>_</c>, unique
     /// within the container.</param>
     /// <returns>The connection string of the new database.</returns>
-    /// <exception cref="ArgumentException"><paramref name="name"/> is empty or has another character.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is empty, longer than 63 characters or has another character.</exception>
     /// <exception cref="InvalidOperationException">PostgreSQL refused to create the database, for example because the name is taken; the
     /// message carries the server's error.</exception>
     public async Task<string> CreateDatabaseAsync(string name)
@@ -55,6 +55,12 @@ public sealed class YafPostgreSqlFixture : IAsyncLifetime
         if (!name.All(static c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_'))
         {
             throw new ArgumentException("A database name has only the characters a-z, 0-9 and _.", nameof(name));
+        }
+
+        // PostgreSQL truncates a longer name to 63 bytes with only a NOTICE; each allowed character is one byte.
+        if (name.Length > 63)
+        {
+            throw new ArgumentException("A database name has at most 63 characters.", nameof(name));
         }
 
         // psql runs each statement of the file in its own transaction, which CREATE DATABASE requires (research §9); ON_ERROR_STOP makes

@@ -21,16 +21,24 @@ public static class SyntheticData
     /// <param name="role">The start of the local part, such as <c>attendee</c> or <c>speaker</c>.</param>
     /// <returns>The address <c>&lt;role&gt;-&lt;index&gt;@example.test</c>, such as <c>attendee-0001@example.test</c>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative.</exception>
+    /// <exception cref="ArgumentException"><paramref name="role"/> is <see langword="null"/>, empty or white space.</exception>
     public static string Email(int index, string role = "attendee") =>
-        string.Create(CultureInfo.InvariantCulture, $"{role}-{Padded(index)}@example.test");
+        string.Create(CultureInfo.InvariantCulture, $"{Checked(role)}-{Padded(index)}@example.test");
 
     /// <summary>Returns the name of the synthetic person <paramref name="index"/> of <paramref name="role"/>.</summary>
     /// <param name="index">Tells the persons of one role apart; zero or more, padded with zeros to at least four digits.</param>
     /// <param name="role">The first word of the name, such as <c>Attendee</c> or <c>Speaker</c>.</param>
     /// <returns>The name <c>&lt;role&gt; &lt;index&gt;</c>, such as <c>Attendee 0001</c>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative.</exception>
+    /// <exception cref="ArgumentException"><paramref name="role"/> is <see langword="null"/>, empty or white space.</exception>
     public static string Name(int index, string role = "Attendee") =>
-        string.Create(CultureInfo.InvariantCulture, $"{role} {Padded(index)}");
+        string.Create(CultureInfo.InvariantCulture, $"{Checked(role)} {Padded(index)}");
+
+    private static string Checked(string role)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(role);
+        return role;
+    }
 
     private static string Padded(int index)
     {
