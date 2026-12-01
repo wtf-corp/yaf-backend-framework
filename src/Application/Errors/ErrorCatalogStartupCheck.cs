@@ -8,14 +8,13 @@ namespace YAF.Application.Errors;
 /// </summary>
 /// <remarks>
 /// It checks in <see cref="StartingAsync"/>, which the host calls on every lifecycle service before it starts any hosted service, so that the
-/// host fails before a hosted service registered earlier starts. <see cref="StartAsync"/> repeats the check for a caller that starts it as a
-/// plain <see cref="IHostedService"/>.
+/// host fails before a hosted service registered earlier starts.
 /// </remarks>
 internal sealed class ErrorCatalogStartupCheck(IErrorCatalogProvider catalog) : IHostedLifecycleService
 {
     public Task StartingAsync(CancellationToken cancellationToken) => Check();
 
-    public Task StartAsync(CancellationToken cancellationToken) => Check();
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
