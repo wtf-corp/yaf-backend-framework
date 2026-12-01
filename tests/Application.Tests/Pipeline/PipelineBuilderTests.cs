@@ -78,6 +78,58 @@ public sealed class PipelineBuilderTests
     }
 
     [Fact]
+    public void Use_OpenGenericWithOneTypeParameter_Throws()
+    {
+        new OneParameterMiddleware<RenameCommand>().Should().BeAssignableTo<IRequestMiddleware<RenameCommand, Result>>();
+        var builder = new PipelineBuilder();
+
+        var use = () => builder.Use(typeof(OneParameterMiddleware<>));
+
+        use.Should().Throw<ArgumentException>().WithMessage("*OneParameterMiddleware*").Which.ParamName.Should().Be("middleware");
+    }
+
+    [Fact]
+    public void Use_OpenGenericWithSwappedTypeParameters_Throws()
+    {
+        new SwappedMiddleware<Result, RenameCommand>().Should().BeAssignableTo<IRequestMiddleware<RenameCommand, Result>>();
+        var builder = new PipelineBuilder();
+
+        var use = () => builder.Use(typeof(SwappedMiddleware<,>));
+
+        use.Should().Throw<ArgumentException>().WithMessage("*SwappedMiddleware*").Which.ParamName.Should().Be("middleware");
+    }
+
+    [Fact]
+    public void Use_SameMiddlewareTwice_Throws()
+    {
+        var builder = new PipelineBuilder().Use(typeof(OuterMiddleware<,>));
+
+        var use = () => builder.Use(typeof(OuterMiddleware<,>));
+
+        use.Should().Throw<ArgumentException>().WithMessage("*OuterMiddleware*").Which.ParamName.Should().Be("middleware");
+    }
+
+    [Fact]
+    public void InsertBefore_MiddlewareAlreadyRegistered_Throws()
+    {
+        var builder = new PipelineBuilder().Use(typeof(OuterMiddleware<,>)).Use<RenameMiddleware>();
+
+        var insert = () => builder.InsertBefore(typeof(OuterMiddleware<,>), typeof(RenameMiddleware));
+
+        insert.Should().Throw<ArgumentException>().WithMessage("*RenameMiddleware*").Which.ParamName.Should().Be("middleware");
+    }
+
+    [Fact]
+    public void ForQueries_MiddlewareAlreadyRegisteredForCommands_Throws()
+    {
+        var builder = new PipelineBuilder().ForCommands(commands => commands.Use(typeof(OuterMiddleware<,>)));
+
+        var scope = () => builder.ForQueries(queries => queries.Use(typeof(OuterMiddleware<,>)));
+
+        scope.Should().Throw<ArgumentException>().WithMessage("*OuterMiddleware*").Which.ParamName.Should().Be("middleware");
+    }
+
+    [Fact]
     public void Render_OneLinePerStep()
     {
         var builder = new PipelineBuilder().Use(typeof(OuterMiddleware<,>)).ForCommands(commands => commands.Use<RenameMiddleware>());
@@ -118,6 +170,18 @@ public sealed class PipelineBuilderTests
     }
 
     private sealed class InnerMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
+        where TRequest : IRequest<TResult>
+    {
+        public ValueTask<TResult> InvokeAsync(TRequest request, RequestDelegate<TResult> next, CancellationToken ct) => next(ct);
+    }
+
+    private sealed class OneParameterMiddleware<TRequest> : IRequestMiddleware<TRequest, Result>
+        where TRequest : IRequest<Result>
+    {
+        public ValueTask<Result> InvokeAsync(TRequest request, RequestDelegate<Result> next, CancellationToken ct) => next(ct);
+    }
+
+    private sealed class SwappedMiddleware<TResult, TRequest> : IRequestMiddleware<TRequest, TResult>
         where TRequest : IRequest<TResult>
     {
         public ValueTask<TResult> InvokeAsync(TRequest request, RequestDelegate<TResult> next, CancellationToken ct) => next(ct);

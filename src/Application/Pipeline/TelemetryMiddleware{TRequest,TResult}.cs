@@ -15,8 +15,8 @@ namespace YAF.Application.Pipeline;
 /// <remarks>
 /// The outcome is <c>success</c>, the kind of the first error (<c>validation</c>, <c>not_found</c>, …) or <c>exception</c>. The status is
 /// <see cref="ActivityStatusCode.Error"/> only for an exception and for a <see cref="ErrorKind.Failure"/> or
-/// <see cref="ErrorKind.Unavailable"/> error (<c>12</c> §4). An exception is rethrown unchanged and not logged: the exception boundary
-/// inside this step logs it.
+/// <see cref="ErrorKind.Unavailable"/> error (<c>12</c> §4). An exception is rethrown unchanged and not logged: the entry point that
+/// finally handles it logs it, once (over HTTP, <c>YafExceptionHandler</c>).
 /// </remarks>
 public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
     where TRequest : IRequest<TResult>
