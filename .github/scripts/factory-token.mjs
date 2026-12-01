@@ -97,8 +97,8 @@ export function repoFromRemote(url) {
 
 /**
  * The environment of a command that runs as `app` (a name in APPS) with `token` on `repo`: a copy of `env`
- * with the token for gh, a credential helper for git over HTTPS that replaces the configured ones for that
- * process only, and the app's bot account as author and committer of a commit. Everything else passes through.
+ * with the token for gh, a credential helper for git over HTTPS to github.com that replaces the configured ones
+ * for that host and process only, and the app's bot account as author and committer of a commit. Everything else passes through.
  */
 export function childEnv(env, { token, repo, app }) {
   refuseGitConfig(env);
@@ -112,9 +112,9 @@ export function childEnv(env, { token, repo, app }) {
     GITHUB_REPOSITORY: env.GITHUB_REPOSITORY || repo,
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_COUNT: '2',
-    GIT_CONFIG_KEY_0: 'credential.helper',
+    GIT_CONFIG_KEY_0: 'credential.https://github.com.helper',
     GIT_CONFIG_VALUE_0: '',
-    GIT_CONFIG_KEY_1: 'credential.helper',
+    GIT_CONFIG_KEY_1: 'credential.https://github.com.helper',
     GIT_CONFIG_VALUE_1: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f',
     GIT_AUTHOR_NAME: name,
     GIT_AUTHOR_EMAIL: email,
