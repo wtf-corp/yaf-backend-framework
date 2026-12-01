@@ -111,7 +111,7 @@ Clients match on error codes, so a changed code is a breaking change. <xref:YAF.
 - Only test assemblies, whose names end in `Tests`, reference a `YAF.Testing` package.
 - Aggregate roots have no public constructor and no public setter.
 - Domain events are records named with a past-tense verb that carry no aggregate type.
-- Handlers, validators, repositories and middleware are `internal sealed`. Middleware in an assembly whose name starts with `YAF.` may be public, so that an app can name it when it orders its pipeline.
+- Handlers, validators, repositories and middleware are `internal sealed`. Middleware in one of YAF's own packages may be public, so that an app can name it when it orders its pipeline; an app assembly such as `YAF.Contoso` is checked like any other.
 
 Only the references that the compiled assembly records count: those whose types it uses. A class is recognised by the YAF contract it implements, a repository by a name ending in `Repository`; abstract classes are not checked.
 

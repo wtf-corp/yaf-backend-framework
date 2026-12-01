@@ -16,8 +16,8 @@ namespace YAF.Testing;
 /// A class is recognised by the YAF contract it implements, also through a base class (<c>IAggregateRoot</c>, <c>IDomainEvent</c>, the
 /// handler interfaces, <c>IValidator&lt;T&gt;</c>, <c>IRequestMiddleware&lt;TRequest, TResult&gt;</c>), and a repository by a name ending
 /// in <c>Repository</c>. A past-tense name ends in <c>ed</c> or in one of a short list of irregular forms. Abstract classes are bases and
-/// are not checked as events, handlers, validators, repositories or middleware. Middleware in an assembly whose name starts with
-/// <c>YAF.</c> may be public, so that an app can name it when it orders its pipeline.
+/// are not checked as events, handlers, validators, repositories or middleware. Middleware in one of YAF's own packages may be public, so
+/// that an app can name it when it orders its pipeline; an app assembly such as <c>YAF.Contoso</c> is checked like any other.
 /// </remarks>
 public sealed class YafArchitectureRuleSet
 {

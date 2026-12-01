@@ -5,8 +5,9 @@ namespace YAF.Application.Registration;
 
 /// <summary>
 /// The closed middleware types of the pipeline steps that apply to a request type, worked out on the first call for that request and
-/// result type and reused afterwards, so that the dispatcher does no reflection per call (<c>04</c> §5). Held by the singleton
-/// <see cref="ApplicationRegistrations"/> rather than in static state; the middleware themselves are still resolved from the caller's scope.
+/// result type and reused afterwards, so that the dispatcher closes no generic type per call (<c>04</c> §5). Held by the singleton
+/// <see cref="ApplicationRegistrations"/> rather than in static state. The middleware themselves are still resolved from the caller's scope
+/// on every call: one not registered as a service is created with its services each time.
 /// </summary>
 internal sealed class MiddlewareCache
 {
