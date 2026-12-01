@@ -115,11 +115,23 @@ public sealed class YafArchitectureShapeTests : IDisposable
     [Fact]
     public void PublicMiddlewareInYaf_IsNoViolation()
     {
-        var yaf = _fixtures.WriteClass("YAF.Something", "AuditMiddleware", TypeAttributes.Public | TypeAttributes.Sealed, typeof(IRequestMiddleware<,>));
+        var yaf = _fixtures.WriteClass("YAF.Http", "AuditMiddleware", TypeAttributes.Public | TypeAttributes.Sealed, typeof(IRequestMiddleware<,>));
 
         var violations = YafArchitectureRules.For(yaf).Violations();
 
         violations.Should().BeEmpty();
+    }
+
+    // Only YAF's own packages are exempt: an app's assembly whose name starts with "YAF." is checked like any other.
+    [Fact]
+    public void PublicMiddlewareInAppAssemblyNamedYafDot_IsAViolation()
+    {
+        var application = _fixtures.WriteClass(
+            "YAF.Contoso", "AuditMiddleware", TypeAttributes.Public | TypeAttributes.Sealed, typeof(IRequestMiddleware<,>));
+
+        var violations = YafArchitectureRules.For(application).Violations();
+
+        violations.Should().Equal($"YAF.Contoso.AuditMiddleware is public sealed: {InternalSealedRule}");
     }
 
     [Fact]
