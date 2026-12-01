@@ -89,7 +89,7 @@ Confirm with `icacls <dir>` that only the entries you expect are left. The comma
 - Any process running as the user, agents included, can read the key files. The two deny rules in `.claude/settings.json` (reading the key folder, running the helper with `--print`) stop accidents, not a determined agent. A key that may have been read is deleted on the app's settings page and replaced. Keys as files depart from the default of `18` §4 (`docs/spec/spec/18-build-plan.md`) by the owner's decision (plan 0002, decision log).
 - The helper's check of `git` commands looks only at the first word of the wrapped command and at whether `origin` of its working directory is HTTPS. It does not cover:
   - a `git` started by another program the helper runs: `gh`, or a `node` script such as `local-review.mjs` with its own `git fetch`;
-  - an HTTPS `origin` on a host other than github.com; the credential helper it sets answers any host (#58);
+  - an HTTPS `origin` on a host other than github.com: the credential helper it sets answers github.com only, so there git uses your own credentials;
   - `git -C <dir>`, `--git-dir` or `GIT_DIR` pointing at another repository (the orchestrator's `git -C <worktree>` stays within this repository, whose worktrees share its remotes);
   - a push to a remote other than `origin`;
   - `git -c` overrides.

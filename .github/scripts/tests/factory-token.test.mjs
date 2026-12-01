@@ -215,11 +215,16 @@ test("childEnv overrides git's credential helper for the command only", () => {
   assert.equal(env.GITHUB_TOKEN, FAKE_TOKEN);
   assert.equal(env.GIT_TERMINAL_PROMPT, '0');
   assert.equal(env.GIT_CONFIG_COUNT, '2');
-  assert.equal(env.GIT_CONFIG_KEY_0, 'credential.helper');
   assert.equal(env.GIT_CONFIG_VALUE_0, '');
-  assert.equal(env.GIT_CONFIG_KEY_1, 'credential.helper');
   assert.equal(env.GIT_CONFIG_VALUE_1, '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f');
   assert.deepEqual(given, { PATH: '/usr/bin', GH_TOKEN: 'a-persons-token' }, 'the given environment is not changed');
+});
+
+test('childEnv_CredentialHelper_IsScopedToGitHubCom', () => {
+  const env = asApp({ PATH: '/usr/bin' });
+  // Both the empty reset and the token helper: for any other host git keeps the user's helpers and never sees the token.
+  assert.equal(env.GIT_CONFIG_KEY_0, 'credential.https://github.com.helper');
+  assert.equal(env.GIT_CONFIG_KEY_1, 'credential.https://github.com.helper');
 });
 
 test('childEnv refuses an existing GIT_CONFIG_COUNT', () => {
