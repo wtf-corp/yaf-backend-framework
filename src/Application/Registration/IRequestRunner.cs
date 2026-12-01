@@ -36,7 +36,8 @@ public interface IRequestRunner
     /// </exception>
     /// <remarks>
     /// The middleware are closed over an internal request that wraps the stream query, not over <typeparamref name="TQuery"/>; a closed
-    /// middleware of one request does not run for a stream query.
+    /// middleware of one request does not run for a stream query. A middleware that calls <c>next</c> again, such as a retry, runs the
+    /// handler again, and the caller receives the items again from the first one, including those already handed over.
     /// </remarks>
     IAsyncEnumerable<TItem> StreamAsync<TQuery, TItem>(TQuery query, CancellationToken ct)
         where TQuery : IStreamQuery<TItem>;

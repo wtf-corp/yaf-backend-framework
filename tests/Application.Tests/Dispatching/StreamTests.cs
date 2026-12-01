@@ -56,6 +56,28 @@ public sealed class StreamTests
     }
 
     [Fact]
+    public async Task Stream_MiddlewarePassesNoToken_CallerStopsAfterTheFirstItem_Completes()
+    {
+        using var scope = Scope(p => p.Use(typeof(NoTokenMiddleware<,>)));
+        var services = scope.ServiceProvider;
+        var log = services.GetRequiredService<CallLog>();
+        var dispatcher = services.GetRequiredService<IDispatcher>();
+        var enumerate = async () =>
+        {
+            await foreach (var item in dispatcher.StreamAsync(new CountQuery(5), TestContext.Current.CancellationToken).ConfigureAwait(false))
+            {
+                log.Entries.Add($"caller:{item}");
+                break;
+            }
+        };
+
+        var stopping = enumerate();
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        log.Entries.Should().Equal("handler:1", "caller:1");
+    }
+
+    [Fact]
     public async Task StreamAsync_YieldsTheHandlersItems()
     {
         using var scope = Scope(p => p.Use(typeof(OuterMiddleware<,>)));
