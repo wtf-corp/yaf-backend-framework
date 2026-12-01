@@ -126,9 +126,8 @@ export function worktreeState(w, policy) {
   return result(w.pr?.open ? 'in-flight' : 'open-pr');
 }
 
-// <type>/<issue>-<slug>: a Conventional Commit type, an issue number without a leading zero, and not a plan's slug.
-// spec/NNNN-<slug> and docs/603-plan-<slug> are not tickets.
-const TICKET_BRANCH = /^(?:feat|fix|docs|refactor|test|chore|ci|build|perf)\/([1-9]\d*)-(?!plan-)/;
+// <type>/<issue>-<slug>: a Conventional Commit type and an issue number without a leading zero. spec/NNNN-<slug> is no ticket.
+const TICKET_BRANCH = /^(?:feat|fix|docs|refactor|test|chore|ci|build|perf)\/([1-9]\d*)-/;
 const labelNames = (labels) => (labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
 /** The one issue the pull request's description closes, or null. */
 const closedIssue = (pr) => { const { closes } = parseBody(pr.body ?? ''); return closes.length === 1 ? closes[0] : null; };
