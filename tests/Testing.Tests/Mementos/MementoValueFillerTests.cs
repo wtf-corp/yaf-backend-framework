@@ -80,6 +80,17 @@ public sealed class MementoValueFillerTests
         act.Should().Throw<YafAssertionException>().Which.Message.Should().Contain("IList<String>").And.NotContain("`");
     }
 
+    // A type nested in a generic type is generic, yet its name has no backtick of its own.
+    [Fact]
+    public void Unfillable_NestedTypeOfGenericType_ReadableName()
+    {
+        var data = new HeldData();
+
+        var act = () => MementoValueFiller.Fill(data, typeof(IHeld));
+
+        act.Should().Throw<YafAssertionException>().Which.Message.Should().Contain("'Entry'").And.Contain("Item<String>").And.NotContain("`");
+    }
+
     // A byte has 255 values other than zero; the members after the 255th wrap around to 1 instead of overflowing.
     [Fact]
     public void Fill_ByteMembersBeyond255_Wraps()
@@ -144,5 +155,22 @@ public sealed class MementoValueFillerTests
         public Guid Id { get; set; }
 
         public IList<string> Tags { get; set; } = [];
+    }
+
+    internal interface IHeld : IEntityMemento
+    {
+        Holder<string>.Item? Entry { get; set; }
+    }
+
+    private sealed class HeldData : IHeld
+    {
+        public Guid Id { get; set; }
+
+        public Holder<string>.Item? Entry { get; set; } = new();
+    }
+
+    internal static class Holder<T>
+    {
+        internal sealed class Item;
     }
 }

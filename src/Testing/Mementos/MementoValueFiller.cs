@@ -96,10 +96,11 @@ internal sealed class MementoValueFiller
             + "enumerations and value objects of YAF.Domain.ValueObjects that are filled, nor a child collection with a factory method. "
             + "Round-trip this memento with MementoAssert.RoundTrips(entity, mementoFactory), from an entity with a value in every member.");
 
-    // The type's name with its type arguments, such as IList<String> where Type.Name gives IList`1.
+    // The type's name with its type arguments, such as IList<String> where Type.Name gives IList`1. A type nested in a generic type,
+    // such as Holder<String>.Item, is generic but has no backtick in its name.
     private static string Readable(Type type) =>
         type.IsGenericType
-            ? $"{type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)]}<{string.Join(", ", type.GetGenericArguments().Select(Readable))}>"
+            ? $"{type.Name.Split('`')[0]}<{string.Join(", ", type.GetGenericArguments().Select(Readable))}>"
             : type.Name;
 
     // Value number n wrapped into 1 to the type's largest value, for a type too small to hold every n; zero would be the default.
