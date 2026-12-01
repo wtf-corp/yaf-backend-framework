@@ -50,6 +50,25 @@ public sealed class PostgreSqlFixtureTests(YafPostgreSqlFixture fixture) : IClas
         await create.Should().ThrowAsync<ArgumentException>().ConfigureAwait(true);
     }
 
+    // PostgreSQL truncates a longer name to 63 bytes with only a NOTICE, so the database would not have the name the caller gave.
+    [Fact]
+    public async Task CreateDatabase_NameOver63Bytes_Throws()
+    {
+        var create = () => fixture.CreateDatabaseAsync(new string('a', 64));
+
+        await create.Should().ThrowAsync<ArgumentException>().WithParameterName("name").ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task CreateDatabase_NameOf63Bytes_IsKept()
+    {
+        var name = new string('b', 63);
+
+        var (current, _) = await CatalogAsync(await fixture.CreateDatabaseAsync(name).ConfigureAwait(true)).ConfigureAwait(true);
+
+        current.Should().Be(name);
+    }
+
     // The database the connection string opens, and every database of the server it reaches (pg_database is shared by the cluster).
     private static async Task<(string Current, string[] All)> CatalogAsync(string connectionString)
     {
