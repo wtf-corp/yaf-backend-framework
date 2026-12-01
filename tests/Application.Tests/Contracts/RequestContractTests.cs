@@ -34,9 +34,8 @@ public sealed class RequestContractTests
     [Fact]
     public async Task DomainEventHandler_IsContravariantInTheEvent()
     {
-        var handler = (IDomainEventHandler<SessionRenamed>)(object)new AnyDomainEventHandler();
-
-        var result = await handler.HandleAsync(new SessionRenamed(), TestContext.Current.CancellationToken);
+        var result = await ((IDomainEventHandler<SessionRenamed>)(object)new AnyDomainEventHandler())
+            .HandleAsync(new SessionRenamed(), TestContext.Current.CancellationToken);
 
         result.ShouldSucceed();
     }
@@ -64,7 +63,7 @@ public sealed class RequestContractTests
         public ValueTask<Result> HandleAsync(IRequest<Result> request, CancellationToken ct) => ValueTask.FromResult(Result.Success());
     }
 
-    private sealed class AnyDomainEventHandler : IDomainEventHandler<IDomainEvent>
+    internal sealed class AnyDomainEventHandler : IDomainEventHandler<IDomainEvent>
     {
         public ValueTask<Result> HandleAsync(IDomainEvent domainEvent, CancellationToken ct) => ValueTask.FromResult(Result.Success());
     }
