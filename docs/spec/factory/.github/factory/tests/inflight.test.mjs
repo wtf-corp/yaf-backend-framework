@@ -582,3 +582,19 @@ test('the command reads the stacked-on marker and the dependency\'s pull request
   const free = inflight({ repo, policy, gh, git: (...args) => (args[0] === 'worktree' ? porcelain.replace('locked\n', '') : git(...args)), isHuman: () => false, now });
   assert.equal(free.pullRequests[0].action, 'fix');
 });
+
+test('inflight_PlanBranch_IsNotATicket', () => {
+  // A spec or plan branch (spec/NNNN-<slug>, a leading zero) and a plan branch with a number (docs/603-plan-…) are not tickets.
+  const repo = 'acme/yaf';
+  const at = (branch) => `worktree C:/dev/yaf/.claude/worktrees/${branch.replace('/', '-')}\nHEAD ${HEAD}\nbranch refs/heads/${branch}\n\n`;
+  const porcelain = at('spec/0016-x') + at('docs/603-plan-0016-x') + at('feat/123-x');
+  const asked = [];
+  const gh = (...args) => {
+    asked.push(args[1]);
+    return JSON.stringify(args[1] === `repos/${repo}/issues/123` ? { number: 123, labels: [] } : [[]]);
+  };
+  const git = (...args) => (args[0] === 'worktree' ? porcelain : '');
+  const out = inflight({ repo, policy, gh, git, isHuman: () => false, now });
+  assert.deepEqual(out.worktrees.map((w) => [w.branch, w.issue]), [['feat/123-x', 123]]);
+  assert.ok(!asked.some((endpoint) => /issues\/(16|603)\b/.test(endpoint)), asked.join(', '));
+});
