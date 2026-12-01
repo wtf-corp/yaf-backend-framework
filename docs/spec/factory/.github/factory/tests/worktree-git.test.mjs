@@ -5,15 +5,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { worktreeGit } from '../worktree-git.mjs';
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'worktree-git.mjs');
 const root = mkdtempSync(path.join(tmpdir(), 'worktree-git-'));
 writeFileSync(path.join(root, 'gitconfig'), '');
-// Temporary repositories only, isolated from the user's git configuration. Nothing is pushed.
-const env = {
-  ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(root, 'gitconfig'),
+// Temporary repositories only, isolated from the user's git configuration, also for the in-process runs. Nothing is pushed.
+const env = Object.assign(process.env, {
+  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(root, 'gitconfig'),
   GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
-};
+});
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).trim();
 const commit = (dir, file, text) => { writeFileSync(path.join(dir, file), text); git(dir, 'add', file); git(dir, 'commit', '-qm', `${file}: ${text}`); return git(dir, 'rev-parse', 'HEAD'); };
 
@@ -63,21 +64,46 @@ test('restack_BranchNotATicketBranch_Refuses', () => {
   }
 });
 
+// The origin of these is a local path, which the HTTPS check refuses: they run in-process with the check allowing it.
+const local = (cwd, args) => { let out = ''; const code = worktreeGit(args, { cwd, allowUrl: () => true, print: (text) => { out += text; } }); return { code, out }; };
+
 test('restack_Clean_RebasesOntoOriginMain', () => {
   const { repo, worktree, onto, branch } = setup();
-  const result = runScript(repo, 'restack', worktree, onto, branch);
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(local(repo, ['restack', worktree, onto, branch]).code, 0);
   assert.equal(git(worktree, 'rev-parse', 'HEAD~1'), git(worktree, 'rev-parse', 'origin/main'));
 });
 
 test('restack_Conflict_AbortsAndExits1', () => {
   const { repo, worktree, onto, branch } = setup({ conflict: true });
   const head = git(worktree, 'rev-parse', 'HEAD');
-  const result = runScript(repo, 'restack', worktree, onto, branch);
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, /^a\.txt$/m);
+  const { code, out } = local(repo, ['restack', worktree, onto, branch]);
+  assert.equal(code, 1);
+  assert.match(out, /^a\.txt$/m);
   assert.equal(git(worktree, 'rev-parse', 'HEAD'), head);
   assert.equal(git(worktree, 'status', '--porcelain'), '');
+});
+
+test('restack_FetchFails_Exits3', () => {
+  const { repo, worktree, onto, branch } = setup();
+  git(repo, 'remote', 'set-url', 'origin', path.join(root, 'missing'));
+  assert.equal(local(repo, ['restack', worktree, onto, branch]).code, 3);
+});
+
+test('restack_SshOrigin_Refuses', () => {
+  const { repo, worktree, onto, branch } = setup();
+  git(repo, 'remote', 'set-url', 'origin', 'git@github.com:o/n.git');
+  const result = runScript(repo, 'restack', worktree, onto, branch);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /not HTTPS/);
+});
+
+test('push_NonHttpsPushUrl_Refuses', () => {
+  const { repo, worktree, branch } = setup();
+  git(repo, 'remote', 'set-url', 'origin', 'https://github.com/o/n.git');
+  git(repo, 'remote', 'set-url', '--push', 'origin', 'ssh://git@github.com/o/n.git');
+  const result = runScript(repo, 'push', worktree, branch);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /not HTTPS/);
 });
 
 test('push_ExtraArgument_Refuses', () => {
