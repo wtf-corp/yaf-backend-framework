@@ -13,6 +13,8 @@ const ADDED_PATTERNS = [
   [/\[\s*(Fact|Theory)\s*\(.*\bExplicit\s*=\s*true/, 'explicit-only test'],
   [/<NuGetAuditSuppress\b/, 'NuGet audit suppression'],
   [/dotnet_diagnostic\.[A-Za-z0-9]+\.severity\s*=\s*(none|silent|suggestion)/, 'analyzer severity lowered'],
+  // Marks the matching files as generated, which turns analyzers off for them (#603 item 53).
+  [/^\s*generated_code\s*=\s*true\b/i, 'analyzers off (generated_code)'],
   [/#nullable\s+disable/, 'nullable disable'],
 ];
 
