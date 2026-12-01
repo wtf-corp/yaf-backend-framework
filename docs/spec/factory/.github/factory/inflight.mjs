@@ -20,7 +20,8 @@ const PASSED = ['success', 'neutral', 'skipped'];
  *       checks (the newest check run per name on the head commit: { name, status, conclusion, title, startedAt }),
  *       rounds (the rounds number of the review's summary comment), referencesFixTried,
  *       worktree (the one that holds the branch: { locked, ahead (of the pull request's head) }, or null),
- *       stackedWriting (a worktree stacked on this pull request is being written) }
+ *       stackedWriting (a worktree stacked on this pull request is being written),
+ *       armed (false: automatic merge is known not to be armed; anything else keeps "GitHub merges") }
  * policy: the factory policy (limits.fixRounds). now: a Date or milliseconds.
  * → { action: 'none' | 'wait' | 'review' | 'fix' | 'human' | 'gate-failed', reason, round, cause }
  *   round: the fix round, for a failed review. cause: the failed check or checks; for `fix`, 'references' or the review.
@@ -74,7 +75,8 @@ export function nextAction(pr, policy, now) {
   if (failed('factory/human-approval')) return result('human', 'factory/human-approval failed');
   if (flagged) return result('human', 'a flagged plan: waiting for a human maintainer\'s approval');
   const pending = [...GATES, ...JOBS, 'factory/human-approval', 'factory/plan-gate'].filter((name) => !completed(name));
-  return result('wait', pending.length ? `not reported yet: ${pending.join(', ')}` : 'the checks are green: GitHub merges');
+  if (pending.length) return result('wait', `not reported yet: ${pending.join(', ')}`);
+  return pr.armed === false ? result('human', 'the checks are green, but automatic merge is not armed') : result('wait', 'the checks are green: GitHub merges');
 }
 
 /**
@@ -191,6 +193,7 @@ export function pullRequestRow({ pr, files, reviews, checkRuns, statuses = [], c
     referencesFixTried: issue === null || fixTried,
     worktree,
     stackedWriting,
+    armed: !(Object.hasOwn(pr, 'auto_merge') && pr.auto_merge === null),
   }, policy, now);
   return { number: pr.number, branch: pr.head.ref, issue, kind, ...next, fixRounds: policy.limits.fixRounds,
     findings: next.action === 'fix' && next.cause !== 'references' ? summary.body : null };
