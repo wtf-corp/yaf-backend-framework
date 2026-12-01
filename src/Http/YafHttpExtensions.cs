@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Domain;
 
@@ -19,7 +20,8 @@ public static class YafHttpExtensions
     /// Registers <see cref="IProblemDetailsMapper"/> and the exception handler that <see cref="UseYafHttp"/> installs, binds
     /// <see cref="HttpOptions"/> from the section <c>Http</c> and <see cref="ProblemDetailsOptions"/> from <c>Http:ProblemDetails</c>, and
     /// sets the JSON of minimal API requests and responses: camelCase property names, enums as their names, and smart enumerations as their
-    /// <see cref="Enumeration{TSelf}.Code"/> through <see cref="EnumerationJsonConverterFactory"/>. Calling it again changes nothing.
+    /// <see cref="Enumeration{TSelf}.Code"/> through <see cref="EnumerationJsonConverterFactory"/>. An <see cref="IProblemDetailsMapper"/> the app
+    /// registered before the call is kept, and the rest is registered all the same. Calling it again changes nothing.
     /// </summary>
     /// <remarks>
     /// Both options are validated when the host starts: a <c>Http:ValidationStatusCode</c> other than 400 or 422, or a
@@ -39,11 +41,12 @@ public static class YafHttpExtensions
     public static IHostApplicationBuilder AddYafHttp(this IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        if (builder.Services.Any(service => service.ServiceType == typeof(IProblemDetailsMapper)))
+        if (builder.Services.Any(service => service.ServiceType == typeof(Registered)))
         {
             return builder;
         }
 
+        builder.Services.AddSingleton(new Registered());
         builder.Services.AddOptions<HttpOptions>()
             .Bind(builder.Configuration.GetSection(HttpSection))
             .Validate(options => options.ValidationStatusCode is 400 or 422, $"{HttpSection}:ValidationStatusCode must be 400 or 422.")
@@ -52,7 +55,7 @@ public static class YafHttpExtensions
             .Bind(builder.Configuration.GetSection(ProblemDetailsSection))
             .Validate(options => options.TypeBaseUri is { IsAbsoluteUri: true }, $"{ProblemDetailsSection}:TypeBaseUri must be an absolute URI.")
             .ValidateOnStart();
-        builder.Services.AddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
+        builder.Services.TryAddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
         builder.Services.AddExceptionHandler<YafExceptionHandler>();
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         builder.Services.ConfigureHttpJsonOptions(static options =>
@@ -93,4 +96,7 @@ public static class YafHttpExtensions
         app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
         return app;
     }
+
+    // Records that AddYafHttp has run, so that a second call changes nothing while an app's own mapper, registered first, does not stop it.
+    private sealed class Registered;
 }
