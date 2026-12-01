@@ -64,6 +64,24 @@ public sealed class PagingTests(YafPostgreSqlFixture postgres) : IClassFixture<Y
         below.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task List_AfterRemoveInTheSameScope_LeavesItOut()
+    {
+        var kept = CourseId.New();
+        var removed = CourseId.New();
+        using var services = await SeedAsync([Course.Create(kept, "Kept"), Course.Create(removed, "Removed")]);
+        using var scope = services.CreateScope();
+        var repository = new CourseList(
+            scope.ServiceProvider.GetRequiredService<CourseContext>(), scope.ServiceProvider.GetRequiredService<IAggregateTracker>());
+
+        await repository.RemoveAsync((await repository.FindAsync(removed, _ct))!, _ct);
+        var courses = await repository.PageAsync(s_all, new Page(0, 10), _ct);
+        var found = await repository.FindAsync(removed, _ct);
+
+        courses.Should().ContainSingle().Which.Id.Should().Be(kept);
+        found.Should().BeNull();
+    }
+
     private static async Task<IReadOnlyList<Course>> ListAsync(ServiceProvider services, Where specification, Page page)
     {
         using var scope = services.CreateScope();
