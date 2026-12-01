@@ -79,6 +79,30 @@ public sealed class ConventionTests
         act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(Label)}.{nameof(Label.Text)}*");
     }
 
+    [Fact]
+    public void TypedIdOnUnmappedBaseClass_HasTheConverter()
+    {
+        using var provider = Provider<ShelfContext>();
+        using var context = new ShelfContext(Options<ShelfContext>(provider), provider.GetRequiredService<IYafDbContextServices>());
+
+        var converter = context.Entry(new ShelfData()).Property(shelf => shelf.Shelf).Metadata.GetValueConverter();
+
+        converter.Should().BeOfType<TypedIdConverter<ShelfId>>();
+        context.Database.GenerateCreateScript().Should().Contain("\"Shelf\" uuid NOT NULL,");
+    }
+
+    [Fact]
+    public void MoneyOnUnmappedBaseClass_IsAComplexProperty()
+    {
+        using var provider = Provider<ShelfContext>();
+        using var context = new ShelfContext(Options<ShelfContext>(provider), provider.GetRequiredService<IYafDbContextServices>());
+
+        var fee = context.Model.FindEntityType(typeof(ShelfData))!.FindComplexProperty(nameof(ShelfData.Fee));
+
+        fee.Should().NotBeNull();
+        context.Database.GenerateCreateScript().Should().Contain("\"Fee_Amount\" numeric NOT NULL,").And.Contain("\"Fee_Currency\" character varying(3) NOT NULL,");
+    }
+
     private static string Script() => Use(context => context.Database.GenerateCreateScript());
 
     private static T Use<T>(Func<TicketContext, T> read)
@@ -107,6 +131,15 @@ public sealed class ConventionTests
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<TicketData>();
+            modelBuilder.ApplyYafModel(this);
+        }
+    }
+
+    private sealed class ShelfContext(DbContextOptions<ShelfContext> options, IYafDbContextServices services) : YafDbContext(options, services)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<ShelfData>();
             modelBuilder.ApplyYafModel(this);
         }
     }
