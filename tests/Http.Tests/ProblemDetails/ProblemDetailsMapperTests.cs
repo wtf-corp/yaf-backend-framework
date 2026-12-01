@@ -33,7 +33,8 @@ public sealed class ProblemDetailsMapperTests
         problem.Status.Should().Be(status);
     }
 
-    // Each row pairs two neighbours of the order of 03 §4, the less severe first, so the whole order is pinned.
+    // Each row pairs two neighbours of the order of 03 §4, so the whole order is pinned; both orders are mapped, so neither the first nor
+    // the last error wins by its position.
     [Theory]
     [InlineData(ErrorKind.Forbidden, ErrorKind.Unauthenticated, 401)]
     [InlineData(ErrorKind.RateLimited, ErrorKind.Forbidden, 403)]
@@ -46,12 +47,29 @@ public sealed class ProblemDetailsMapperTests
     public void Map_MixedKinds_MostSevereWins(ErrorKind lesser, ErrorKind severer, int status)
     {
         var mapper = CreateMapper();
-        Error[] errors = [MapperErrors.OfKind(lesser).ToError(), MapperErrors.OfKind(severer).ToError()];
+        Error[] lesserFirst = [MapperErrors.OfKind(lesser).ToError(), MapperErrors.OfKind(severer).ToError()];
+        Error[] severerFirst = [MapperErrors.OfKind(severer).ToError(), MapperErrors.OfKind(lesser).ToError()];
 
-        var problem = mapper.Map(errors, Request());
+        var problems = new[] { mapper.Map(lesserFirst, Request()), mapper.Map(severerFirst, Request()) };
 
-        problem.Status.Should().Be(status);
-        problem.Extensions["code"].Should().Be(MapperErrors.OfKind(severer).Code);
+        problems.Should().AllSatisfy(problem =>
+        {
+            problem.Status.Should().Be(status);
+            problem.Extensions["code"].Should().Be(MapperErrors.OfKind(severer).Code);
+        });
+    }
+
+    [Fact]
+    public void Map_UndefinedKind_Returns500()
+    {
+        var mapper = CreateMapper();
+        var undefined = MapperErrors.Internal.ToError() with { Kind = (ErrorKind)99 };
+
+        var problem = mapper.Map([undefined], Request());
+
+        problem.Status.Should().Be(500);
+        problem.Detail.Should().Be(GenericDetail);
+        problem.Extensions["code"].Should().Be(MapperErrors.Internal.Code);
     }
 
     [Theory]
@@ -138,6 +156,25 @@ public sealed class ProblemDetailsMapperTests
         builder.Services.Should().ContainSingle(service => service.ServiceType == typeof(IProblemDetailsMapper));
     }
 
+    [Fact]
+    public void AddYafHttp_AppMapperRegisteredFirst_StillRegistersTheHttpServices()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        var appMapper = new AppMapper();
+        builder.Services.AddSingleton<IProblemDetailsMapper>(appMapper);
+
+        builder.AddYafHttp();
+
+        builder.Services.Should().ContainSingle(service => service.ServiceType == typeof(IProblemDetailsMapper))
+            .Which.ImplementationInstance.Should().BeSameAs(appMapper);
+        builder.Services.Should().Contain(service => service.ServiceType == typeof(Microsoft.AspNetCore.Diagnostics.IExceptionHandler));
+        using var host = builder.Build();
+        host.Services.GetRequiredService<IOptions<HttpOptions>>().Value.ValidationStatusCode.Should().Be(400);
+        host.Services.GetRequiredService<IOptions<YAF.Http.ProblemDetailsOptions>>().Value.TypeBaseUri.Should().NotBeNull();
+        host.Services.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions.Converters
+            .Should().ContainSingle(converter => converter is YAF.Domain.EnumerationJsonConverterFactory);
+    }
+
     private static IProblemDetailsMapper CreateMapper(params (string Key, string? Value)[] settings)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
@@ -154,5 +191,10 @@ public sealed class ProblemDetailsMapperTests
         var context = new DefaultHttpContext();
         context.Request.Path = path;
         return context;
+    }
+
+    private sealed class AppMapper : IProblemDetailsMapper
+    {
+        public Microsoft.AspNetCore.Mvc.ProblemDetails Map(IReadOnlyList<Error> errors, HttpContext httpContext) => throw new NotSupportedException();
     }
 }
