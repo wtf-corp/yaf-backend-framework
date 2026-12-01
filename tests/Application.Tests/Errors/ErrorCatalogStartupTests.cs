@@ -21,9 +21,18 @@ public sealed class ErrorCatalogStartupTests
     [Fact]
     public async Task Startup_TwoAssembliesShareACode_FailsNamingBothTypes()
     {
-        var (message, context) = await StartOverTheFixturesAsync();
+        var (message, context) = await StartOverTheFixturesAsync(StartFailureAsync);
 
         message.Should().ContainAll("dup.session.not_found", "ErrorsAlpha.Session+Errors", "ErrorsBeta.Session+Errors");
+        IsCollected(context).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_StartAsyncAlone_DoesNotCheck()
+    {
+        var (message, context) = await StartOverTheFixturesAsync(StartAloneThenStartingFailureAsync);
+
+        message.Should().Contain("dup.session.not_found");
         IsCollected(context).Should().BeTrue();
     }
 
@@ -48,11 +57,12 @@ public sealed class ErrorCatalogStartupTests
 
     /// <summary>
     /// Loads the two fixtures into a collectible context of their own (every dependency, <c>YAF.Core</c> included, comes from the default
-    /// context), starts a host over exactly them and unloads the context. Returns only the failure's message and a weak reference to the
-    /// context, so that nothing outside this method keeps the context alive.
+    /// context), runs <paramref name="startFailure"/> over exactly them and unloads the context. Returns only the failure's message and a weak
+    /// reference to the context, so that nothing outside this method keeps the context alive.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<(string Message, WeakReference Context)> StartOverTheFixturesAsync()
+    private static async Task<(string Message, WeakReference Context)> StartOverTheFixturesAsync(
+        Func<IErrorCatalogAssemblySource, Task<string>> startFailure)
     {
         var context = new AssemblyLoadContext("ErrorFixtures", isCollectible: true);
         try
@@ -60,7 +70,7 @@ public sealed class ErrorCatalogStartupTests
             var source = new FixedAssemblySource(
                 context.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, "ErrorsAlpha.dll")),
                 context.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, "ErrorsBeta.dll")));
-            return (await StartFailureAsync(source).ConfigureAwait(false), new WeakReference(context, trackResurrection: true));
+            return (await startFailure(source).ConfigureAwait(false), new WeakReference(context, trackResurrection: true));
         }
         finally
         {
@@ -86,6 +96,18 @@ public sealed class ErrorCatalogStartupTests
         using var host = BuildHost(source);
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
         return (await start.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(false)).Which.Message;
+    }
+
+    /// <summary>Calls the catalogue check's <c>StartAsync</c>, which must not fail, then its <c>StartingAsync</c>, which must.</summary>
+    private static async Task<string> StartAloneThenStartingFailureAsync(IErrorCatalogAssemblySource source)
+    {
+        using var host = BuildHost(source);
+        var check = host.Services.GetServices<IHostedService>().OfType<ErrorCatalogStartupCheck>().Single();
+        var start = () => check.StartAsync(TestContext.Current.CancellationToken);
+        var starting = () => check.StartingAsync(TestContext.Current.CancellationToken);
+
+        await start.Should().NotThrowAsync().ConfigureAwait(false);
+        return (await starting.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(false)).Which.Message;
     }
 
     /// <summary>A host with the application layer and no handlers; <paramref name="source"/>, if given, replaces the default assembly source.</summary>

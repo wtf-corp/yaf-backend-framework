@@ -106,7 +106,7 @@ public sealed class RegistrationTests
     {
         var check = StartupCheck(new HandBuiltRegistry([], [typeof(PingQuery)]), new HandBuiltRegistry([], [typeof(PingQuery)]));
 
-        var act = () => check.StartAsync(TestContext.Current.CancellationToken);
+        var act = () => check.StartingAsync(TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*{typeof(PingQuery).FullName}*more than one*");
     }
@@ -116,7 +116,7 @@ public sealed class RegistrationTests
     {
         var check = StartupCheck(new HandBuiltRegistry([typeof(PingQuery), typeof(PongQuery)], [typeof(PingQuery)]));
 
-        var act = () => check.StartAsync(TestContext.Current.CancellationToken);
+        var act = () => check.StartingAsync(TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*{typeof(PongQuery).FullName}*no handler*");
     }
@@ -126,19 +126,31 @@ public sealed class RegistrationTests
     {
         var check = StartupCheck(new HandBuiltRegistry([typeof(PingQuery)], []), new HandBuiltRegistry([], [typeof(PingQuery)]));
 
-        var act = () => check.StartAsync(TestContext.Current.CancellationToken);
+        var act = () => check.StartingAsync(TestContext.Current.CancellationToken);
 
         await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task Startup_StartAsyncAlone_DoesNotCheck()
+    {
+        var check = StartupCheck(new HandBuiltRegistry([], [typeof(PingQuery)]), new HandBuiltRegistry([], [typeof(PingQuery)]));
+
+        var start = () => check.StartAsync(TestContext.Current.CancellationToken);
+        var starting = () => check.StartingAsync(TestContext.Current.CancellationToken);
+
+        await start.Should().NotThrowAsync();
+        await starting.Should().ThrowAsync<InvalidOperationException>();
     }
 
     private static Assembly ThisAssembly => typeof(RegistrationTests).Assembly;
 
     /// <summary>The handler startup check <c>AddYafApplication</c> registers, over the given registries (one assembly has only one registry).</summary>
-    private static IHostedService StartupCheck(params IHandlerRegistry[] registries)
+    private static IHostedLifecycleService StartupCheck(params IHandlerRegistry[] registries)
     {
         var services = new ServiceCollection().AddYafApplication(_ => { });
         Array.ForEach(registries, ((ApplicationRegistrations)Instance(services, typeof(ApplicationRegistrations))).Add);
-        return (IHostedService)services.Single(descriptor => descriptor.ServiceType == typeof(IHostedService)
+        return (IHostedLifecycleService)services.Single(descriptor => descriptor.ServiceType == typeof(IHostedService)
             && descriptor.ImplementationInstance is HandlerStartupCheck).ImplementationInstance!;
     }
 
