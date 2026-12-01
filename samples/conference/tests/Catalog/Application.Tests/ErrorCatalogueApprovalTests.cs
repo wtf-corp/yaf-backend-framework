@@ -1,4 +1,4 @@
-using YAF.Application.UnitOfWork;
+using YAF.Application.Errors;
 using YAF.Core.Results;
 using YAF.Domain;
 using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;

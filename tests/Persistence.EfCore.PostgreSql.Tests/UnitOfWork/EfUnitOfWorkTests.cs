@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
+using YAF.Application.Errors;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Core.Results;

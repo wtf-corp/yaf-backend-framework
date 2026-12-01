@@ -1,4 +1,5 @@
 using Testing.Tests.Fixtures;
+using YAF.Application.Errors;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
 using YAF.Domain;

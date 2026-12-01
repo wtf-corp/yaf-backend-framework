@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application;
 using YAF.Application.Errors;
-using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
 
 namespace Application.Tests.Errors;
@@ -30,7 +29,7 @@ public sealed class ErrorCatalogProviderTests
         var errors = provider.GetRequiredService<IErrorCatalogProvider>().Errors;
 
         errors.Should().Contain(new ErrorCatalogEntry(Listing.Errors.NotFound, "Application.Tests.Errors.Listing+Errors"))
-            .And.Contain(new ErrorCatalogEntry(ApplicationErrors.ConcurrencyConflict, "YAF.Application.UnitOfWork.ApplicationErrors"));
+            .And.Contain(new ErrorCatalogEntry(ApplicationErrors.ConcurrencyConflict, "YAF.Application.Errors.ApplicationErrors"));
     }
 
     [Fact]
@@ -51,9 +50,9 @@ public sealed class ErrorCatalogProviderTests
         var errors = provider.GetRequiredService<IErrorCatalogProvider>().Errors;
 
         errors.Should().Equal(
-            new ErrorCatalogEntry(ApplicationErrors.ConcurrencyConflict, "YAF.Application.UnitOfWork.ApplicationErrors"),
-            new ErrorCatalogEntry(ApplicationErrors.DependencyUnavailable, "YAF.Application.UnitOfWork.ApplicationErrors"),
-            new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.UnitOfWork.ApplicationErrors"));
+            new ErrorCatalogEntry(ApplicationErrors.ConcurrencyConflict, "YAF.Application.Errors.ApplicationErrors"),
+            new ErrorCatalogEntry(ApplicationErrors.DependencyUnavailable, "YAF.Application.Errors.ApplicationErrors"),
+            new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"));
     }
 
     [Fact]
