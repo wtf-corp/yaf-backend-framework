@@ -17,7 +17,7 @@ const running = (minutes) => ({ status: 'in_progress', conclusion: null, started
 /** A green, undrafted code pull request; `checks` overrides a check run by name, and null removes it. */
 function pr(checks = {}, extra = {}) {
   const runs = GREEN.filter((name) => checks[name] !== null).map((name) => ({ name, status: 'completed', conclusion: 'success', title: '', ...checks[name] }));
-  return { labels: ['factory', 'tier:medium'], draft: false, kind: 'code', approved: false, checks: runs, rounds: 0, referencesFixTried: false, worktree: null, ...extra };
+  return { labels: ['factory', 'tier:medium'], draft: false, kind: 'code', approved: false, armed: true, checks: runs, rounds: 0, referencesFixTried: false, worktree: null, ...extra };
 }
 const act = (checks, extra) => nextAction(pr(checks, extra), policy, now);
 
@@ -108,6 +108,20 @@ test('a flagged plan gate is the owner\'s', () => {
 
 test('a green pull request waits for GitHub to merge', () => {
   assert.deepEqual(act(), { action: 'wait', reason: 'the checks are green: GitHub merges', round: null, cause: null });
+});
+
+test('nextAction_GreenNotArmed_IsHuman', () => {
+  assert.deepEqual(act({}, { armed: false }), { action: 'human', reason: 'the checks are green, but automatic merge is not armed', round: null, cause: null });
+});
+
+test('nextAction_TierHighNotApprovedNotArmed_WaitsForApproval', () => {
+  const a = act({}, { labels: ['factory', 'tier:high'], armed: false });
+  assert.deepEqual([a.action, a.reason], ['human', 'tier high: waiting for a human maintainer\'s approval of the head commit']);
+});
+
+test('nextAction_FlaggedPlanNotArmed_WaitsForApproval', () => {
+  const a = act({ 'factory/plan-gate': failed('flagged: needs a human maintainer\'s approving review') }, { kind: 'plan', armed: false });
+  assert.deepEqual([a.action, a.reason], ['human', 'a flagged plan: waiting for a human maintainer\'s approval']);
 });
 
 test('a references fix in the making is waited for', () => {
@@ -328,7 +342,7 @@ const checkRun = (name, conclusion, startedAt, id, title = '', slug = /review$/.
 const RUNS = GREEN.map((name, i) => checkRun(name, 'success', minutesAgo(20), i + 1));
 const REVIEW_FAILED = [...RUNS, checkRun('factory/review', 'failure', minutesAgo(10), 100, 'changes required')];
 const PULL = { number: 61, state: 'open', draft: false, merged_at: null, body: 'Closes #39\nPlan: specs/0003-unattended-orchestration/plan.md#T8', user: { login: policy.bots.factory },
-  labels: [{ name: 'factory' }, { name: 'tier:medium' }], head: { ref: 'ci/39-inflight-list', sha: HEAD } };
+  labels: [{ name: 'factory' }, { name: 'tier:medium' }], head: { ref: 'ci/39-inflight-list', sha: HEAD }, auto_merge: { merge_method: 'squash' } };
 /** The row of pull request #61, whose review failed in round 2; `extra` overrides what was fetched. */
 const row = (extra = {}, p = policy) => pullRequestRow({ pr: PULL, files: ['docs/spec/factory/.github/factory/inflight.mjs'], reviews: [], checkRuns: REVIEW_FAILED,
   comments: [by('yaf-reviewer[bot]', SUMMARY)], ticketComments: [], worktree: null, isHuman: (user) => user.login === 'mika666', ...extra }, p, now);
@@ -357,6 +371,15 @@ test('a pull request\'s row carries its action, round and findings', () => {
   assert.equal(row({ pr: high, checkRuns: RUNS, reviews: approval(HEAD) }).reason, 'the checks are green: GitHub merges');
   assert.equal(row({ pr: high, checkRuns: RUNS, reviews: approval('e'.repeat(40)) }).action, 'human');
   assert.equal(row({ pr: high, checkRuns: RUNS, reviews: approval(HEAD, 'somebody') }).action, 'human');
+});
+
+test('pullRequestRow_AutoMergeNull_IsNotArmed', () => {
+  assert.equal(row({ pr: { ...PULL, auto_merge: null }, checkRuns: RUNS }).reason, 'the checks are green, but automatic merge is not armed');
+});
+
+test('pullRequestRow_NoAutoMergeKey_KeepsGitHubMerges', () => {
+  const { auto_merge, ...unknown } = PULL; // a list item without the key: the state is unknown, so today's reason stays
+  assert.equal(row({ pr: unknown, checkRuns: RUNS }).reason, 'the checks are green: GitHub merges');
 });
 
 test('a fix row holds the summary comment verbatim', () => {
