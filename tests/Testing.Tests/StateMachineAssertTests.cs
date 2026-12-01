@@ -122,7 +122,7 @@ public sealed class StateMachineAssertTests
         Hold,
     }
 
-    private abstract class SessionErrors : IErrorCatalog
+    internal abstract class SessionErrors : IErrorCatalog
     {
         public static readonly ErrorDescriptor TransitionNotAllowed = Error.Conflict("A session in state {From} cannot take the trigger {Trigger}.");
     }

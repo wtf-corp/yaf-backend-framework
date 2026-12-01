@@ -74,7 +74,7 @@ public sealed class ErrorCatalogAssertTests : IDisposable
     private static string InApprovalsFolder([CallerFilePath] string callerFilePath = "") =>
         Path.Combine(Path.GetDirectoryName(callerFilePath)!, "Approvals", Path.GetFileName(callerFilePath));
 
-    private abstract class Errors : IErrorCatalog
+    internal abstract class Errors : IErrorCatalog
     {
         public static readonly ErrorDescriptor SessionFull = Error.Conflict("Session has no free seats (capacity {Capacity}).");
 

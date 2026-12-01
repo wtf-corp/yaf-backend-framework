@@ -134,7 +134,7 @@ public sealed class ResultAssertTests
             .And.NotContain("already registered");
     }
 
-    private abstract class Errors : IErrorCatalog
+    internal abstract class Errors : IErrorCatalog
     {
         public static readonly ErrorDescriptor SessionFull = Error.Conflict("Session has no free seats (capacity {Capacity}).");
 

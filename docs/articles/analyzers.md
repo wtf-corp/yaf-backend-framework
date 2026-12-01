@@ -15,6 +15,7 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 | [`YAF3002`](#yaf3002) | `YAF.Errors` | Error | Two errors have the same code |
 | [`YAF3003`](#yaf3003) | `YAF.Errors` | Warning | Message placeholder without an argument |
 | [`YAF3004`](#yaf3004) | `YAF.Errors` | Error | Error code cannot be computed or is invalid |
+| [`YAF3005`](#yaf3005) | `YAF.Errors` | Error | Error registry cannot list a catalogue field |
 | [`YAF4001`](#yaf4001) | `YAF.Application` | Error | Request result type is not a result |
 | [`YAF4002`](#yaf4002) | `YAF.Application` | Warning | Dispatcher used inside a handler |
 | [`YAF4005`](#yaf4005) | `YAF.Application` | Error | Two handlers for one request |
@@ -103,6 +104,16 @@ An analyzer sees one compilation only. The same code declared in two assemblies 
 **Example.** In a project without `YafServiceCode`, `Error.NotFound("Session was not found.")` on a catalogue field with no `[ErrorCode]` is reported; with `<YafServiceCode>catalog</YafServiceCode>` its code is `catalog.session.not_found`. The same field with `[ErrorCode("Catalog.Session.Missing")]` is reported in any project, because of its capitals, and so is a field initialised by `new ErrorDescriptor("Catalog.Session.Missing", ErrorKind.NotFound, "Session was not found.")`.
 
 **How to fix it.** Set `<YafServiceCode>` in the project file to one lower-case segment, for example `catalog` (see [Results and errors](results-and-errors.md#configuration)). Correct an `[ErrorCode]` code, or the `Code` argument of `new ErrorDescriptor(…)`, to the rules above. A default code that breaks them, for example one longer than 100 characters, is fixed with a shorter field or type name, or with an `[ErrorCode]` code.
+
+## YAF3005
+
+**Error registry cannot list a catalogue field.** Error. Message: "The error registry cannot list the catalogue field '{0}'; make the field and its catalogue public or internal, outside a generic type".
+
+**What it reports.** In a project with a valid `YafServiceCode`, a static field of type `Error` or `ErrorDescriptor` of an <xref:YAF.Core.Results.IErrorCatalog> type that the generated error registry cannot name: a field that is not public or internal, a field of a private catalogue (or of a catalogue nested in a private type), or a field of a catalogue inside a generic type. The registry lists every other catalogue field, those of type `Error` as a descriptor with their message as the template. A field it cannot name would be missing from the service's error catalogue, from `GET /errors` and from the approval test of the catalogue, while clients can still receive its code.
+
+**Example.** A catalogue `private sealed class Errors : IErrorCatalog` nested in `Session` is reported on each of its fields, and so is a `public static readonly ErrorDescriptor` field of the `Errors` class nested in a generic `Holder<T>`. The same catalogue declared `internal`, outside the generic type, is listed.
+
+**How to fix it.** Make the field and its catalogue `internal` or `public`, and move a catalogue out of a generic type.
 
 ## YAF4001
 

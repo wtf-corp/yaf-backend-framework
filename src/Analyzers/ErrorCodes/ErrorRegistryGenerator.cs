@@ -9,14 +9,25 @@ namespace YAF.Analyzers.ErrorCodes;
 /// <summary>
 /// Emits, in a compilation with a valid <c>YafServiceCode</c> and at least one error catalogue field, the assembly's
 /// <c>[assembly: YafService(…)]</c> and the file-local <c>YAF.Generated.YafErrorRegistry</c> it names, which lists every catalogue
-/// field in declaration order (03 §2.1), so that the catalogue is read without a scan. The descriptors are read from the fields at run time.
-/// A field the registry cannot name (a private catalogue, or one inside a generic type) is left out. Being file-local, the registry is
-/// reached only through the attribute and is invisible to every other assembly, so that a friend assembly with its own catalogue does not
-/// clash with it.
+/// field in declaration order (03 §2.1), so that the catalogue is read without a scan. The descriptors are read from the fields at run time;
+/// a field of type <c>Error</c> is listed as a descriptor with its message as the template (plan 0016, Q3). A field the registry cannot
+/// name (a field that is not public or internal, a private catalogue, or one inside a generic type) is left out and reported as <c>YAF3005</c>. Being file-local, the
+/// registry is reached only through the attribute and is invisible to every other assembly, so that a friend assembly with its own catalogue
+/// does not clash with it.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 internal sealed class ErrorRegistryGenerator : IIncrementalGenerator
 {
+    public static readonly DiagnosticDescriptor UnlistedField = new(
+        "YAF3005",
+        "Error registry cannot list a catalogue field",
+        "The error registry cannot list the catalogue field '{0}'; make the field and its catalogue public or internal, outside a generic type",
+        "YAF.Errors",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The generated error registry names each catalogue field. A field that is not public or internal, a field of a private catalogue and a field "
+            + "of a catalogue inside a generic type cannot be named and would be missing from the error catalogue.");
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var serviceCode = context.AnalyzerConfigOptionsProvider.Select(
@@ -40,15 +51,19 @@ internal sealed class ErrorRegistryGenerator : IIncrementalGenerator
         foreach (var variable in declaration.Declaration.Variables)
         {
             if (model.GetDeclaredSymbol(variable, token) is IFieldSymbol { IsStatic: true } field
-                && field.Type.ToDisplayString() == ErrorCodeNaming.DescriptorTypeName
-                && field.ContainingType.AllInterfaces.Any(static type => type.ToDisplayString() == ErrorCodeNaming.CatalogueTypeName)
-                && model.Compilation.IsSymbolAccessibleWithin(field, model.Compilation.Assembly)
-                && !IsInGenericType(field.ContainingType))
+                && field.Type.ToDisplayString() is var fieldType
+                && (fieldType == ErrorCodeNaming.DescriptorTypeName || fieldType == ErrorCodeNaming.ErrorTypeName)
+                && field.ContainingType.AllInterfaces.Any(static type => type.ToDisplayString() == ErrorCodeNaming.CatalogueTypeName))
             {
+                var nameable = model.Compilation.IsSymbolAccessibleWithin(field, model.Compilation.Assembly)
+                    && !IsInGenericType(field.ContainingType);
                 fields.Add(new CatalogueField(
                     field.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                     FullName(field.ContainingType),
-                    field.Name));
+                    field.Name,
+                    fieldType == ErrorCodeNaming.ErrorTypeName,
+                    field.ToDisplayString(),
+                    nameable ? null : variable.Identifier.GetLocation()));
             }
         }
 
@@ -82,7 +97,7 @@ internal sealed class ErrorRegistryGenerator : IIncrementalGenerator
 
     private static void Emit(SourceProductionContext output, ImmutableArray<CatalogueField> fields, string? serviceCode)
     {
-        if (fields.IsEmpty || serviceCode is null || !ErrorCodeNaming.IsValidServiceCode(serviceCode))
+        if (serviceCode is null || !ErrorCodeNaming.IsValidServiceCode(serviceCode))
         {
             return;
         }
@@ -90,10 +105,25 @@ internal sealed class ErrorRegistryGenerator : IIncrementalGenerator
         var entries = new StringBuilder();
         foreach (var field in fields)
         {
+            if (field.UnnameableAt is not null)
+            {
+                output.ReportDiagnostic(Diagnostic.Create(UnlistedField, field.UnnameableAt, field.DisplayName));
+                continue;
+            }
+
+            var access = field.TypeExpression + "." + field.Name;
             entries.Append("                new global::YAF.Core.Results.ErrorRegistration(")
-                .Append(field.TypeExpression).Append('.').Append(field.Name).Append(", ")
+                .Append(field.IsError
+                    ? $"new global::YAF.Core.Results.ErrorDescriptor({access}.Code, {access}.Kind, {access}.Message)"
+                    : access)
+                .Append(", ")
                 .Append(SymbolDisplay.FormatLiteral(field.FullName, quote: true)).Append(", ")
                 .Append(SymbolDisplay.FormatLiteral(field.Name, quote: true)).AppendLine("),");
+        }
+
+        if (entries.Length == 0)
+        {
+            return;
         }
 
         output.AddSource("YAF.ErrorRegistry.g.cs", $$"""
@@ -115,5 +145,7 @@ internal sealed class ErrorRegistryGenerator : IIncrementalGenerator
             """);
     }
 
-    private sealed record CatalogueField(string TypeExpression, string FullName, string Name);
+    // UnnameableAt is the location of a field the registry cannot name, or null for a field it lists.
+    private sealed record CatalogueField(
+        string TypeExpression, string FullName, string Name, bool IsError, string DisplayName, Location? UnnameableAt);
 }
