@@ -15,6 +15,10 @@ public sealed class DependencyTests
 
     private static readonly ReflectionAssembly s_testing = ReflectionAssembly.Load("YAF.Testing");
 
+    // The folder of the ASP.NET Core shared framework this test runs on (Microsoft.AspNetCore.App).
+    private static readonly string s_aspNetCoreSharedFramework =
+        Path.GetDirectoryName(typeof(Microsoft.AspNetCore.Http.HttpContext).Assembly.Location)!;
+
     // The packages of the thin slice (specs/0013-thin-slice/plan.md#T60).
     private static readonly string[] s_thinSlice =
     [
@@ -160,6 +164,15 @@ public sealed class DependencyTests
         allowed.Should().BeTrue();
     }
 
+    // A NuGet package is a new dependency that needs its ADR-0003 review, whatever its name.
+    [Fact]
+    public void HttpDependencies_AspNetCoreNuGetPackage_IsRefused()
+    {
+        var allowed = IsAllowedForHttp("Microsoft.AspNetCore.Authentication.JwtBearer");
+
+        allowed.Should().BeFalse();
+    }
+
     [Theory]
     [MemberData(nameof(ThinSlicePackages))]
     public void ThinSlicePackage_HasNoPublicTypeInInternalNamespace(string assemblyName)
@@ -177,7 +190,8 @@ public sealed class DependencyTests
     private static List<string> DeclaredDependencies(string library)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Architecture.Tests.deps.json")));
-        var target = document.RootElement.GetProperty("targets").EnumerateObject().Single().Value;
+        // A runtime identifier adds a target named "<framework>/<rid>"; the one without it lists every library.
+        var target = document.RootElement.GetProperty("targets").EnumerateObject().Single(property => !property.Name.Contains('/', StringComparison.Ordinal)).Value;
         var entry = target.EnumerateObject().Single(property => property.Name.StartsWith(library + "/", StringComparison.Ordinal)).Value;
 
         return [.. entry.GetProperty("dependencies").EnumerateObject().Select(dependency => dependency.Name)];
@@ -211,9 +225,13 @@ public sealed class DependencyTests
         IsAllowedForPersistenceEfCore(name) || name is "YAF.Persistence.EfCore" or "Npgsql"
         || name.StartsWith("Npgsql.", StringComparison.Ordinal);
 
-    // ADR-0003's row for YAF.Http: the ASP.NET Core shared framework, no HTML sanitizer and no Asp.Versioning.
+    // ADR-0003's row for YAF.Http: the ASP.NET Core shared framework and Microsoft.AspNetCore.OpenApi, no HTML sanitizer and no
+    // Asp.Versioning. Any other Microsoft.AspNetCore.* NuGet package is a new dependency.
     private static bool IsAllowedForHttp(string name) =>
-        IsAllowedForApplication(name) || name == "YAF.Application" || name.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal);
+        IsAllowedForApplication(name) || name is "YAF.Application" or "Microsoft.AspNetCore.OpenApi" || IsAspNetCoreSharedFramework(name);
+
+    private static bool IsAspNetCoreSharedFramework(string name) =>
+        name.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal) && File.Exists(Path.Combine(s_aspNetCoreSharedFramework, name + ".dll"));
 
     private static bool IsAllowedForHttpMinimalApis(string name) => IsAllowedForHttp(name) || name == "YAF.Http";
 
@@ -222,6 +240,7 @@ public sealed class DependencyTests
         IsAllowedForTesting(name) || IsAllowedForHttp(name) || IsAllowedForPersistencePostgreSql(name)
         || name is "YAF.Testing" or "YAF.Http" or "YAF.Persistence.EfCore.PostgreSql" or "Testcontainers"
         or "Docker.DotNet" // the Docker client of Testcontainers, whose types its API exposes
+        or "Microsoft.AspNetCore.Mvc.Testing" or "Microsoft.AspNetCore.TestHost" // the ASP.NET Core test host
         || name.StartsWith("Testcontainers.", StringComparison.Ordinal) || name.StartsWith("xunit.", StringComparison.Ordinal);
 
     // Pure helpers with no test framework, ASP.NET Core, EF Core or Testcontainers (15 §3, §8 item 3); the test clock wraps FakeTimeProvider.
