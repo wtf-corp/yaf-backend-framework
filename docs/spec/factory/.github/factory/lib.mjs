@@ -18,6 +18,12 @@ export function matchesAny(file, globs = []) {
   return globs.some((g) => path.posix.matchesGlob(p, g));
 }
 
+/** True when a path of a plan's touches is a glob. */
+export const isGlob = (p) => /[*?]/.test(p);
+
+/** True when a path of a plan's touches names a folder: it ends with `/`, or its last segment has no extension and is no dot file such as `.editorconfig`. */
+export const isFolder = (p) => p.endsWith('/') || (!isGlob(p) && !p.split('/').pop().startsWith('.') && path.posix.extname(p.split('/').pop()) === '');
+
 export function run(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
 }

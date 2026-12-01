@@ -31,6 +31,26 @@ test('overlaps_GlobAndMatchedFile_IsAProblem', () => {
   assert.deepEqual(overlaps([t('T1', ['src/Http/PublicAPI.*.txt']), t('T2', ['src/Http/Http.csproj'])]), []);
 });
 
+test('overlaps_GlobAndFolderWithACommonPrefix_Overlap', () => {
+  // #469 item 5: `src/Http/**` against `src/Http/Authentication/` was not reported.
+  assert.equal(overlaps([t('T1', ['src/Http/**']), t('T2', ['src/Http/Authentication/'])]).length, 1);
+  assert.equal(overlaps([t('T1', ['src/Http/Authentication/*.cs']), t('T2', ['src/Http'])]).length, 1);
+  assert.deepEqual(overlaps([t('T1', ['src/Http/PublicAPI.*.txt']), t('T2', ['src/Http/Authentication/'])]), []);
+  assert.deepEqual(overlaps([t('T1', ['src/Http/*']), t('T2', ['src/Http/Authentication/'])]), []);
+});
+
+test('overlaps_TwoGlobsWithACommonPrefix_Overlap', () => {
+  assert.equal(overlaps([t('T1', ['src/Http/**']), t('T2', ['src/Http/Authentication/*.cs'])]).length, 1);
+  assert.equal(overlaps([t('T1', ['src/**/PublicAPI.*.txt']), t('T2', ['src/Http/PublicAPI.*.txt'])]).length, 1);
+  assert.deepEqual(overlaps([t('T1', ['src/Http/**']), t('T2', ['src/Data/*.cs'])]), []);
+});
+
+test('overlaps_DotFileIsAFile', () => {
+  // #469 item 6: plan-deps took `.editorconfig` for a folder, plan-tier for a file. Both use isFolder of lib.mjs.
+  assert.deepEqual(overlaps([t('T1', ['.editorconfig']), t('T2', ['.editorconfig/x'])]), []);
+  assert.equal(overlaps([t('T1', ['.github/']), t('T2', ['.github/CODEOWNERS'])]).length, 1);
+});
+
 test('overlaps_OneMigrationsFolder_IsAProblem', () => {
   const tickets = [
     t('T1', ['src/Catalog/Migrations/20261101_Initial.cs']),

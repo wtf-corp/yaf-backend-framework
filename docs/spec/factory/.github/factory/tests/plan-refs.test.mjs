@@ -78,6 +78,13 @@ test('refs_ReferencesInCodeSpans_AreRead', () => {
   assert.match(notes[0], /^T7/);
 });
 
+test('planRefs_FirstCellOfAnotherTable_IsACitation', () => {
+  // #469 item 7: only a key's own row in the Tickets table is exempt, not the first cell of every table.
+  const { notes } = planRefs(plan({ prose: '| Key | Why |\n|---|---|\n| T9 | dropped |' }));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^T9: not a key of this plan; cited at plan\.md:5$/);
+});
+
 test('refs_NoPreviousNoBase_OnlyChecksTheHead', () => {
   assert.deepEqual(planRefs(plan({ prose: 'T1 only.', strategy: [['x', 'T1']] })), { problems: [], notes: [] });
 });
