@@ -6,9 +6,24 @@ namespace YAF.Application.Registration;
 /// Refuses to start when a request type is handled by more than one registry, or declared by a registry and handled by none (<c>04</c> §5
 /// item 1). Reports every such request together.
 /// </summary>
-internal sealed class HandlerStartupCheck(ApplicationRegistrations registrations) : IHostedService
+/// <remarks>
+/// It checks in <see cref="StartingAsync"/>, which the host calls on every lifecycle service before it starts any hosted service, so that the
+/// host fails before a hosted service registered earlier starts. <see cref="StartAsync"/> repeats the check for a caller that starts it as a
+/// plain <see cref="IHostedService"/>.
+/// </remarks>
+internal sealed class HandlerStartupCheck(ApplicationRegistrations registrations) : IHostedLifecycleService
 {
-    public Task StartAsync(CancellationToken cancellationToken)
+    public Task StartingAsync(CancellationToken cancellationToken) => Check();
+
+    public Task StartAsync(CancellationToken cancellationToken) => Check();
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private Task Check()
     {
         var handledBy = registrations.Registries
             .SelectMany(registry => registry.HandledRequests.Distinct().Select(request => (Request: request, Registry: registry)))
