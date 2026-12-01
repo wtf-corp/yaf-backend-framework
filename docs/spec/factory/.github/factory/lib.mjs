@@ -4,6 +4,7 @@
 import { readFileSync, appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { withRetry } from './ratelimit.mjs';
 
 const here = import.meta.dirname;
 
@@ -25,15 +26,38 @@ export function git(dir, ...args) {
   return run('git', ['-C', dir, ...args]);
 }
 
-/** Calls the GitHub REST API through gh. `body` is sent as JSON when given. */
-export function api(endpoint, { method = 'GET', body, paginate = false } = {}) {
+/** A failure worth one more try: a server error (HTTP 5xx), or a body that is empty or not JSON (issue #151). */
+function isTransient(error) {
+  if (error instanceof SyntaxError) return true;
+  return /\bHTTP 5\d\d\b|unexpected end of JSON input|invalid character/i.test(`${error?.stderr ?? ''}\n${error?.message ?? ''}`);
+}
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Calls the GitHub REST API through gh. `body` is sent as JSON when given. A rate limit is waited out as `withRetry`
+ * of ratelimit.mjs says; a transient failure (`isTransient`) is tried once more after `retryMs`; anything else, a 404
+ * included, is thrown at once. `run`, `sleep`, `now` and `rateLimit` are parameters so that a test passes fakes.
+ */
+export function api(endpoint, { method = 'GET', body, paginate = false, run: gh = run, sleep = sleepSync, now, rateLimit, retryMs = 2000 } = {}) {
   const args = ['api', endpoint, '--method', method, '-H', 'Accept: application/vnd.github+json'];
   if (paginate) args.push('--paginate', '--slurp');
   if (body !== undefined) args.push('--input', '-');
-  const out = run('gh', args, body !== undefined ? { input: JSON.stringify(body) } : {});
-  if (!out.trim()) return null;
-  const parsed = JSON.parse(out);
-  return paginate ? parsed.flat() : parsed;
+  const call = () => {
+    const out = gh('gh', args, body !== undefined ? { input: JSON.stringify(body) } : {});
+    if (!out.trim()) return null;
+    const parsed = JSON.parse(out);
+    return paginate ? parsed.flat() : parsed;
+  };
+  return withRetry(() => {
+    try {
+      return call();
+    } catch (e) {
+      if (!isTransient(e)) throw e;
+      sleep(retryMs);
+      return call();
+    }
+  }, { sleep, now, rateLimit }); // undefined takes withRetry's default
 }
 
 export function repoSlug() {
@@ -65,7 +89,7 @@ export function setCheck(sha, name, conclusion, title, summary = '') {
 }
 
 /**
- * The body of a commit status. conclusion: success | failure. The REST page states no limit for `description`;
+ * The body of a commit status. conclusion: success | failure | pending. The REST page states no limit for `description`;
  * it is cut to 140 characters as a precaution. `target_url` is left out when the run is unknown.
  */
 export function statusBody(name, conclusion, title, targetUrl) {
@@ -84,7 +108,7 @@ export function setStatus(sha, name, conclusion, title, summary = '') {
   const targetUrl = server && slug && runId ? `${server}/${slug}/actions/runs/${runId}` : undefined;
   api(`repos/${repoSlug()}/statuses/${sha}`, { method: 'POST', body: statusBody(name, conclusion, title, targetUrl) });
   if (summary) writeSummary(`#### ${name}: ${title}\n\n${summary}\n`);
-  console.log(`${conclusion === 'success' ? 'PASS' : 'FAIL'} ${name}: ${title}`);
+  console.log(`${conclusion === 'success' ? 'PASS' : conclusion === 'pending' ? 'WAIT' : 'FAIL'} ${name}: ${title}`);
 }
 
 /**
