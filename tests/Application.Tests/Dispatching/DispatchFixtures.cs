@@ -45,17 +45,21 @@ internal sealed class DispatchingRegistry : IHandlerRegistry
         services.AddScoped<IQueryTransaction>(scope => new StreamingQueryTransaction(scope.GetRequiredService<CallLog>()));
     }
 
-    /// <summary>Registers the test middleware with factories, so that the dispatcher resolves them from the scope.</summary>
+    /// <summary>
+    /// Registers the test middleware with factories, so that the dispatcher resolves them from the scope. A stream query's steps are closed
+    /// over the request that wraps it.
+    /// </summary>
     public static void RegisterMiddleware(IServiceCollection services)
     {
         services.AddScoped(scope => new OuterMiddleware<PingCommand, Result>(scope.GetRequiredService<CallLog>()));
         services.AddScoped(scope => new OuterMiddleware<PingQuery, Result>(scope.GetRequiredService<CallLog>()));
         services.AddScoped(scope => new InnerMiddleware<PingCommand, Result>(scope.GetRequiredService<CallLog>()));
-        services.AddScoped(scope => new InnerMiddleware<PingQuery, Result>(scope.GetRequiredService<CallLog>()));
+        services.AddScoped(scope => new InnerMiddleware<StreamQueryRequest<CountQuery>, Result>(scope.GetRequiredService<CallLog>()));
         services.AddScoped(_ => new ShortCircuitMiddleware());
         services.AddScoped(_ => new RetryMiddleware());
-        services.AddScoped(_ => new RefusingMiddleware<PingQuery, Result>());
-        services.AddScoped(_ => new RetryOnceMiddleware<PingQuery, Result>());
+        services.AddScoped(_ => new RefusingMiddleware<StreamQueryRequest<CountQuery>, Result>());
+        services.AddScoped(_ => new RetryOnceMiddleware<StreamQueryRequest<CountQuery>, Result>());
+        services.AddScoped(_ => new NoTokenMiddleware<StreamQueryRequest<CountQuery>, Result>());
     }
 
     public bool TrySend<TResult>(IRequest<TResult> request, IRequestRunner runner, CancellationToken ct, out ValueTask<TResult> result)
@@ -201,6 +205,14 @@ internal sealed class RetryOnceMiddleware<TRequest, TResult> : IRequestMiddlewar
             return await next(ct).ConfigureAwait(false);
         }
     }
+}
+
+/// <summary>Calls the rest of the pipeline with no cancellation token, for any request.</summary>
+internal sealed class NoTokenMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
+    where TRequest : IRequest<TResult>
+{
+    public ValueTask<TResult> InvokeAsync(TRequest request, RequestDelegate<TResult> next, CancellationToken ct) =>
+        next(CancellationToken.None);
 }
 
 /// <summary>A query transaction that records when a stream's transaction begins and ends; a query that is not streamed is refused.</summary>

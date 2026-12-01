@@ -84,11 +84,13 @@ internal sealed class Dispatcher(IServiceProvider services, ApplicationRegistrat
         var running = RunAsync(
             Compose<StreamQueryRequest<TQuery>, Result>(new StreamQueryRequest<TQuery>(query), async token =>
             {
-                // The caller asked for the first item by starting the enumeration; a middleware that calls next again starts over.
-                await foreach (var item in handler.HandleAsync(query, token).WithCancellation(token).ConfigureAwait(false))
+                // The caller asked for the first item by starting the enumeration; a middleware that calls next again starts over. The step
+                // also stops when the caller does, whatever token the middleware passed.
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, stop.Token);
+                await foreach (var item in handler.HandleAsync(query, linked.Token).WithCancellation(linked.Token).ConfigureAwait(false))
                 {
-                    await items.Writer.WriteAsync(item, token).ConfigureAwait(false);
-                    await demand.WaitAsync(token).ConfigureAwait(false);
+                    await items.Writer.WriteAsync(item, linked.Token).ConfigureAwait(false);
+                    await demand.WaitAsync(linked.Token).ConfigureAwait(false);
                 }
 
                 return Result.Success();
