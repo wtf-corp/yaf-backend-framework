@@ -1,6 +1,6 @@
 # ADR-0010 — Persistence, tenancy and the unit of work
 
-> **Status** Accepted
+> **Status** Accepted; isolation item 2 amended by ADR-0036
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 
