@@ -20,9 +20,9 @@ public static class YafApplicationServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// A default <see cref="ISecurityEventRecorder"/> (per scope) is registered only when none is registered yet. It logs and counts each event, so the host
-    /// must register logging and metrics, as every .NET host builder does. <see cref="TimeProvider.System"/> is registered only when no
-    /// <see cref="TimeProvider"/> is registered yet. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events
-    /// are still published through YAF's dispatcher.
+    /// must register logging and metrics, as every .NET host builder does; a host without them, or with an <see cref="ISecurityEventSink"/> and no
+    /// <c>AddYafInfrastructure</c>, does not start. <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered
+    /// yet. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events are still published through YAF's dispatcher.
     /// </remarks>
     /// <param name="services">The application's services.</param>
     /// <param name="configure">Names the handler assemblies and the pipeline.</param>
@@ -51,6 +51,7 @@ public static class YafApplicationServiceCollectionExtensions
             services.AddSingleton(registrations);
             services.AddSingleton<IHostedService>(new HandlerStartupCheck(registrations));
             services.AddSingleton<IHostedService, ErrorCatalogStartupCheck>();
+            services.AddSingleton<IHostedService, SecurityEventStartupCheck>();
             services.TryAddScoped<ISecurityEventRecorder, DefaultSecurityEventRecorder>();
             services.AddSingleton<IPipelineDescriptor>(_ => registrations.Pipeline.Build());
             services.AddScoped<Dispatcher>();
