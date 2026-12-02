@@ -8,8 +8,8 @@ public sealed class InfrastructureAssemblyTests
     [Fact]
     public void References_Application()
     {
-        // YAF.Infrastructure has no type yet, so the compiler emits no assembly reference; the dependency graph is read from the
-        // deps file, which lists the project references as the package's dependencies list them (01 §3).
+        // The dependency graph is read from the deps file, which lists the project references as the package's dependencies list them
+        // (01 §3), whether or not the compiler emits an assembly reference for them.
         var depsFile = Path.Combine(AppContext.BaseDirectory, $"{typeof(InfrastructureAssemblyTests).Assembly.GetName().Name}.deps.json");
         using var deps = JsonDocument.Parse(File.ReadAllText(depsFile));
 

@@ -1,0 +1,44 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using YAF.Application.Security;
+using YAF.Infrastructure.Security;
+
+namespace YAF.Infrastructure;
+
+/// <summary>Registers the infrastructure engines of YAF.</summary>
+public static class YafInfrastructureServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers the security event recorder (per scope) that completes, logs and counts each event with a <see cref="SecurityEventWriter"/>,
+    /// as the default recorder of <c>AddYafApplication</c> does, and then hands the completed event to every registered
+    /// <see cref="ISecurityEventSink"/>. It replaces the default recorder; a recorder of the host's
+    /// own is kept. Calling it again registers nothing twice.
+    /// </summary>
+    /// <param name="services">The application's services.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    /// <remarks>
+    /// The recorder logs in category <c>YAF.Security</c> and counts <c>yaf.security.events</c> on meter <c>YAF.Infrastructure</c>, so the host
+    /// must register logging and metrics, as every .NET host builder does. A sink that throws is logged and stops neither the other sinks nor
+    /// the request. <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered yet.
+    /// </remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// builder.Services.AddYafInfrastructure();
+    /// builder.Services.AddSingleton&lt;ISecurityEventSink, IncidentToolSink&gt;();
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddYafInfrastructure(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var recorder = services.LastOrDefault(descriptor => descriptor.ServiceType == typeof(ISecurityEventRecorder) && !descriptor.IsKeyedService);
+
+        // The only recorder YAF.Application registers is its default one, which calls no sink.
+        if (recorder is null || recorder.ImplementationType?.Assembly == typeof(ISecurityEventRecorder).Assembly)
+        {
+            services.Replace(ServiceDescriptor.Scoped<ISecurityEventRecorder, SecurityEventRecorder>());
+        }
+
+        services.TryAddSingleton(TimeProvider.System);
+        return services;
+    }
+}

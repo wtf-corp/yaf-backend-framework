@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Context;
 using YAF.Application.UnitOfWork;
+using YAF.Infrastructure;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Interceptors;
 using YAF.Persistence.EfCore.Paging;
@@ -48,6 +49,10 @@ public static class YafDbContextServiceCollectionExtensions
     /// It registers <see cref="PagingOptions"/>, read from the key <c>Paging:MaxLimit</c> of the host's configuration when it is set; a value
     /// that is not a whole number of at least 1 fails startup with a message that names the key.
     /// </para>
+    /// <para>
+    /// It calls <see cref="YafInfrastructureServiceCollectionExtensions.AddYafInfrastructure"/>, so the service records security events to
+    /// every registered sink as well.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -72,6 +77,7 @@ public static class YafDbContextServiceCollectionExtensions
         }
 
         services.AddSingleton(new Registered<TContext>());
+        services.AddYafInfrastructure();
         services.TryAddScoped<IYafDbContextServices, YafDbContextServices>();
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork<TContext>>();
         services.TryAddScoped<IQueryTransaction, EfQueryTransaction<TContext>>();
