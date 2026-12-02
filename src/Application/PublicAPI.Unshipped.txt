@@ -266,3 +266,18 @@ YAF.Application.Authorization.SystemOnlyAttribute
 YAF.Application.Authorization.SystemOnlyAttribute.SystemOnlyAttribute() -> void
 YAF.Application.Authorization.UserScopedAttribute
 YAF.Application.Authorization.UserScopedAttribute.UserScopedAttribute() -> void
+YAF.Application.Authorization.Feature
+YAF.Application.Authorization.Feature.All.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Authorization.Permission!>!
+YAF.Application.Authorization.Feature.Name.get -> string!
+YAF.Application.Authorization.Feature.this[string! permission].get -> YAF.Application.Authorization.Permission!
+YAF.Application.Authorization.ICapabilityCatalog
+YAF.Application.Authorization.ICapabilityProvider
+YAF.Application.Authorization.ICapabilityProvider.Features.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Authorization.Feature!>!
+YAF.Application.Authorization.ICapabilityProvider.Find(string! feature, string! permission) -> YAF.Application.Authorization.Permission?
+YAF.Application.Authorization.Permission
+YAF.Application.Authorization.Permission.Feature.get -> string?
+YAF.Application.Authorization.Permission.Name.get -> string!
+YAF.Application.Authorization.Permission.Privileged.get -> bool
+YAF.Application.YafApplicationBuilder.AddCapabilities<TCatalog>() -> YAF.Application.YafApplicationBuilder!
+static YAF.Application.Authorization.Feature.Define(string! name, params YAF.Application.Authorization.Permission![]! permissions) -> YAF.Application.Authorization.Feature!
+static YAF.Application.Authorization.Permission.Define(string! name, bool privileged = false) -> YAF.Application.Authorization.Permission!

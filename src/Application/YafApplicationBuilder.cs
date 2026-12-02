@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Application.Authorization;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 
@@ -8,17 +9,50 @@ namespace YAF.Application;
 
 /// <summary>
 /// Configures the application layer inside <see cref="YafApplicationServiceCollectionExtensions.AddYafApplication"/>: which assemblies'
-/// handlers are registered and in which order the middleware runs.
+/// handlers are registered, which capability catalogues declare its permissions and in which order the middleware runs.
 /// </summary>
 public sealed class YafApplicationBuilder
 {
     private readonly IServiceCollection _services;
     private readonly ApplicationRegistrations _registrations;
+    private readonly CapabilityProvider _capabilities;
 
     internal YafApplicationBuilder(IServiceCollection services, ApplicationRegistrations registrations)
     {
         _services = services;
         _registrations = registrations;
+        _capabilities = services
+            .Where(descriptor => descriptor.ServiceType == typeof(CapabilityProvider) && !descriptor.IsKeyedService)
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<CapabilityProvider>()
+            .FirstOrDefault()
+            ?? Register(services, new CapabilityProvider());
+    }
+
+    /// <summary>
+    /// Registers the features and permissions that the public static <see cref="Feature"/> fields of <typeparamref name="TCatalog"/> declare,
+    /// read once, now. The built-in feature <c>yaf</c> with the privileged permission <c>cross-tenant</c> is registered whether this is called
+    /// or not. Registering the same catalogue again does nothing.
+    /// </summary>
+    /// <typeparam name="TCatalog">The capability catalogue.</typeparam>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A feature's name is already registered or appears twice in the catalogue, a feature declares a permission twice, a field is
+    /// <see langword="null"/>, or a name is not lower-case letters, digits and <c>-</c> (<c>.</c> too for a permission). One message names
+    /// every such fault of the catalogue.
+    /// </exception>
+    /// <example>
+    /// <code language="csharp">
+    /// builder.Services.AddYafApplication(app => app
+    ///     .AddHandlersFrom&lt;CreateSessionCommand&gt;()
+    ///     .AddCapabilities&lt;Capabilities&gt;());
+    /// </code>
+    /// </example>
+    public YafApplicationBuilder AddCapabilities<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] TCatalog>()
+        where TCatalog : ICapabilityCatalog
+    {
+        _capabilities.Add(typeof(TCatalog));
+        return this;
     }
 
     /// <summary>
@@ -70,6 +104,13 @@ public sealed class YafApplicationBuilder
     /// <returns>This builder.</returns>
     internal YafApplicationBuilder AddHandlers(Assembly assembly, IHandlerRegistry registry) =>
         _registrations.TryAddAssembly(assembly) ? Register(registry) : this;
+
+    private static CapabilityProvider Register(IServiceCollection services, CapabilityProvider capabilities)
+    {
+        services.AddSingleton(capabilities);
+        services.AddSingleton<ICapabilityProvider>(capabilities);
+        return capabilities;
+    }
 
     private YafApplicationBuilder Register(IHandlerRegistry registry)
     {
