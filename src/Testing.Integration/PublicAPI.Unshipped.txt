@@ -3,6 +3,23 @@ const YAF.Testing.Integration.YafPostgreSqlFixture.Image = "postgres:19" -> stri
 YAF.Testing.Integration.YafPostgreSqlFixture
 YAF.Testing.Integration.YafPostgreSqlFixture.ConnectionString.get -> string!
 YAF.Testing.Integration.YafPostgreSqlFixture.CreateDatabaseAsync(string! name) -> System.Threading.Tasks.Task<string!>!
+YAF.Testing.Integration.YafPostgreSqlFixture.CreateDatabaseWithRolesAsync(string! name) -> System.Threading.Tasks.Task<YAF.Testing.Integration.YafTestDatabase!>!
+override YAF.Testing.Integration.YafTestDatabase.Equals(object? obj) -> bool
+override YAF.Testing.Integration.YafTestDatabase.GetHashCode() -> int
+override YAF.Testing.Integration.YafTestDatabase.ToString() -> string!
+static YAF.Testing.Integration.YafTestDatabase.operator !=(YAF.Testing.Integration.YafTestDatabase? left, YAF.Testing.Integration.YafTestDatabase? right) -> bool
+static YAF.Testing.Integration.YafTestDatabase.operator ==(YAF.Testing.Integration.YafTestDatabase? left, YAF.Testing.Integration.YafTestDatabase? right) -> bool
+YAF.Testing.Integration.YafTestDatabase
+YAF.Testing.Integration.YafTestDatabase.<Clone>$() -> YAF.Testing.Integration.YafTestDatabase!
+YAF.Testing.Integration.YafTestDatabase.Deconstruct(out string! MigratorConnectionString, out string! RuntimeConnectionString, out string! RuntimeRole) -> void
+YAF.Testing.Integration.YafTestDatabase.Equals(YAF.Testing.Integration.YafTestDatabase? other) -> bool
+YAF.Testing.Integration.YafTestDatabase.MigratorConnectionString.get -> string!
+YAF.Testing.Integration.YafTestDatabase.MigratorConnectionString.init -> void
+YAF.Testing.Integration.YafTestDatabase.RuntimeConnectionString.get -> string!
+YAF.Testing.Integration.YafTestDatabase.RuntimeConnectionString.init -> void
+YAF.Testing.Integration.YafTestDatabase.RuntimeRole.get -> string!
+YAF.Testing.Integration.YafTestDatabase.RuntimeRole.init -> void
+YAF.Testing.Integration.YafTestDatabase.YafTestDatabase(string! MigratorConnectionString, string! RuntimeConnectionString, string! RuntimeRole) -> void
 YAF.Testing.Integration.YafPostgreSqlFixture.DisposeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafPostgreSqlFixture.InitializeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafPostgreSqlFixture.YafPostgreSqlFixture() -> void
