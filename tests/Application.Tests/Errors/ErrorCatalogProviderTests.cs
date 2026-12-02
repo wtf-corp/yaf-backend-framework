@@ -68,7 +68,7 @@ public sealed class ErrorCatalogProviderTests
     }
 
     private static ServiceProvider Build(IServiceCollection services) =>
-        services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        services.AddLogging().AddMetrics().BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
     private static IServiceCollection WithSource(params Assembly[] assemblies) =>
         new ServiceCollection().AddYafApplication(_ => { })
