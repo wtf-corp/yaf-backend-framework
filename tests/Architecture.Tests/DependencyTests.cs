@@ -168,9 +168,32 @@ public sealed class DependencyTests
     [Fact]
     public void HttpDependencies_AspNetCoreNuGetPackage_IsRefused()
     {
-        var allowed = IsAllowedForHttp("Microsoft.AspNetCore.Authentication.JwtBearer");
+        var allowed = IsAllowedForHttp("Microsoft.AspNetCore.Mvc.Versioning");
 
         allowed.Should().BeFalse();
+    }
+
+    // ADR-0035: the JWT bearer package and the IdentityModel assemblies it brings, each by exact name.
+    [Fact]
+    public void HttpDependencies_JwtBearer_IsAllowed()
+    {
+        string[] names =
+        [
+            "Microsoft.AspNetCore.Authentication.JwtBearer", "Microsoft.IdentityModel.Protocols.OpenIdConnect",
+            "Microsoft.IdentityModel.Protocols", "Microsoft.IdentityModel.Tokens", "Microsoft.IdentityModel.JsonWebTokens",
+            "Microsoft.IdentityModel.Logging", "Microsoft.IdentityModel.Abstractions",
+        ];
+
+        names.Should().OnlyContain(name => IsAllowedForHttp(name));
+    }
+
+    // ADR-0035 decision 2: YAF.Testing.Integration signs test tokens with the IdentityModel types it receives through YAF.Http.
+    [Fact]
+    public void TestingIntegrationDependencies_IdentityModel_IsAllowed()
+    {
+        string[] names = ["Microsoft.IdentityModel.Tokens", "Microsoft.IdentityModel.JsonWebTokens"];
+
+        names.Should().OnlyContain(name => IsAllowedForTestingIntegration(name));
     }
 
     [Theory]
@@ -225,17 +248,22 @@ public sealed class DependencyTests
         IsAllowedForPersistenceEfCore(name) || name is "YAF.Persistence.EfCore" or "Npgsql"
         || name.StartsWith("Npgsql.", StringComparison.Ordinal);
 
-    // ADR-0003's row for YAF.Http: the ASP.NET Core shared framework and Microsoft.AspNetCore.OpenApi, no HTML sanitizer and no
-    // Asp.Versioning. Any other Microsoft.AspNetCore.* NuGet package is a new dependency.
+    // ADR-0003's row for YAF.Http, extended by ADR-0035: the ASP.NET Core shared framework, Microsoft.AspNetCore.OpenApi, and
+    // Microsoft.AspNetCore.Authentication.JwtBearer with the IdentityModel assemblies it brings, each by exact name; no HTML
+    // sanitizer and no Asp.Versioning. Any other Microsoft.AspNetCore.* or Microsoft.IdentityModel.* NuGet package is a new dependency.
     private static bool IsAllowedForHttp(string name) =>
-        IsAllowedForApplication(name) || name is "YAF.Application" or "Microsoft.AspNetCore.OpenApi" || IsAspNetCoreSharedFramework(name);
+        IsAllowedForApplication(name) || name is "YAF.Application" or "Microsoft.AspNetCore.OpenApi" || IsAspNetCoreSharedFramework(name)
+        || name is "Microsoft.AspNetCore.Authentication.JwtBearer" or "Microsoft.IdentityModel.Protocols.OpenIdConnect"
+        or "Microsoft.IdentityModel.Protocols" or "Microsoft.IdentityModel.Tokens" or "Microsoft.IdentityModel.JsonWebTokens"
+        or "Microsoft.IdentityModel.Logging" or "Microsoft.IdentityModel.Abstractions";
 
     private static bool IsAspNetCoreSharedFramework(string name) =>
         name.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal) && File.Exists(Path.Combine(s_aspNetCoreSharedFramework, name + ".dll"));
 
     private static bool IsAllowedForHttpMinimalApis(string name) => IsAllowedForHttp(name) || name == "YAF.Http";
 
-    // ADR-0003's row for YAF.Testing.Integration (test framework, Testcontainers, ASP.NET Core test host) and its references in 01 §3.
+    // ADR-0003's row for YAF.Testing.Integration (test framework, Testcontainers, ASP.NET Core test host) and its references in 01 §3;
+    // the IdentityModel assemblies come with YAF.Http's row (ADR-0035 decision 2).
     private static bool IsAllowedForTestingIntegration(string name) =>
         IsAllowedForTesting(name) || IsAllowedForHttp(name) || IsAllowedForPersistencePostgreSql(name)
         || name is "YAF.Testing" or "YAF.Http" or "YAF.Persistence.EfCore.PostgreSql" or "Testcontainers"
