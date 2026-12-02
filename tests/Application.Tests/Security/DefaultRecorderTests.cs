@@ -75,7 +75,7 @@ public sealed class DefaultRecorderTests : IDisposable
         using var scope = provider.CreateScope();
         var recorder = (DefaultSecurityEventRecorder)scope.ServiceProvider.GetRequiredService<ISecurityEventRecorder>();
 
-        var completed = recorder.Complete(s_denied);
+        var completed = recorder.Writer.Write(s_denied);
 
         completed.Id.Version.Should().Be(7);
         completed.Time.Should().Be(clock.Now);
