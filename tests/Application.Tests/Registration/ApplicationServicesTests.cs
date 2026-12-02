@@ -89,7 +89,7 @@ public sealed class ApplicationServicesTests
     }
 
     private static ServiceProvider Build(IServiceCollection services) =>
-        services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        services.AddLogging().AddMetrics().BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
     /// <summary>The application layer with a registry that publishes <see cref="SessionScheduled"/> to one recording handler.</summary>
     private static IServiceCollection WithPublishingRegistry(HandlerLog log)
