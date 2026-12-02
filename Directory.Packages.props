@@ -50,6 +50,7 @@
     <!-- Architecture rules in YAF.Testing (15 §3, ADR-0018); ADR-0003 row YAF.Testing, superseded for this package by ADR-0033 (plan
          0013, Q3). Licence Apache-2.0 (nuspec). Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="TngTech.ArchUnitNET" Version="0.13.5" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
   </ItemGroup>
 
 </Project>
