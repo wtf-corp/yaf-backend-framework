@@ -17,6 +17,9 @@ static YAF.Testing.SyntheticData.Name(int index, string! role = "Attendee") -> s
 static YAF.Testing.YafArchitectureRules.For(params System.Reflection.Assembly![]! assemblies) -> YAF.Testing.YafArchitectureRuleSet!
 YAF.Testing.AggregateAssert
 YAF.Testing.Approvals
+YAF.Testing.ControlAttribute
+YAF.Testing.ControlAttribute.ControlAttribute(string! id) -> void
+YAF.Testing.ControlAttribute.Id.get -> string!
 YAF.Testing.DomainEventAssert
 YAF.Testing.ErrorCatalogAssert
 YAF.Testing.FakeExecutionContext
