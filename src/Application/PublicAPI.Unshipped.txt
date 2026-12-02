@@ -256,3 +256,13 @@ YAF.Application.Security.SecurityEventSeverity.Critical = 2 -> YAF.Application.S
 YAF.Application.Security.SecurityEventSeverity.Information = 0 -> YAF.Application.Security.SecurityEventSeverity
 YAF.Application.Security.SecurityEventSeverity.Warning = 1 -> YAF.Application.Security.SecurityEventSeverity
 YAF.Application.Security.SecurityEventTypes
+YAF.Application.Authorization.AllowAnonymousRequestAttribute
+YAF.Application.Authorization.AllowAnonymousRequestAttribute.AllowAnonymousRequestAttribute() -> void
+YAF.Application.Authorization.RequiresPermissionAttribute
+YAF.Application.Authorization.RequiresPermissionAttribute.Feature.get -> string!
+YAF.Application.Authorization.RequiresPermissionAttribute.Permission.get -> string!
+YAF.Application.Authorization.RequiresPermissionAttribute.RequiresPermissionAttribute(string! feature, string! permission) -> void
+YAF.Application.Authorization.SystemOnlyAttribute
+YAF.Application.Authorization.SystemOnlyAttribute.SystemOnlyAttribute() -> void
+YAF.Application.Authorization.UserScopedAttribute
+YAF.Application.Authorization.UserScopedAttribute.UserScopedAttribute() -> void
