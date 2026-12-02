@@ -69,6 +69,102 @@ public sealed class PostgreSqlFixtureTests(YafPostgreSqlFixture fixture) : IClas
         current.Should().Be(name);
     }
 
+    [Fact]
+    public async Task CreateDatabaseWithRoles_RuntimeRoleIsNoSuperuserAndOwnsNothing()
+    {
+        var database = await fixture.CreateDatabaseWithRolesAsync("runtime_role").ConfigureAwait(true);
+
+        var row = await QueryAsync(
+            database.RuntimeConnectionString,
+            static connection => new NpgsqlCommand(
+                """
+                SELECT current_user::text, r.rolsuper, r.rolbypassrls,
+                       (SELECT count(*) FROM pg_class WHERE relowner = r.oid) + (SELECT count(*) FROM pg_database WHERE datdba = r.oid)
+                       + (SELECT count(*) FROM pg_namespace WHERE nspowner = r.oid)
+                FROM pg_roles r WHERE r.rolname = current_user
+                """,
+                connection)).ConfigureAwait(true);
+
+        row.Should().Equal(database.RuntimeRole, false, false, 0L);
+    }
+
+    [Fact]
+    public async Task MigratorRole_OwnsTheDatabase()
+    {
+        var database = await fixture.CreateDatabaseWithRolesAsync("migrator_role").ConfigureAwait(true);
+
+        var row = await QueryAsync(
+            database.MigratorConnectionString,
+            static connection => new NpgsqlCommand(
+                """
+                SELECT current_database()::text, pg_get_userbyid(d.datdba) = current_user, r.rolsuper, r.rolbypassrls, r.rolcreatedb
+                FROM pg_database d, pg_roles r WHERE d.datname = current_database() AND r.rolname = current_user
+                """,
+                connection)).ConfigureAwait(true);
+
+        row.Should().Equal("migrator_role", true, false, false, false);
+    }
+
+    [Fact]
+    public async Task RuntimeRole_CannotCreateATable()
+    {
+        var database = await fixture.CreateDatabaseWithRolesAsync("runtime_no_create").ConfigureAwait(true);
+
+        var create = () => QueryAsync(database.RuntimeConnectionString, static connection => new NpgsqlCommand("CREATE TABLE intruder (id int)", connection));
+
+        (await create.Should().ThrowAsync<PostgresException>().ConfigureAwait(true)).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    // Role names are the database name with a suffix; PostgreSQL would truncate one over 63 bytes with only a NOTICE (#603 item 40).
+    [Fact]
+    public async Task LongName_StaysWithin63Bytes()
+    {
+        var database = await fixture.CreateDatabaseWithRolesAsync(new string('c', 63)).ConfigureAwait(true);
+
+        var row = await QueryAsync(
+            database.RuntimeConnectionString,
+            static connection => new NpgsqlCommand("SELECT current_user::text, octet_length(current_user::text)", connection)).ConfigureAwait(true);
+
+        row.Should().Equal(database.RuntimeRole, 63);
+    }
+
+    // Roles belong to the cluster, so two long database names that share the part kept before the cap must still get roles of their own.
+    [Fact]
+    public async Task LongNames_WithACommonPrefix_GetDistinctRoles()
+    {
+        var first = await fixture.CreateDatabaseWithRolesAsync(new string('d', 62) + "1").ConfigureAwait(true);
+
+        var second = await fixture.CreateDatabaseWithRolesAsync(new string('d', 62) + "2").ConfigureAwait(true);
+
+        second.RuntimeRole.Should().NotBe(first.RuntimeRole).And.HaveLength(63);
+    }
+
+    // The values of the first row of the command's result, or none for a statement without one.
+    private static async Task<object[]> QueryAsync(string connectionString, Func<NpgsqlConnection, NpgsqlCommand> createCommand)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        await using (connection.ConfigureAwait(true))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var command = createCommand(connection);
+            await using (command.ConfigureAwait(true))
+            {
+                var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await using (reader.ConfigureAwait(true))
+                {
+                    if (!await reader.ReadAsync(TestContext.Current.CancellationToken).ConfigureAwait(true))
+                    {
+                        return [];
+                    }
+
+                    var values = new object[reader.FieldCount];
+                    reader.GetValues(values);
+                    return values;
+                }
+            }
+        }
+    }
+
     // The database the connection string opens, and every database of the server it reaches (pg_database is shared by the cluster).
     private static async Task<(string Current, string[] All)> CatalogAsync(string connectionString)
     {
