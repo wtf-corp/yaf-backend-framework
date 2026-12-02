@@ -201,3 +201,58 @@ YAF.Application.Errors.ErrorCatalogEntry.Equals(YAF.Application.Errors.ErrorCata
 YAF.Application.Errors.ErrorCatalogEntry.ErrorCatalogEntry(YAF.Core.Results.ErrorDescriptor! Descriptor, string! DeclaringType) -> void
 YAF.Application.Errors.IErrorCatalogProvider
 YAF.Application.Errors.IErrorCatalogProvider.Errors.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Errors.ErrorCatalogEntry!>!
+const YAF.Application.Security.SecurityEventTypes.AuthnFailed = "authn.failed" -> string!
+const YAF.Application.Security.SecurityEventTypes.AuthzDenied = "authz.denied" -> string!
+const YAF.Application.Security.SecurityEventTypes.AuthzPrivilegedUsed = "authz.privileged_used" -> string!
+const YAF.Application.Security.SecurityEventTypes.AuthzUndeclaredRequest = "authz.undeclared_request" -> string!
+const YAF.Application.Security.SecurityEventTypes.ElevationEnded = "elevation.ended" -> string!
+const YAF.Application.Security.SecurityEventTypes.ElevationStarted = "elevation.started" -> string!
+const YAF.Application.Security.SecurityEventTypes.TenantViolation = "tenant.violation" -> string!
+override YAF.Application.Security.SecurityEvent.Equals(object? obj) -> bool
+override YAF.Application.Security.SecurityEvent.GetHashCode() -> int
+override YAF.Application.Security.SecurityEvent.ToString() -> string!
+static YAF.Application.Security.SecurityEvent.operator !=(YAF.Application.Security.SecurityEvent? left, YAF.Application.Security.SecurityEvent? right) -> bool
+static YAF.Application.Security.SecurityEvent.operator ==(YAF.Application.Security.SecurityEvent? left, YAF.Application.Security.SecurityEvent? right) -> bool
+YAF.Application.Security.ISecurityEventRecorder
+YAF.Application.Security.ISecurityEventRecorder.Record(YAF.Application.Security.SecurityEvent! securityEvent) -> void
+YAF.Application.Security.ISecurityEventSink
+YAF.Application.Security.ISecurityEventSink.Write(YAF.Application.Security.SecurityEvent! securityEvent) -> void
+YAF.Application.Security.SecurityEvent
+YAF.Application.Security.SecurityEvent.<Clone>$() -> YAF.Application.Security.SecurityEvent!
+YAF.Application.Security.SecurityEvent.Actor.get -> YAF.Application.Context.Principal?
+YAF.Application.Security.SecurityEvent.Actor.init -> void
+YAF.Application.Security.SecurityEvent.CorrelationId.get -> YAF.Core.Ids.CorrelationId?
+YAF.Application.Security.SecurityEvent.CorrelationId.init -> void
+YAF.Application.Security.SecurityEvent.Equals(YAF.Application.Security.SecurityEvent? other) -> bool
+YAF.Application.Security.SecurityEvent.Id.get -> System.Guid
+YAF.Application.Security.SecurityEvent.Id.init -> void
+YAF.Application.Security.SecurityEvent.Initiator.get -> YAF.Application.Context.PrincipalRef?
+YAF.Application.Security.SecurityEvent.Initiator.init -> void
+YAF.Application.Security.SecurityEvent.Origin.get -> string?
+YAF.Application.Security.SecurityEvent.Origin.init -> void
+YAF.Application.Security.SecurityEvent.Outcome.get -> YAF.Application.Security.SecurityEventOutcome
+YAF.Application.Security.SecurityEvent.Outcome.init -> void
+YAF.Application.Security.SecurityEvent.Reason.get -> string?
+YAF.Application.Security.SecurityEvent.Reason.init -> void
+YAF.Application.Security.SecurityEvent.Resource.get -> string?
+YAF.Application.Security.SecurityEvent.Resource.init -> void
+YAF.Application.Security.SecurityEvent.SecurityEvent() -> void
+YAF.Application.Security.SecurityEvent.Severity.get -> YAF.Application.Security.SecurityEventSeverity
+YAF.Application.Security.SecurityEvent.Severity.init -> void
+YAF.Application.Security.SecurityEvent.Tenant.get -> YAF.Core.Ids.TenantId?
+YAF.Application.Security.SecurityEvent.Tenant.init -> void
+YAF.Application.Security.SecurityEvent.Time.get -> System.DateTimeOffset
+YAF.Application.Security.SecurityEvent.Time.init -> void
+YAF.Application.Security.SecurityEvent.TraceId.get -> string?
+YAF.Application.Security.SecurityEvent.TraceId.init -> void
+YAF.Application.Security.SecurityEvent.Type.get -> string!
+YAF.Application.Security.SecurityEvent.Type.init -> void
+YAF.Application.Security.SecurityEventOutcome
+YAF.Application.Security.SecurityEventOutcome.Denied = 1 -> YAF.Application.Security.SecurityEventOutcome
+YAF.Application.Security.SecurityEventOutcome.Failure = 2 -> YAF.Application.Security.SecurityEventOutcome
+YAF.Application.Security.SecurityEventOutcome.Success = 0 -> YAF.Application.Security.SecurityEventOutcome
+YAF.Application.Security.SecurityEventSeverity
+YAF.Application.Security.SecurityEventSeverity.Critical = 2 -> YAF.Application.Security.SecurityEventSeverity
+YAF.Application.Security.SecurityEventSeverity.Information = 0 -> YAF.Application.Security.SecurityEventSeverity
+YAF.Application.Security.SecurityEventSeverity.Warning = 1 -> YAF.Application.Security.SecurityEventSeverity
+YAF.Application.Security.SecurityEventTypes
