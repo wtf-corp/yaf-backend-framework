@@ -8,6 +8,7 @@ What the plan relies on and how it was checked. Probes were built on 2026-12-01 
 - Docker 29.6.2 with the image `postgres:19`, the one `YafPostgreSqlFixture.Image` pins.
 - Probe A (§2–§4): a web project with `Microsoft.AspNetCore.Authentication.JwtBearer` 11.0.0. It creates tokens with `JsonWebTokenHandler.CreateToken` and validates them with `JsonWebTokenHandler.ValidateTokenAsync`, the handler `JwtBearerOptions.TokenHandlers` holds by default.
 - Probe B (§5–§9): a console app with `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 (EF Core 11.0.0, Npgsql 11.0.0, the versions `Directory.Packages.props` pins) against a `postgres:19` container. It creates a table owned by one role and reads and writes it as another role that is neither owner nor superuser.
+- Probes D, E and F (§12, §13), built on 2026-12-02: a library with no package reference; a console app over the ASP.NET Core shared framework; a console app with the Npgsql provider against `postgres:19`.
 - Probe C (§10): a library with `AnalysisLevel` `latest` and `AnalysisMode` `All` that declares the public names of this plan as stubs. It did not use the repository's `.editorconfig`, the banned API analyzer or the public API analyzer.
 
 ## 2. JWT bearer authentication is a NuGet package, not part of the shared framework
@@ -136,3 +137,49 @@ The same probe showed a limit of C#: `builder.Dispatches<TRequest>()` cannot als
 | `IAuthorizationMiddlewareResultHandler` writes the `401` and `403` problem documents; `IAuthorizationRequirementData` on endpoint metadata is enforced for minimal APIs | T42, T43 |
 | `EndpointDataSource` lists every endpoint with its metadata, for the inventory and the cross-tenant suite | T51, T52 |
 | A further analyzer rule on the real implementations | Fixed in code; a new exception is a plan update |
+
+## 12. What `YAF.Application` can use without a package (probes D and E, 2026-12-02)
+
+`YAF.Application` has no package reference (plan 0013, research §3). Probe D is a `net11.0` class library with no `PackageReference` and no `FrameworkReference`, built with SDK 11.0.100. It compiles, with 0 warnings:
+
+- `services.AddOptions<T>().Configure<IServiceProvider>(…)`, `.Validate(…)` and `.ValidateOnStart()`; `IOptions<T>`;
+- `provider.GetService<IConfiguration>()`, `configuration["A:B"]`, `configuration.GetSection("A:B").GetChildren()` and `IConfigurationSection.Value`;
+- `ILoggerFactory.CreateLogger(string)`, `ILogger`, and a `[LoggerMessage]` partial method (the generator runs);
+- `IMeterFactory.Create(string)` and `Counter<long>`;
+- `IServiceProviderIsService.IsService(Type)`;
+- `IHostedLifecycleService`, `services.AddHostedService<T>()`, `services.TryAddSingleton<T>()`.
+
+With four more lines the same project fails:
+
+| Line | Error |
+|---|---|
+| `services.AddLogging()` | CS1061: no such method on `IServiceCollection` |
+| `services.AddMetrics()` | CS1061 |
+| `services.AddOptions<T>().Bind(configuration)` | CS1061: no `Bind` on `OptionsBuilder<T>` |
+| `services.Configure<T>(configuration)` | CS1503: an `IConfiguration` is not an `Action<T>` |
+
+So the contracts are there and the implementations and the configuration binder are not. T6 takes the factories from the host, and T10 and T13 read configuration key by key.
+
+Probe E asks a built provider's `IServiceProviderIsService` which builders register the two factories:
+
+| Services of | `ILoggerFactory` | `IMeterFactory` |
+|---|---|---|
+| `new ServiceCollection()` | no | no |
+| `Host.CreateEmptyApplicationBuilder(…)` | yes | yes |
+| `Host.CreateApplicationBuilder()` | yes | yes |
+| `WebApplication.CreateBuilder()` | yes | yes |
+| `WebApplication.CreateEmptyBuilder(…)` | yes | yes |
+
+So T6's startup check refuses no host that was built with a .NET host builder. It refuses a bare service collection that is started as a host, and the plan names the test hosts of that kind.
+
+## 13. A save of one statement has no transaction (probe F, 2026-12-02)
+
+Probe F saves through EF Core 11.0.0 and the Npgsql provider 11.0.0 with a command interceptor that prints `CommandEventData.CommandSource` and whether `DbCommand.Transaction` is set:
+
+| `Database.AutoTransactionBehavior` | Save of one row | Save of two rows |
+|---|---|---|
+| `WhenNeeded` (the default) | `SaveChanges`, no transaction | `SaveChanges`, in a transaction |
+| `Always`, set in the context's constructor | in a transaction | in a transaction |
+
+`AutoTransactionBehavior` is a property of `DatabaseFacade`, so of each context instance; no method of `DbContextOptionsBuilder` sets it. Setting it in the constructor of the context took effect for the first save. A transaction-local setting sent as a command of its own beside a save without a transaction would be gone before the save runs (§6), which is why T30 sets `Always` in the constructor of `YafDbContext`.
+
