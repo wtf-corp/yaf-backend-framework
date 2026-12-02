@@ -26,6 +26,7 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0031](0031-results-and-error-catalogue-revised.md) | Own result type and approved error catalogue, revised for M1: `[Union]` on `Result<T>` only, factories without a code parameter, `YAF3004` |
 | [0009](0009-application-pipeline-and-dispatcher.md) | Application pipeline and own dispatcher behind YAF's request contracts |
 | [0010](0010-persistence-tenancy-and-unit-of-work.md) | Persistence, tenancy and unit of work |
+| [0036](0036-tenant-settings-before-a-save.md) | Tenant settings before a save travel in a command of their own; amends item 2 of the tenant isolation of 0010 (Proposed) |
 | [0011](0011-data-protection-at-rest.md) | Data protection at rest |
 | [0012](0012-messaging-outbox-inbox-and-transports.md) | Messaging: outbox, inbox, CloudEvents, pluggable transports |
 | [0013](0013-jobs-cron-and-process-managers.md) | Jobs, cron and process managers |
