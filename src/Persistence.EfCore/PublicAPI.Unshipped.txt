@@ -80,6 +80,8 @@ YAF.Persistence.EfCore.SharedAcrossTenantsAttribute
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.Reason.get -> string!
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.SharedAcrossTenantsAttribute(string! reason) -> void
 YAF.Persistence.EfCore.Specifications.SpecificationTranslator
+YAF.Persistence.EfCore.UnitOfWork.IQueryTransactionInterceptor
+YAF.Persistence.EfCore.UnitOfWork.IQueryTransactionInterceptor.QueryTransactionStarted(System.Data.Common.DbTransaction! transaction) -> void
 YAF.Persistence.EfCore.YafDbContext
 YAF.Persistence.EfCore.YafDbContext.Services.get -> YAF.Persistence.EfCore.IYafDbContextServices!
 YAF.Persistence.EfCore.YafDbContext.YafDbContext(Microsoft.EntityFrameworkCore.DbContextOptions! options, YAF.Persistence.EfCore.IYafDbContextServices! services) -> void

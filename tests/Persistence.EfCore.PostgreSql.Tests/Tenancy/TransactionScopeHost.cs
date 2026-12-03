@@ -10,7 +10,9 @@ using Microsoft.Extensions.Hosting;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using YAF.Application;
 using YAF.Application.Context;
+using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
+using YAF.Core.Results;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
@@ -21,7 +23,8 @@ namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
 // A database with a small tenant-owned table of its own under row-level security, created without a migration, so that the tests of the
 // transaction-scope interceptor read and write a table the policy binds before the shared fixture gets it (plan 0018, T30 and T88). Each
-// scope registers the context as an app does and records the reader commands EF Core sends, after YAF's interceptors changed them.
+// scope registers the context as an app does and records the reader commands and the non-query commands, other than a migration's, that EF
+// Core sends, after YAF's interceptors changed them.
 internal sealed class TransactionScopeHost
 {
     private readonly YafTestDatabase _database;
@@ -68,6 +71,10 @@ internal sealed class TransactionScopeHost
     // A scope whose accessor is the one AddYafApplication registers, with no execution context set.
     public Scope RuntimeWithoutContext() => new(_database.RuntimeConnectionString, null);
 
+    // A scope whose context is registered with AddYafDbContext and UseNpgsql alone, so it has no TransactionScopeInterceptor.
+    public Scope RuntimeWithoutInterceptor(TenantId tenant)
+        => new(_database.RuntimeConnectionString, FakeExecutionContext.ForUser(UserId.New(), tenant), postgres: false);
+
     public Scope Migrator(TenantId tenant) => new(_database.MigratorConnectionString, FakeExecutionContext.ForUser(UserId.New(), tenant));
 
     // Stores a note of the tenant as the runtime role, with the tenant set for the whole session, so that the seed does not depend on the
@@ -101,7 +108,7 @@ internal sealed class TransactionScopeHost
         private readonly IServiceScope _scope;
         private readonly CommandRecorder _recorder = new();
 
-        public Scope(string connectionString, FakeExecutionContext? context)
+        public Scope(string connectionString, FakeExecutionContext? context, bool postgres = true)
         {
             var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
             builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:notes", connectionString)]);
@@ -112,7 +119,15 @@ internal sealed class TransactionScopeHost
 
             builder.Services.AddSingleton(new TestClock().TimeProvider);
             builder.Services.AddYafApplication(_ => { });
-            builder.AddYafPostgres<NoteContext>("notes");
+            if (postgres)
+            {
+                builder.AddYafPostgres<NoteContext>("notes");
+            }
+            else
+            {
+                builder.Services.AddYafDbContext<NoteContext>(options => options.UseNpgsql(connectionString));
+            }
+
             builder.Services.ConfigureDbContext<NoteContext>(options => options.AddInterceptors(_recorder));
             _services = builder.Services.BuildServiceProvider();
             _scope = _services.CreateScope();
@@ -137,6 +152,14 @@ internal sealed class TransactionScopeHost
                     return result;
                 }
             });
+
+        // Runs the work in the scope's query transaction, over the context that transaction belongs to.
+        public ValueTask<TResult> InQueryTransactionAsync<TResult>(Func<NoteContext, CancellationToken, ValueTask<TResult>> work, CancellationToken ct)
+            where TResult : IResult
+        {
+            var context = _scope.ServiceProvider.GetRequiredService<NoteContext>();
+            return _scope.ServiceProvider.GetRequiredService<IQueryTransaction>().ExecuteAsync(token => work(context, token), ct);
+        }
 
         public void Dispose()
         {
@@ -164,7 +187,8 @@ internal sealed class TransactionScopeHost
         }
     }
 
-    // Registered after YAF's interceptors, so it sees each reader command as it goes to the database.
+    // Registered after YAF's interceptors, so it sees each reader and non-query command as it goes to the database. A migration's non-query
+    // commands, such as creating the history table, are not recorded.
     private sealed class CommandRecorder : DbCommandInterceptor
     {
         public List<RecordedCommand> Commands { get; } = [];
@@ -187,6 +211,23 @@ internal sealed class TransactionScopeHost
             Record(command, eventData);
             return ValueTask.FromResult(result);
         }
+
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+        {
+            if (eventData.CommandSource != CommandSource.Migrations)
+            {
+                Record(command, eventData);
+            }
+
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(NonQueryExecuting(command, eventData, result));
 
         private void Record(DbCommand command, CommandEventData eventData) => Commands.Add(new RecordedCommand(
             eventData.CommandSource,

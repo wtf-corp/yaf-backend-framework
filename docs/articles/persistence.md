@@ -119,7 +119,7 @@ The unit of work runs a command in one read-committed transaction, inside EF Cor
 
 A failed result of the handler or of a domain event handler rolls back and is returned. Events still raised after 10 rounds roll back with `ApplicationErrors.DomainEventDepthExceeded`. A save that finds a row changed by someone else throws `ConcurrencyConflictException`, which the pipeline turns into `core.concurrency.conflict`. When the execution strategy retries after a transient failure, the unit of work first clears the change tracker and the aggregate tracker, so the handler loads every aggregate again. Each run is an activity `yaf.uow` of source `YAF.Persistence.EfCore`, and retries are counted in `yaf.uow.retries`.
 
-The query transaction starts with `SET TRANSACTION READ ONLY`, so the store refuses any write and the query sees one snapshot. It is never committed: it is rolled back when the work ends. A query that runs while the context is already in a transaction, such as one in a domain event handler, runs in that transaction.
+The query transaction starts with `SET TRANSACTION READ ONLY`, so the store refuses any write and the query sees one snapshot. It is never committed: it is rolled back when the work ends. A provider whose interceptor implements <xref:YAF.Persistence.EfCore.UnitOfWork.IQueryTransactionInterceptor> sends the read-only mode with the first query, so it costs no round trip of its own; `AddYafPostgres` adds such an interceptor. A context without one, such as one registered with `AddYafDbContext` and `UseNpgsql` alone, gets the query transaction's own `SET TRANSACTION READ ONLY`. A query that runs while the context is already in a transaction, such as one in a domain event handler, runs in that transaction.
 
 ## Registering the context
 
