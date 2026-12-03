@@ -27,7 +27,9 @@ public static class YafPostgresServiceCollectionExtensions
     /// <c>ConnectionStrings:&lt;connectionName&gt;-migrator</c>, whose role owns the schema, with the model and conventions of the context
     /// and without its interceptors. It creates the database when it is missing, through the maintenance database <c>postgres</c> with the
     /// same credentials, which needs <c>CREATEDB</c> on that role, and migrates under a session advisory lock keyed by the database and
-    /// context names, so that migrators started together apply each migration once.
+    /// context names, so that migrators started together apply each migration once. Then it grants the role named by
+    /// <c>Postgres:Roles:&lt;connectionName&gt;:Runtime</c> <c>USAGE</c> on the model's schemas and <c>SELECT, INSERT, UPDATE, DELETE</c> on
+    /// their tables, and the same as default privileges for the tables its role creates there later. It creates no role.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -45,7 +47,8 @@ public static class YafPostgresServiceCollectionExtensions
     /// configured some other way need not use it. Register the context with this method alone.
     /// </para>
     /// <para>
-    /// The migrator throws <see cref="InvalidOperationException"/> naming the key when the migrator's connection string is missing, and
+    /// The migrator throws <see cref="InvalidOperationException"/> naming the key when the migrator's connection string or the runtime
+    /// role's key is missing, and
     /// naming the database and <c>CREATEDB</c> when the database is missing and its role may not create it. A service that does not migrate
     /// needs no migrator connection string: nothing checks it at startup.
     /// </para>

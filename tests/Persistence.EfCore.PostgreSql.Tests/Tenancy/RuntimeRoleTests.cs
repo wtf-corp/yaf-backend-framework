@@ -7,7 +7,7 @@ using YAF.Testing.Integration;
 namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
 // The fixtures of this project migrate as the migrator login and run as the runtime login, as a service does (05 §4 item 3; 15 §3.2), so
-// that row-level security can bind the tests. Until the migrator grants (plan 0018, T34), the fixtures grant the runtime role the tables.
+// that row-level security can bind the tests. The migrator grants the runtime role the tables (plan 0018, T34).
 [Trait("Category", "Docker")]
 public sealed class RuntimeRoleTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
@@ -29,12 +29,12 @@ public sealed class RuntimeRoleTests(YafPostgreSqlFixture postgres) : IClassFixt
     }
 
     [Fact]
-    public async Task RuntimeRole_MayReadAndWriteTheTablesAfterTheFixturesGrant()
+    public async Task RuntimeRole_MayReadAndWriteTheTablesAfterTheMigratorsGrant()
     {
         var id = CourseId.New();
         var course = Course.Create(id, "Course");
         course.AddLesson(LessonId.New(), "Lesson");
-        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"runtime_role_{Guid.CreateVersion7():N}", _ct);
+        var database = await MigratedDatabase.CreateAsync(postgres, $"runtime_role_{Guid.CreateVersion7():N}", _ct);
         using (var writer = new CourseScope(database.RuntimeConnectionString, _tenant))
         {
             await writer.Repository.AddAsync(course, _ct);

@@ -46,7 +46,7 @@ internal sealed class CourseScope : IDisposable
     // string.
     public static async Task<string> SeedAsync(YafPostgreSqlFixture postgres, TenantId tenant, Course course, CancellationToken ct)
     {
-        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"repository_{Guid.CreateVersion7():N}", ct).ConfigureAwait(true);
+        var database = await MigratedDatabase.CreateAsync(postgres, $"repository_{Guid.CreateVersion7():N}", ct).ConfigureAwait(true);
         using var scope = new CourseScope(database.RuntimeConnectionString, tenant);
         await scope.Repository.AddAsync(course, ct).ConfigureAwait(true);
         await scope.Context.SaveChangesAsync(ct).ConfigureAwait(true);
