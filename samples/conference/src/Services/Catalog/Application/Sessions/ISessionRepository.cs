@@ -13,4 +13,16 @@ public interface ISessionRepository
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>A task that completes when the session is added.</returns>
     ValueTask AddAsync(Session aggregate, CancellationToken ct);
+
+    /// <summary>Finds a session by its id.</summary>
+    /// <param name="id">The session's id.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The session, or <see langword="null"/> when none with the id is visible to the caller.</returns>
+    ValueTask<Session?> FindAsync(SessionId id, CancellationToken ct);
+
+    /// <summary>Marks a changed session, to be updated when the unit of work commits.</summary>
+    /// <param name="aggregate">The changed session.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>A task that completes when the session is marked.</returns>
+    ValueTask UpdateAsync(Session aggregate, CancellationToken ct);
 }
