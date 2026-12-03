@@ -3,6 +3,7 @@ using Application.Tests.Registration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application;
+using YAF.Application.Authorization;
 using YAF.Application.Errors;
 using YAF.Core.Results;
 
@@ -50,6 +51,13 @@ public sealed class ErrorCatalogProviderTests
         var errors = provider.GetRequiredService<IErrorCatalogProvider>().Errors;
 
         errors.Should().Equal(
+            new ErrorCatalogEntry(AuthorizationErrors.Undeclared, "YAF.Application.Authorization.AuthorizationErrors"),
+            new ErrorCatalogEntry(AuthorizationErrors.Unauthenticated, "YAF.Application.Authorization.AuthorizationErrors"),
+            new ErrorCatalogEntry(AuthorizationErrors.TenantRequired, "YAF.Application.Authorization.AuthorizationErrors"),
+            new ErrorCatalogEntry(AuthorizationErrors.Forbidden, "YAF.Application.Authorization.AuthorizationErrors"),
+            new ErrorCatalogEntry(AuthorizationErrors.SystemOnly, "YAF.Application.Authorization.AuthorizationErrors"),
+            new ErrorCatalogEntry(AuthorizationErrors.SystemActor, "YAF.Application.Authorization.AuthorizationErrors"),
+            new ErrorCatalogEntry(AuthorizationErrors.StepUpRequired, "YAF.Application.Authorization.AuthorizationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.ConcurrencyConflict, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.DependencyUnavailable, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"));

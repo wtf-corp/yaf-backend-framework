@@ -284,3 +284,34 @@ YAF.Application.Authorization.Permission.Privileged.get -> bool
 YAF.Application.YafApplicationBuilder.AddCapabilities<TCatalog>() -> YAF.Application.YafApplicationBuilder!
 static YAF.Application.Authorization.Feature.Define(string! name, params YAF.Application.Authorization.Permission![]! permissions) -> YAF.Application.Authorization.Feature!
 static YAF.Application.Authorization.Permission.Define(string! name, bool privileged = false) -> YAF.Application.Authorization.Permission!
+static readonly YAF.Application.Authorization.AuthorizationErrors.Forbidden -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Authorization.AuthorizationErrors.StepUpRequired -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Authorization.AuthorizationErrors.SystemActor -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Authorization.AuthorizationErrors.SystemOnly -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Authorization.AuthorizationErrors.TenantRequired -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Authorization.AuthorizationErrors.Unauthenticated -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Authorization.AuthorizationErrors.Undeclared -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Authorization.AuthorizationErrors
+YAF.Application.Authorization.IPermissionEvaluator
+YAF.Application.Authorization.IPermissionEvaluator.HasAnyAsync(YAF.Application.Context.Principal! principal, YAF.Core.Ids.TenantId tenant, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+YAF.Application.Authorization.IPermissionEvaluator.HoldsAsync(YAF.Application.Context.Principal! principal, YAF.Core.Ids.TenantId tenant, string! feature, string! permission, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+YAF.Application.Authorization.IPrivilegeCacheInvalidator
+YAF.Application.Authorization.IPrivilegeCacheInvalidator.Evict(YAF.Core.Ids.UserId userId) -> void
+YAF.Application.Authorization.IPrivilegeSource
+YAF.Application.Authorization.IResourceAuthorizer<TResource>
+YAF.Application.Authorization.IResourceAuthorizer<TResource>.AuthorizeAsync(TResource resource, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+~override YAF.Application.Authorization.PermissionGrant.Equals(object obj) -> bool
+~override YAF.Application.Authorization.PermissionGrant.ToString() -> string
+override YAF.Application.Authorization.PermissionGrant.GetHashCode() -> int
+static YAF.Application.Authorization.PermissionGrant.operator !=(YAF.Application.Authorization.PermissionGrant left, YAF.Application.Authorization.PermissionGrant right) -> bool
+static YAF.Application.Authorization.PermissionGrant.operator ==(YAF.Application.Authorization.PermissionGrant left, YAF.Application.Authorization.PermissionGrant right) -> bool
+YAF.Application.Authorization.IPrivilegeSource.GetPermissionsAsync(YAF.Application.Context.Principal! principal, YAF.Core.Ids.TenantId tenant, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<YAF.Application.Authorization.PermissionGrant>!>
+YAF.Application.Authorization.PermissionGrant
+YAF.Application.Authorization.PermissionGrant.Deconstruct(out string! Feature, out string! Permission) -> void
+YAF.Application.Authorization.PermissionGrant.Equals(YAF.Application.Authorization.PermissionGrant other) -> bool
+YAF.Application.Authorization.PermissionGrant.Feature.get -> string!
+YAF.Application.Authorization.PermissionGrant.Feature.init -> void
+YAF.Application.Authorization.PermissionGrant.Permission.get -> string!
+YAF.Application.Authorization.PermissionGrant.Permission.init -> void
+YAF.Application.Authorization.PermissionGrant.PermissionGrant() -> void
+YAF.Application.Authorization.PermissionGrant.PermissionGrant(string! Feature, string! Permission) -> void
