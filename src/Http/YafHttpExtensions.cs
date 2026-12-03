@@ -1,12 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Domain;
 using YAF.Http.Authentication;
+using YAF.Http.Authorization;
 
 namespace YAF.Http;
 
@@ -93,6 +96,16 @@ public static class YafHttpExtensions
         if (builder.Services.Any(service => service.ImplementationType == typeof(JwtBearerSetup)))
         {
             ExecutionContextMiddleware.Register(builder);
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, PermissionHandler>());
+
+            // 08 §2, S1: an endpoint that declares nothing needs an authenticated caller and is then denied. ASP.NET Core combines the
+            // fallback with the requirements of an IAuthorizationRequirementData such as RequirePermissionAttribute, so the fallback lets
+            // such an endpoint through to its own requirements, and only those.
+            builder.Services.Configure<AuthorizationOptions>(static options => options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .RequireAssertion(static context => context.Resource is HttpContext http
+                    && http.GetEndpoint()?.Metadata.GetMetadata<IAuthorizationRequirementData>() is not null)
+                .Build());
         }
 
         return builder;
@@ -113,6 +126,11 @@ public static class YafHttpExtensions
     /// id new and its origin <c>http</c>. A token without a subject is answered with <c>401</c>, and a tenant that is malformed, differs from
     /// the address or holds no grant of the caller with its problem document. These steps run after routing, which a
     /// <c>WebApplication</c> puts first, so that the tenant is checked against the selected endpoint.
+    /// </para>
+    /// <para>
+    /// Authorization then denies by default: an endpoint with <see cref="Authorization.RequirePermissionAttribute"/> needs that permission
+    /// in the request's tenant, and an endpoint that declares no authorization at all needs an authenticated caller and is then refused
+    /// with <c>403</c>. An anonymous caller is challenged with <c>401</c>.
     /// </para>
     /// </remarks>
     /// <example>

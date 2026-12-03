@@ -46,13 +46,14 @@ internal sealed class BearerHost : IAsyncDisposable
         Issuer.Dispose();
     }
 
+    // Anonymous: this host tests authentication, not authorization, which would refuse an endpoint that declares nothing (08 §2).
     private static void Map(WebApplication app) => app.MapGet("/whoami", static async (HttpContext context) =>
     {
         var result = await context.AuthenticateAsync().ConfigureAwait(false);
         return result.Succeeded
             ? (HttpResult)TypedResults.Ok(result.Principal.Claims.Select(claim => claim.Type))
             : TypedResults.Text(result.Failure?.GetType().Name ?? "NoResult", statusCode: StatusCodes.Status401Unauthorized);
-    });
+    }).AllowAnonymous();
 
     private void Configure(WebApplicationBuilder builder)
     {

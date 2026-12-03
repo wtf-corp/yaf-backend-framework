@@ -152,6 +152,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
         .AddYafApplication(static _ => { });
 
     // Answers with the request's execution context, or with an empty view when the request has none.
+    // Anonymous: these tests check the context, not authorization, which would refuse an endpoint that declares nothing (08 §2).
     private static void Map(WebApplication app) => app.MapGet("/context", static (IExecutionContextAccessor accessor) =>
     {
         IExecutionContext context;
@@ -174,7 +175,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
             context.Origin,
             actor.AuthenticationMethods,
             actor.AuthenticationContext);
-    });
+    }).AllowAnonymous();
 
     private sealed record ContextView(
         string? Kind, Guid? UserId, Guid? Tenant, bool HasInitiator, Guid CorrelationId, string? Origin, IReadOnlyList<string> Amr, string? Acr);

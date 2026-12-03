@@ -53,6 +53,12 @@ YAF.Http.Authentication.TenantSource.Header = 0 -> YAF.Http.Authentication.Tenan
 YAF.Http.Authentication.TenantSource.RouteSegment = 1 -> YAF.Http.Authentication.TenantSource
 YAF.Http.Authorization.CrossTenantAttribute
 YAF.Http.Authorization.CrossTenantAttribute.CrossTenantAttribute() -> void
+YAF.Http.Authorization.RequirePermissionAttribute
+YAF.Http.Authorization.RequirePermissionAttribute.Feature.get -> string!
+YAF.Http.Authorization.RequirePermissionAttribute.GetRequirements() -> System.Collections.Generic.IEnumerable<Microsoft.AspNetCore.Authorization.IAuthorizationRequirement!>!
+YAF.Http.Authorization.RequirePermissionAttribute.Permission.get -> string!
+YAF.Http.Authorization.RequirePermissionAttribute.RequirePermissionAttribute(string! feature, string! permission) -> void
+YAF.Http.Authorization.YafEndpointConventionBuilderExtensions
 YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void
@@ -73,6 +79,8 @@ override YAF.Http.Authentication.ExternalIdentity.GetHashCode() -> int
 override YAF.Http.Authentication.ExternalIdentity.ToString() -> string!
 static YAF.Http.Authentication.ExternalIdentity.operator !=(YAF.Http.Authentication.ExternalIdentity? left, YAF.Http.Authentication.ExternalIdentity? right) -> bool
 static YAF.Http.Authentication.ExternalIdentity.operator ==(YAF.Http.Authentication.ExternalIdentity? left, YAF.Http.Authentication.ExternalIdentity? right) -> bool
+static YAF.Http.Authorization.YafEndpointConventionBuilderExtensions.CrossTenant<TBuilder>(this TBuilder builder) -> TBuilder
+static YAF.Http.Authorization.YafEndpointConventionBuilderExtensions.RequirePermission<TBuilder>(this TBuilder builder, string! feature, string! permission) -> TBuilder
 static YAF.Http.HttpResultMapper.ToAcceptedResponse<T>(YAF.Core.Results.Result<T> result, System.Func<T, System.Uri!>! location, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToCreatedResponse<T>(YAF.Core.Results.Result<T> result, System.Func<T, System.Uri!>! location, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToResponse(YAF.Core.Results.Result result, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
