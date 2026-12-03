@@ -49,8 +49,9 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
     public async Task Migrate_CreatesAMissingDatabase_WhenItsRoleMayCreateDatabases()
     {
         var suffix = Guid.CreateVersion7().ToString("N");
-        var migrator = await CreateLoginWithCreateDbAsync($"creator_{suffix}", $"created_{suffix}");
-        await using var services = Build(migrator, migrator);
+        var migrator = await CreateLoginAsync($"creator_{suffix}", $"created_{suffix}", mayCreateDatabases: true);
+        var runtime = await CreateLoginAsync($"runtime_{suffix}", $"created_{suffix}", mayCreateDatabases: false);
+        await using var services = Build(runtime, migrator);
 
         await services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct);
 
@@ -146,10 +147,10 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
         }
     }
 
-    // As the container's administrator, creates a login that may create databases, with a generated password, and returns its connection
-    // string for a database that does not exist yet. CREATE ROLE takes no parameter: the name and password go in as settings of this
-    // session, and format quotes them.
-    private async Task<string> CreateLoginWithCreateDbAsync(string role, string database)
+    // As the container's administrator, creates a login, which may create databases when asked, with a generated password, and returns its
+    // connection string for a database that may not exist yet. CREATE ROLE takes no parameter: the name and password go in as settings of
+    // this session, and format quotes them.
+    private async Task<string> CreateLoginAsync(string role, string database, bool mayCreateDatabases)
     {
         var password = RandomNumberGenerator.GetHexString(32, lowercase: true);
         var connection = new NpgsqlConnection(postgres.ConnectionString);
@@ -157,19 +158,27 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
         {
             await connection.OpenAsync(_ct).ConfigureAwait(true);
             var settings = new NpgsqlCommand(
-                "SELECT set_config('yaf_test.role', $1, false), set_config('yaf_test.password', $2, false)", connection);
+                "SELECT set_config('yaf_test.role', $1, false), set_config('yaf_test.password', $2, false),"
+                + " set_config('yaf_test.createdb', $3, false)",
+                connection);
             await using (settings.ConfigureAwait(true))
             {
                 settings.Parameters.Add(new() { Value = role });
                 settings.Parameters.Add(new() { Value = password });
+                settings.Parameters.Add(new() { Value = mayCreateDatabases ? "true" : "false" });
                 await settings.ExecuteNonQueryAsync(_ct).ConfigureAwait(true);
             }
 
             var create = new NpgsqlCommand(
                 """
                 DO $$ BEGIN
-                    EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE PASSWORD %L',
-                        current_setting('yaf_test.role'), current_setting('yaf_test.password'));
+                    IF current_setting('yaf_test.createdb')::boolean THEN
+                        EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE PASSWORD %L',
+                            current_setting('yaf_test.role'), current_setting('yaf_test.password'));
+                    ELSE
+                        EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD %L',
+                            current_setting('yaf_test.role'), current_setting('yaf_test.password'));
+                    END IF;
                 END $$
                 """,
                 connection);

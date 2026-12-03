@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,7 @@ using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql;
+using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 using YAF.Testing;
 using YAF.Testing.Integration;
 
@@ -163,7 +165,8 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
             scope.ServiceProvider.GetRequiredService<DbContextOptions<ShelfContext>>(),
             scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
 
-    // Creates schema shelf and its table without a migration, as the migrator login.
+    // Creates schema shelf and its table without a migration, as the migrator login, and puts the table under row-level security, which
+    // the migrator checks.
     private async Task CreateTablesAsync(YafTestDatabase database)
     {
         var services = ShelfServices(database, database.MigratorConnectionString);
@@ -173,6 +176,13 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
         await using (context.ConfigureAwait(true))
         {
             await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(_ct).ConfigureAwait(true);
+            var table = context.Model.FindEntityType(typeof(ShelfItemData))!;
+            var policy = new MigrationBuilder(context.Database.ProviderName)
+                .EnableYafRowLevelSecurity(table.GetTableName()!, table.GetSchema());
+            foreach (var command in context.GetService<IMigrationsSqlGenerator>().Generate(policy.Operations))
+            {
+                await command.ExecuteNonQueryAsync(context.GetService<IRelationalConnection>(), cancellationToken: _ct).ConfigureAwait(true);
+            }
         }
     }
 
