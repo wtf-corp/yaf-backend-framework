@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -19,7 +21,7 @@ namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
 // A database with a small tenant-owned table of its own under row-level security, created without a migration, so that the tests of the
 // transaction-scope interceptor read and write a table the policy binds before the shared fixture gets it (plan 0018, T30 and T88). Each
-// scope registers the context as an app does.
+// scope registers the context as an app does and records the reader commands EF Core sends, after YAF's interceptors changed them.
 internal sealed class TransactionScopeHost
 {
     private readonly YafTestDatabase _database;
@@ -56,7 +58,12 @@ internal sealed class TransactionScopeHost
         return host;
     }
 
-    public Scope Runtime(TenantId tenant) => new(_database.RuntimeConnectionString, FakeExecutionContext.ForUser(UserId.New(), tenant));
+    public Scope Runtime(TenantId tenant) => Runtime(FakeExecutionContext.ForUser(UserId.New(), tenant));
+
+    public Scope Runtime(FakeExecutionContext context) => new(_database.RuntimeConnectionString, context);
+
+    // A scope whose accessor is the one AddYafApplication registers, with no execution context set.
+    public Scope RuntimeWithoutContext() => new(_database.RuntimeConnectionString, null);
 
     public Scope Migrator(TenantId tenant) => new(_database.MigratorConnectionString, FakeExecutionContext.ForUser(UserId.New(), tenant));
 
@@ -89,15 +96,21 @@ internal sealed class TransactionScopeHost
     {
         private readonly ServiceProvider _services;
         private readonly IServiceScope _scope;
+        private readonly CommandRecorder _recorder = new();
 
-        public Scope(string connectionString, FakeExecutionContext context)
+        public Scope(string connectionString, FakeExecutionContext? context)
         {
             var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
             builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:notes", connectionString)]);
-            builder.Services.AddSingleton<IExecutionContextAccessor>(context);
+            if (context is not null)
+            {
+                builder.Services.AddSingleton<IExecutionContextAccessor>(context);
+            }
+
             builder.Services.AddSingleton(new TestClock().TimeProvider);
             builder.Services.AddYafApplication(_ => { });
             builder.AddYafPostgres<NoteContext>("notes");
+            builder.Services.ConfigureDbContext<NoteContext>(options => options.AddInterceptors(_recorder));
             _services = builder.Services.BuildServiceProvider();
             _scope = _services.CreateScope();
             Context = new NoteContext(
@@ -106,6 +119,8 @@ internal sealed class TransactionScopeHost
         }
 
         public NoteContext Context { get; }
+
+        public IReadOnlyList<RecordedCommand> Commands => _recorder.Commands;
 
         // Runs the work in a transaction of its own, under the context's execution strategy, and commits it.
         public Task<T> InTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct)
@@ -128,6 +143,8 @@ internal sealed class TransactionScopeHost
         }
     }
 
+    internal sealed record RecordedCommand(CommandSource Source, string Text, IReadOnlyDictionary<string, object?> Parameters);
+
     internal sealed class NoteData : AggregateData
     {
         public string Body { get; set; } = string.Empty;
@@ -142,5 +159,35 @@ internal sealed class TransactionScopeHost
             modelBuilder.Entity<NoteData>().Property(note => note.Body).HasMaxLength(200);
             modelBuilder.ApplyYafModel(this);
         }
+    }
+
+    // Registered after YAF's interceptors, so it sees each reader command as it goes to the database.
+    private sealed class CommandRecorder : DbCommandInterceptor
+    {
+        public List<RecordedCommand> Commands { get; } = [];
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result)
+        {
+            Record(command, eventData);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Record(command, eventData);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(DbCommand command, CommandEventData eventData) => Commands.Add(new RecordedCommand(
+            eventData.CommandSource,
+            command.CommandText,
+            command.Parameters.Cast<DbParameter>().ToDictionary(parameter => parameter.ParameterName, parameter => (object?)parameter.Value)));
     }
 }
