@@ -39,6 +39,20 @@ YAF.Http.Authentication.JwtProviderOptions.Audiences.get -> System.Collections.G
 YAF.Http.Authentication.JwtProviderOptions.Authority.get -> System.Uri?
 YAF.Http.Authentication.JwtProviderOptions.Authority.set -> void
 YAF.Http.Authentication.JwtProviderOptions.JwtProviderOptions() -> void
+YAF.Http.Authentication.TenantResolutionOptions
+YAF.Http.Authentication.TenantResolutionOptions.Header.get -> string!
+YAF.Http.Authentication.TenantResolutionOptions.Header.set -> void
+YAF.Http.Authentication.TenantResolutionOptions.RouteParameter.get -> string!
+YAF.Http.Authentication.TenantResolutionOptions.RouteParameter.set -> void
+YAF.Http.Authentication.TenantResolutionOptions.Source.get -> YAF.Http.Authentication.TenantSource
+YAF.Http.Authentication.TenantResolutionOptions.Source.set -> void
+YAF.Http.Authentication.TenantResolutionOptions.TenantResolutionOptions() -> void
+YAF.Http.Authentication.TenantSource
+YAF.Http.Authentication.TenantSource.Claim = 2 -> YAF.Http.Authentication.TenantSource
+YAF.Http.Authentication.TenantSource.Header = 0 -> YAF.Http.Authentication.TenantSource
+YAF.Http.Authentication.TenantSource.RouteSegment = 1 -> YAF.Http.Authentication.TenantSource
+YAF.Http.Authorization.CrossTenantAttribute
+YAF.Http.Authorization.CrossTenantAttribute.CrossTenantAttribute() -> void
 YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void
@@ -67,4 +81,6 @@ static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.I
 static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder, System.Action<YAF.Http.YafHttpBuilder!>! configure) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
 static YAF.Http.YafHttpExtensions.UseYafHttp(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
 static readonly YAF.Http.HttpErrors.MalformedRequest -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Http.HttpErrors.MalformedTenant -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Http.HttpErrors.TenantMismatch -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.Unhandled -> YAF.Core.Results.ErrorDescriptor!
