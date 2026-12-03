@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
+using Microsoft.IdentityModel.Tokens;
 using YAF.Http;
 using YAF.Testing;
 
@@ -132,6 +133,41 @@ public sealed class BearerValidationTests : IAsyncLifetime
 
         var claimTypes = JsonSerializer.Deserialize<string[]>(body);
         claimTypes.Should().Contain("sub").And.NotContain(ClaimTypes.NameIdentifier);
+    }
+
+    [Fact]
+    [Control("S2")]
+    public async Task AlgorithmOutsideTheList_IsRefused()
+    {
+        var token = _host.Issuer.CreateToken(static token =>
+            token.SigningCredentials = new SigningCredentials(token.SigningCredentials.Key, SecurityAlgorithms.RsaSha384));
+
+        var (status, failure) = await _host.SendAsync(token);
+
+        status.Should().Be(HttpStatusCode.Unauthorized);
+        failure.Should().Be("SecurityTokenInvalidSignatureException");
+    }
+
+    [Fact]
+    [Control("S2")]
+    public async Task ConfiguredAlgorithms_ReplaceTheDefaults()
+    {
+        var host = new BearerHost(static builder => AddYafAuthentication(builder, "ES256"));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+
+            var (status, failure) = await host.SendAsync(host.Issuer.CreateToken());
+
+            status.Should().Be(HttpStatusCode.Unauthorized);
+            failure.Should().Be("SecurityTokenInvalidSignatureException");
+        }
+    }
+
+    private static void AddYafAuthentication(WebApplicationBuilder builder, string algorithm)
+    {
+        builder.Configuration.AddInMemoryCollection([new("Auth:Jwt:Algorithms:0", algorithm)]);
+        AddYafAuthentication(builder);
     }
 
     private static void AddYafAuthentication(WebApplicationBuilder builder)
