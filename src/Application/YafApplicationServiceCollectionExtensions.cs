@@ -19,6 +19,8 @@ public static class YafApplicationServiceCollectionExtensions
     private const string LifetimeKey = "Authorization:PrivilegeCache:Lifetime";
     private const string StaleOnErrorKey = "Authorization:PrivilegeCache:StaleOnError";
     private const string MaxEntriesKey = "Authorization:PrivilegeCache:MaxEntries";
+    private const string RequiredAmrKey = "Auth:StepUp:RequiredAmr";
+    private const string RequiredAcrKey = "Auth:StepUp:RequiredAcr";
 
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
@@ -45,6 +47,10 @@ public static class YafApplicationServiceCollectionExtensions
     /// It registers <see cref="PrivilegeCacheOptions"/>, read from the keys <c>Authorization:PrivilegeCache:Lifetime</c>, <c>:StaleOnError</c> and
     /// <c>:MaxEntries</c> of the host's configuration when they are set; without an <see cref="IConfiguration"/>
     /// the defaults stand. A value that does not parse or is out of range fails startup with a message that names the key.
+    /// </para>
+    /// <para>
+    /// It registers <see cref="StepUpOptions"/>, whose lists are the values of the children of the keys <c>Auth:StepUp:RequiredAmr</c> and
+    /// <c>Auth:StepUp:RequiredAcr</c>; without them, or without an <see cref="IConfiguration"/>, no step-up is required.
     /// </para>
     /// </remarks>
     /// <param name="services">The application's services.</param>
@@ -92,6 +98,7 @@ public static class YafApplicationServiceCollectionExtensions
             services.TryAddSingleton<IPrivilegeCacheInvalidator>(provider => provider.GetRequiredService<PrivilegeCache>());
             services.TryAddScoped<IPermissionEvaluator, PermissionEvaluator>();
             AddPrivilegeCacheOptions(services);
+            AddStepUpOptions(services);
         }
 
         configure(new YafApplicationBuilder(services, registrations));
@@ -128,6 +135,31 @@ public static class YafApplicationServiceCollectionExtensions
             .Validate(static options => options.StaleOnError >= TimeSpan.Zero, $"{StaleOnErrorKey} must be a time span of zero or more, such as 00:00:30.")
             .Validate(static options => options.MaxEntries >= 1, $"{MaxEntriesKey} must be a whole number of at least 1.")
             .ValidateOnStart();
+
+    // The two lists are the values of their sections' children, such as Auth:StepUp:RequiredAmr:0 (plan 0018, T86 and T13).
+    private static void AddStepUpOptions(IServiceCollection services) =>
+        services.AddOptions<StepUpOptions>()
+            .Configure<IServiceProvider>(static (options, provider) =>
+            {
+                if (provider.GetService<IConfiguration>() is not { } configuration)
+                {
+                    return;
+                }
+
+                AddChildren(configuration.GetSection(RequiredAmrKey), options.RequiredAmr);
+                AddChildren(configuration.GetSection(RequiredAcrKey), options.RequiredAcr);
+            });
+
+    private static void AddChildren(IConfigurationSection section, IList<string> values)
+    {
+        foreach (var child in section.GetChildren())
+        {
+            if (child.Value is { } value)
+            {
+                values.Add(value);
+            }
+        }
+    }
 
     private static TimeSpan ParseTimeSpan(string value) =>
         TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : TimeSpan.MinValue;
