@@ -350,3 +350,5 @@ YAF.Application.Input.InputErrors
 YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>
 YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>.InputGuardMiddleware() -> void
 YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
+YAF.Application.Input.MarkupAttribute
+YAF.Application.Input.MarkupAttribute.MarkupAttribute() -> void

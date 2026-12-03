@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Application.Errors;
+using YAF.Application.Input;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Application.Security;
@@ -25,7 +26,8 @@ public static class YafApplicationServiceCollectionExtensions
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
     /// names, the pipeline order, the error catalogue of the loaded services (<see cref="IErrorCatalogProvider"/>) and startup checks that stop the host when
-    /// a request type has no handler or more than one, and when two errors of the catalogue share a code. Calling it again adds to the same configuration and
+    /// a request type has no handler or more than one, when two errors of the catalogue share a code, and when a declared request has a
+    /// <see cref="MarkupAttribute"/> member, as no markup sanitizer exists yet. Calling it again adds to the same configuration and
     /// registers nothing twice.
     /// </summary>
     /// <remarks>
@@ -80,6 +82,7 @@ public static class YafApplicationServiceCollectionExtensions
             registrations = new ApplicationRegistrations();
             services.AddSingleton(registrations);
             services.AddSingleton<IHostedService>(new HandlerStartupCheck(registrations));
+            services.AddSingleton<IHostedService>(new MarkupStartupCheck(registrations));
             services.AddSingleton<IHostedService, ErrorCatalogStartupCheck>();
             services.AddSingleton<IHostedService, SecurityEventStartupCheck>();
             services.TryAddScoped<ISecurityEventRecorder, DefaultSecurityEventRecorder>();
