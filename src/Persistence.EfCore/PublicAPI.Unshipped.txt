@@ -27,6 +27,7 @@ YAF.Persistence.EfCore.Conventions.EnumerationConverter<TEnumeration>
 YAF.Persistence.EfCore.Conventions.EnumerationConverter<TEnumeration>.EnumerationConverter() -> void
 YAF.Persistence.EfCore.Conventions.TypedIdConverter<TId>
 YAF.Persistence.EfCore.Conventions.TypedIdConverter<TId>.TypedIdConverter() -> void
+YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.OwnedEntityData
@@ -86,6 +87,7 @@ override YAF.Persistence.EfCore.Paging.PagedList<T>.Equals(object? obj) -> bool
 override YAF.Persistence.EfCore.Paging.PagedList<T>.GetHashCode() -> int
 override YAF.Persistence.EfCore.Paging.PagedList<T>.ToString() -> string!
 override YAF.Persistence.EfCore.YafDbContext.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder! configurationBuilder) -> void
+static YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions.AddYafDesignTimeContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool

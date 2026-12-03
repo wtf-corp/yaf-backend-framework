@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using YAF.Application.Context;
+using YAF.Persistence.EfCore.Design;
 
 namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 
@@ -17,18 +17,13 @@ internal sealed class CatalogDbContextFactory : IDesignTimeDbContextFactory<Cata
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:catalog", "Host=localhost;Database=catalog")]);
-        builder.Services.AddSingleton<IExecutionContextAccessor, NoExecutionContext>();
-        builder.Services.AddSingleton(TimeProvider.System);
+
+        // Building the model reads no execution context; a save, which needs one, fails.
+        builder.Services.AddYafDesignTimeContext();
         builder.AddCatalogInfrastructure();
 
         // The provider lives as long as the design-time process; the context it returns is disposed by its caller.
         return builder.Services.BuildServiceProvider().GetRequiredService<CatalogDbContext>();
     }
     #endregion
-
-    // Building the model needs an accessor but reads no context; a save, which needs one, fails.
-    private sealed class NoExecutionContext : IExecutionContextAccessor
-    {
-        public IExecutionContext Current => throw new MissingExecutionContextException();
-    }
 }
