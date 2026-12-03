@@ -1,7 +1,7 @@
 namespace YAF.Http;
 
 /// <summary>
-/// HTTP behaviour of a YAF service. Bound from the section <c>Http</c> by <see cref="YafHttpExtensions.AddYafHttp"/>, validated at startup.
+/// HTTP behaviour of a YAF service. Bound from the section <c>Http</c> by <see cref="YafHttpExtensions.AddYafHttp(Microsoft.Extensions.Hosting.IHostApplicationBuilder)"/>, validated at startup.
 /// </summary>
 public sealed class HttpOptions
 {

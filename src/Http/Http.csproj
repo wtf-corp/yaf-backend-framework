@@ -7,10 +7,12 @@
     <YafServiceCode>core</YafServiceCode>
   </PropertyGroup>
 
-  <!-- The ASP.NET Core shared framework, as ADR-0003's row for YAF.Http allows. No HTML sanitizer and no Asp.Versioning: they live in
-       YAF.Markup.HtmlSanitizer and YAF.Http.Versioning. -->
+  <!-- The ASP.NET Core shared framework and the JWT bearer handler with the Microsoft.IdentityModel packages it brings, as ADR-0003's row
+       for YAF.Http allows since ADR-0035. No HTML sanitizer and no Asp.Versioning: they live in YAF.Markup.HtmlSanitizer and
+       YAF.Http.Versioning. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
   </ItemGroup>
 
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
