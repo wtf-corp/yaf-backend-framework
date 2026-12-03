@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Domain;
+using YAF.Http.Authentication;
 
 namespace YAF.Http;
 
@@ -89,6 +90,11 @@ public static class YafHttpExtensions
         ArgumentNullException.ThrowIfNull(configure);
         builder.AddYafHttp();
         configure(new YafHttpBuilder(builder));
+        if (builder.Services.Any(service => service.ImplementationType == typeof(JwtBearerSetup)))
+        {
+            ExecutionContextMiddleware.Register(builder);
+        }
+
         return builder;
     }
 
@@ -100,6 +106,14 @@ public static class YafHttpExtensions
     /// <remarks>
     /// Call <see cref="AddYafHttp(IHostApplicationBuilder)"/> first, and call this once, on the service's <c>WebApplication</c> (an <see cref="IApplicationBuilder"/>)
     /// before mapping endpoints, so that it encloses them. A request the client cancelled closes with 499 and no error log.
+    /// <para>
+    /// When authentication was added (<see cref="YafHttpBuilder.AddAuthentication"/>), it then installs authentication, the request's
+    /// execution context and authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the
+    /// token's <c>amr</c> and <c>acr</c>, or a service), its tenant the one that <see cref="TenantResolutionOptions"/> names, its correlation
+    /// id new and its origin <c>http</c>. A token without a subject is answered with <c>401</c>, and a tenant that is malformed, differs from
+    /// the address or holds no grant of the caller with its problem document. These steps run after routing, which a
+    /// <c>WebApplication</c> puts first, so that the tenant is checked against the selected endpoint.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -119,6 +133,13 @@ public static class YafHttpExtensions
 
         // The middleware requires a fallback handler; YafExceptionHandler answers every exception, so the fallback never runs.
         app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
+        if (app.ApplicationServices.GetService<IServiceProviderIsService>()?.IsService(typeof(ExecutionContextMiddleware)) == true)
+        {
+            app.UseAuthentication();
+            app.UseMiddleware<ExecutionContextMiddleware>();
+            app.UseAuthorization();
+        }
+
         return app;
     }
 

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Application;
 using HttpResult = Microsoft.AspNetCore.Http.IResult;
 
 namespace Http.Tests.Authentication;
@@ -23,7 +24,7 @@ internal sealed class BearerHost : IAsyncDisposable
     public BearerHost(Action<WebApplicationBuilder> authentication)
     {
         _authentication = authentication;
-        _host = new HttpTestHost(Map, static _ => { }, Configure);
+        _host = new HttpTestHost(Map, static services => services.AddYafApplication(static _ => { }), Configure);
     }
 
     public InProcessIssuer Issuer { get; } = new();
