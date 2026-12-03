@@ -12,8 +12,9 @@ namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
 /// gets the statement in front of its own text, and its reader skips that statement's result; a scalar command is run as such a reader and
 /// returns its own first value; a non-query command gets the statement in front, which adds no rows to its count. Before a
 /// <c>SaveChanges</c> batch it goes as a command of its own in the batch's transaction, because the provider reads the rows affected by
-/// position (plan 0018, research §6, deviation 3; ADR-0036). A command outside a transaction and a command of a migration are left as they
-/// are.
+/// position (plan 0018, research §6, deviation 3; ADR-0036). A command outside a transaction gets <c>SET TRANSACTION READ ONLY;</c> and the
+/// settings in front and runs in the implicit transaction of its batch, so it reads its tenant's rows and cannot write (04 §3). A command of
+/// a migration is left as it is.
 /// </summary>
 /// <remarks>
 /// One instance serves the contexts of one scope. It remembers the transaction it last sent the settings in and their values, and forgets
@@ -26,6 +27,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
     private const string BypassParameter = "@yaf_bypass_rls";
     private const string SetConfig =
         $"SELECT set_config('yaf.tenant_ids', {TenantIdsParameter}, true), set_config('yaf.bypass_rls', {BypassParameter}, true);";
+    private const string ReadOnly = "SET TRANSACTION READ ONLY;";
 
     private (DbTransaction Transaction, TenantSettings Settings)? _sent;
     private DbCommand? _prefixed;
@@ -42,7 +44,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
             return result;
         }
 
-        if (eventData.CommandSource != CommandSource.SaveChanges)
+        if (eventData.CommandSource != CommandSource.SaveChanges || command.Transaction is null)
         {
             Prefix(command, settings);
             _prefixed = command;
@@ -69,7 +71,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
             return result;
         }
 
-        if (eventData.CommandSource != CommandSource.SaveChanges)
+        if (eventData.CommandSource != CommandSource.SaveChanges || command.Transaction is null)
         {
             Prefix(command, settings);
             _prefixed = command;
@@ -220,16 +222,21 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         return Task.CompletedTask;
     }
 
-    // The settings the command has to send, or null when it is outside a transaction, belongs to a migration or the transaction has them.
+    // The settings the command has to send, or null when it belongs to a migration or the transaction has them. A command outside a
+    // transaction always sends them: its implicit transaction ends with it.
     private TenantSettings? Pending(DbCommand command, CommandEventData eventData)
     {
-        if (eventData.CommandSource == CommandSource.Migrations || command.Transaction is not { } transaction
-            || eventData.Context is not { } context)
+        if (eventData.CommandSource == CommandSource.Migrations || eventData.Context is not { } context)
         {
             return null;
         }
 
         var settings = TenantSettings.Of(context.GetService<IYafDbContextServices>().TenantScope);
+        if (command.Transaction is not { } transaction)
+        {
+            return settings;
+        }
+
         if (_sent is { } sent && ReferenceEquals(sent.Transaction, transaction) && sent.Settings == settings)
         {
             return null;
@@ -239,14 +246,14 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         return settings;
     }
 
-    // The constant statement in front of the command's own text, the values as parameters.
+    // The constant statements in front of the command's own text, the values as parameters; outside a transaction the access mode first.
     [SuppressMessage(
         "Security",
         "CA2100",
         Justification = "The prepended set_config statement is a constant, and the tenant values are passed as parameters, never in the text.")]
     private static void Prefix(DbCommand command, TenantSettings settings)
     {
-        command.CommandText = SetConfig + command.CommandText;
+        command.CommandText = (command.Transaction is null ? ReadOnly + SetConfig : SetConfig) + command.CommandText;
         AddParameters(command, settings);
     }
 
