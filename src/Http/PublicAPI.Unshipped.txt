@@ -1,4 +1,17 @@
 #nullable enable
+YAF.Http.Authentication.ExternalIdentity
+YAF.Http.Authentication.ExternalIdentity.<Clone>$() -> YAF.Http.Authentication.ExternalIdentity!
+YAF.Http.Authentication.ExternalIdentity.Claims.get -> System.Security.Claims.ClaimsPrincipal!
+YAF.Http.Authentication.ExternalIdentity.Claims.init -> void
+YAF.Http.Authentication.ExternalIdentity.Deconstruct(out string! Issuer, out string! Subject, out System.Security.Claims.ClaimsPrincipal! Claims) -> void
+YAF.Http.Authentication.ExternalIdentity.Equals(YAF.Http.Authentication.ExternalIdentity? other) -> bool
+YAF.Http.Authentication.ExternalIdentity.ExternalIdentity(string! Issuer, string! Subject, System.Security.Claims.ClaimsPrincipal! Claims) -> void
+YAF.Http.Authentication.ExternalIdentity.Issuer.get -> string!
+YAF.Http.Authentication.ExternalIdentity.Issuer.init -> void
+YAF.Http.Authentication.ExternalIdentity.Subject.get -> string!
+YAF.Http.Authentication.ExternalIdentity.Subject.init -> void
+YAF.Http.Authentication.IUserIdResolver
+YAF.Http.Authentication.IUserIdResolver.ResolveAsync(YAF.Http.Authentication.ExternalIdentity! identity, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Ids.UserId?>
 YAF.Http.Authentication.JwtAuthOptions
 YAF.Http.Authentication.JwtAuthOptions.Algorithms.get -> System.Collections.Generic.IList<string!>!
 YAF.Http.Authentication.JwtAuthOptions.Audiences.get -> System.Collections.Generic.IList<string!>!
@@ -41,6 +54,11 @@ YAF.Http.ProblemDetailsOptions.TypeBaseUri.set -> void
 YAF.Http.YafHttpBuilder
 YAF.Http.YafHttpBuilder.AddAuthentication() -> YAF.Http.YafHttpBuilder!
 YAF.Http.YafHttpExtensions
+override YAF.Http.Authentication.ExternalIdentity.Equals(object? obj) -> bool
+override YAF.Http.Authentication.ExternalIdentity.GetHashCode() -> int
+override YAF.Http.Authentication.ExternalIdentity.ToString() -> string!
+static YAF.Http.Authentication.ExternalIdentity.operator !=(YAF.Http.Authentication.ExternalIdentity? left, YAF.Http.Authentication.ExternalIdentity? right) -> bool
+static YAF.Http.Authentication.ExternalIdentity.operator ==(YAF.Http.Authentication.ExternalIdentity? left, YAF.Http.Authentication.ExternalIdentity? right) -> bool
 static YAF.Http.HttpResultMapper.ToAcceptedResponse<T>(YAF.Core.Results.Result<T> result, System.Func<T, System.Uri!>! location, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToCreatedResponse<T>(YAF.Core.Results.Result<T> result, System.Func<T, System.Uri!>! location, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToResponse(YAF.Core.Results.Result result, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
