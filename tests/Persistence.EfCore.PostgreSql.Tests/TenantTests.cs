@@ -38,7 +38,8 @@ public sealed class TenantTests(YafPostgreSqlFixture postgres) : IClassFixture<Y
             }),
             ct).AsTask();
 
-        await send.Should().ThrowAsync<InvalidOperationException>();
+        await send.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"A row of {nameof(CourseData)} belongs to another tenant than the execution context; the save is refused.");
         (await host.StoredAsync(id, ct))!.Title.Should().Be("Course");
         (await host.StoredAsync(foreign, ct)).Should().BeNull();
     }

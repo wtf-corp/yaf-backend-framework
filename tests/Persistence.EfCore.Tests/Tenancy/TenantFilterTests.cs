@@ -1,6 +1,8 @@
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
+using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Domain.Mementos;
@@ -10,7 +12,7 @@ using YAF.Testing;
 namespace Persistence.EfCore.Tests.Tenancy;
 
 // Npgsql over a connection string that is never opened: ToQueryString translates the query and lists its parameters, and no command reaches
-// a database. The elevation case is tested in T27, with the real elevation.
+// a database. The elevation case uses the real elevation, opened by a system actor.
 public sealed class TenantFilterTests
 {
     private const string UnusedConnection = "Host=localhost;Database=unused";
@@ -84,6 +86,37 @@ public sealed class TenantFilterTests
     }
 
     [Fact]
+    public async Task Query_InAnElevation_IsNotFiltered()
+    {
+        var tenant = TenantId.New();
+        using var provider = Build(FakeExecutionContext.ForSystem("test:elevation", tenant), withApplication: true);
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+
+        await using (await Elevate(scope))
+        {
+            var sql = context.Set<NoteData>().ToQueryString();
+
+            sql.Should().MatchRegex(@"@ef_filter__IsCrossTenant\w*='True'");
+        }
+    }
+
+    [Fact]
+    public async Task Query_AfterTheElevation_IsFilteredAgain()
+    {
+        var tenant = TenantId.New();
+        using var provider = Build(FakeExecutionContext.ForSystem("test:elevation", tenant), withApplication: true);
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+        await (await Elevate(scope)).DisposeAsync();
+
+        var sql = context.Set<NoteData>().ToQueryString();
+
+        sql.Should().MatchRegex(@"@ef_filter__IsCrossTenant\w*='False'")
+            .And.MatchRegex($@"@ef_filter__CurrentTenantId\w*='{tenant.Value}'");
+    }
+
+    [Fact]
     public void SoftDeletable_IsFilteredByDeletedAt()
     {
         using var provider = Build(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()), withApplication: true);
@@ -115,9 +148,13 @@ public sealed class TenantFilterTests
         scope.ServiceProvider.GetRequiredService<DbContextOptions<NoteContext>>(),
         scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
 
+    private static ValueTask<IAsyncDisposable> Elevate(IServiceScope scope) => scope.ServiceProvider.GetRequiredService<ITenantElevation>()
+        .CrossTenantAsync("test: read across tenants", TestContext.Current.CancellationToken);
+
+    // The elevation records its start and end, which needs logging and metrics.
     private static ServiceProvider Build(IExecutionContextAccessor accessor, bool withApplication)
     {
-        var services = new ServiceCollection();
+        var services = new ServiceCollection().AddLogging().AddSingleton<IMeterFactory>(_ => new MeterFactory());
         services.AddSingleton(accessor);
         services.AddSingleton(new TestClock().TimeProvider);
         if (withApplication)
@@ -127,6 +164,21 @@ public sealed class TenantFilterTests
 
         services.AddYafDbContext<NoteContext>(options => options.UseNpgsql(UnusedConnection));
         return services.BuildServiceProvider();
+    }
+
+    // The project has no Microsoft.Extensions.Diagnostics, so no AddMetrics: the recorder gets its meter from this factory.
+    private sealed class MeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options);
+            _meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose() => _meters.ForEach(meter => meter.Dispose());
     }
 
     private sealed class NoteData : AggregateData, ISoftDeletableMemento

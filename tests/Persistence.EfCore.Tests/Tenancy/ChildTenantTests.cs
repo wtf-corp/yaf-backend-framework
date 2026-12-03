@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,13 +95,29 @@ public sealed class ChildTenantTests
         scope.ServiceProvider.GetRequiredService<DbContextOptions<CartContext>>(),
         scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
 
+    // A refusal resolves the recorder, which needs logging and metrics.
     private static ServiceProvider Build(IExecutionContextAccessor accessor)
     {
-        var services = new ServiceCollection();
+        var services = new ServiceCollection().AddLogging().AddSingleton<IMeterFactory>(_ => new MeterFactory());
         services.AddSingleton(accessor);
         services.AddSingleton(new TestClock().TimeProvider);
         services.AddYafDbContext<CartContext>(options => options.UseNpgsql(UnusedConnection).AddInterceptors(new SuppressSave()));
         return services.BuildServiceProvider();
+    }
+
+    // The project has no Microsoft.Extensions.Diagnostics, so no AddMetrics: the recorder gets its meter from this factory.
+    private sealed class MeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options);
+            _meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose() => _meters.ForEach(meter => meter.Dispose());
     }
 
     private sealed class SuppressSave : SaveChangesInterceptor

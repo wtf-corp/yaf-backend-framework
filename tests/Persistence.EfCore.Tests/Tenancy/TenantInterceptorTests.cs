@@ -1,7 +1,11 @@
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Application;
+using YAF.Application.Authorization;
 using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 using YAF.Testing;
@@ -15,6 +19,7 @@ public sealed class TenantInterceptorTests
     private const string UnusedConnection = "Host=localhost;Database=unused";
 
     private readonly TestClock _clock = new();
+    private readonly List<SecurityEvent> _events = [];
 
     [Fact]
     public async Task Add_SetsTheContextsTenant()
@@ -124,15 +129,112 @@ public sealed class TenantInterceptorTests
             .And.NotContain(id.ToString());
     }
 
+    [Fact]
+    public async Task Update_ForeignTenant_InAnElevation_IsAllowed()
+    {
+        using var provider = Build(FakeExecutionContext.ForSystem("test:elevation", TenantId.New()));
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+        var foreign = TenantId.New().Value;
+        var note = new NoteData { Id = Guid.NewGuid(), Body = "first", TenantId = foreign };
+        context.Attach(note);
+
+        await using (await Elevate(scope))
+        {
+            note.Body = "second";
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        note.TenantId.Should().Be(foreign);
+        _events.Should().NotContain(securityEvent => securityEvent.Type == SecurityEventTypes.TenantViolation);
+    }
+
+    [Fact]
+    public void Delete_ForeignTenant_Throws()
+    {
+        using var provider = Build(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+        var note = new NoteData { Id = Guid.NewGuid(), Body = "first", TenantId = TenantId.New().Value };
+        context.Attach(note);
+
+        context.Remove(note);
+        var act = () => context.SaveChanges();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"A row of {nameof(NoteData)} belongs to another tenant*");
+    }
+
+    [Fact]
+    public async Task Refusal_RecordsATenantViolation()
+    {
+        using var provider = Build(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+        context.Add(new NoteData { Id = Guid.NewGuid(), Body = "first", TenantId = TenantId.New().Value });
+
+        var act = () => context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        _events.Should().ContainSingle().Which.Should().Match<SecurityEvent>(securityEvent =>
+            securityEvent.Type == SecurityEventTypes.TenantViolation
+            && securityEvent.Severity == SecurityEventSeverity.Critical
+            && securityEvent.Outcome == SecurityEventOutcome.Denied
+            && securityEvent.Resource == nameof(NoteData));
+    }
+
+    [Fact]
+    public async Task Add_InAnElevation_KeepsTheRowsTenant()
+    {
+        using var provider = Build(FakeExecutionContext.ForSystem("test:elevation", TenantId.New()));
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+        var foreign = TenantId.New().Value;
+        var note = new NoteData { Id = Guid.NewGuid(), Body = "first", TenantId = foreign };
+
+        await using (await Elevate(scope))
+        {
+            context.Add(note);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        note.TenantId.Should().Be(foreign);
+    }
+
+    [Fact]
+    public async Task Add_InAnElevation_WithoutATenant_Throws()
+    {
+        using var provider = Build(FakeExecutionContext.ForSystem("test:elevation", TenantId.New()));
+        using var scope = provider.CreateScope();
+        using var context = Context(scope);
+        var note = new NoteData { Id = Guid.NewGuid(), Body = "first" };
+
+        await using (await Elevate(scope))
+        {
+            context.Add(note);
+            var act = () => context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"A new row of {nameof(NoteData)} has no tenant*");
+        }
+
+        note.TenantId.Should().Be(Guid.Empty);
+        _events.Should().ContainSingle(securityEvent => securityEvent.Type == SecurityEventTypes.TenantViolation);
+    }
+
     private static NoteContext Context(IServiceScope scope) => new(
         scope.ServiceProvider.GetRequiredService<DbContextOptions<NoteContext>>(),
         scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
 
+    private static ValueTask<IAsyncDisposable> Elevate(IServiceScope scope) => scope.ServiceProvider.GetRequiredService<ITenantElevation>()
+        .CrossTenantAsync("test: write across tenants", TestContext.Current.CancellationToken);
+
+    // A refusal resolves the recorder, which needs logging and metrics; the sink collects what it records.
     private ServiceProvider Build(IExecutionContextAccessor accessor)
     {
-        var services = new ServiceCollection();
+        var services = new ServiceCollection().AddLogging().AddSingleton<IMeterFactory>(_ => new MeterFactory());
         services.AddSingleton(accessor);
         services.AddSingleton(_clock.TimeProvider);
+        services.AddSingleton<ISecurityEventSink>(new CollectingSink(_events));
+        services.AddYafApplication(_ => { });
         services.AddYafDbContext<NoteContext>(options => options.UseNpgsql(UnusedConnection).AddInterceptors(new SuppressSave()));
         return services.BuildServiceProvider();
     }
@@ -156,6 +258,26 @@ public sealed class TenantInterceptorTests
         public string Origin => "test";
 
         public IExecutionContext Current => this;
+    }
+
+    private sealed class CollectingSink(List<SecurityEvent> events) : ISecurityEventSink
+    {
+        public void Write(SecurityEvent securityEvent) => events.Add(securityEvent);
+    }
+
+    // The project has no Microsoft.Extensions.Diagnostics, so no AddMetrics: the recorder gets its meter from this factory.
+    private sealed class MeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options);
+            _meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose() => _meters.ForEach(meter => meter.Dispose());
     }
 
     private sealed class SuppressSave : SaveChangesInterceptor
