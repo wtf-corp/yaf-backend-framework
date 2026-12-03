@@ -24,6 +24,13 @@ public abstract class YafDbContext(DbContextOptions options, IYafDbContextServic
     /// <summary>Gets the services the context was created with.</summary>
     protected IYafDbContextServices Services { get; } = services ?? throw new ArgumentNullException(nameof(services));
 
+    // The three members the tenant filter reads (TenantFilters). EF Core evaluates them when a query runs, against the context that runs it.
+    internal bool IsCrossTenant => Services.TenantScope.IsCrossTenant;
+
+    internal Guid? CurrentTenantId => Services.TenantScope.TenantId?.Value;
+
+    internal Guid[] AdditionalTenantIds => [.. Services.TenantScope.AdditionalTenants.Select(tenant => tenant.Value)];
+
     /// <summary>
     /// Converts the typed members of the data classes declared in the derived context's assembly: a typed id to its <see cref="Guid"/>,
     /// a smart enumeration to its code and an enum to its name (both at most 64 characters), <c>Currency</c> to its code,

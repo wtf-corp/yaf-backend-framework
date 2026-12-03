@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore.Conventions;
+using YAF.Persistence.EfCore.Tenancy;
 
 namespace YAF.Persistence.EfCore;
 
@@ -16,6 +17,12 @@ public static class YafModelBuilderExtensions
     /// It maps every <c>Money</c>, <c>Period</c> and <c>DateRange</c> member of the model's entity types as a complex property, one
     /// column per component (<c>Price_Amount</c>, <c>Price_Currency</c>); a nullable member gets nullable columns. Without this call the
     /// model fails to build with an <see cref="InvalidOperationException"/>.
+    /// <para>
+    /// It adds the named query filter <c>tenant</c> to every entity type that implements <c>ITenantOwnedMemento</c>: a query returns the rows
+    /// of the execution context's tenant and of its additional tenants, or every row inside a cross-tenant elevation, and none when the context
+    /// has no tenant or there is no context. It adds <c>softDelete</c> to every entity type that implements <c>ISoftDeletableMemento</c>: a
+    /// query returns the rows whose <c>DeletedAt</c> is not set. Both apply to the root of a hierarchy.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -31,6 +38,7 @@ public static class YafModelBuilderExtensions
         ArgumentNullException.ThrowIfNull(modelBuilder);
         ArgumentNullException.ThrowIfNull(context);
         TypedMemberConventions.MapComplexTypes(modelBuilder);
+        TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);
     }
 }

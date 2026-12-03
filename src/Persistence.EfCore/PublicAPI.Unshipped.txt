@@ -43,6 +43,7 @@ YAF.Persistence.EfCore.OwnedEntityData.ModifiedBy.set -> void
 YAF.Persistence.EfCore.OwnedEntityData.OwnedEntityData() -> void
 YAF.Persistence.EfCore.IYafDbContextServices
 YAF.Persistence.EfCore.IYafDbContextServices.ExecutionContext.get -> YAF.Application.Context.IExecutionContextAccessor!
+YAF.Persistence.EfCore.IYafDbContextServices.TenantScope.get -> YAF.Application.Context.ITenantScope!
 YAF.Persistence.EfCore.IYafDbContextServices.TimeProvider.get -> System.TimeProvider!
 YAF.Persistence.EfCore.Paging.Page
 YAF.Persistence.EfCore.Paging.Page.Deconstruct(out int Offset, out int Limit) -> void

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Context;
 using YAF.Application.UnitOfWork;
+using YAF.Core.Ids;
 using YAF.Infrastructure;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Interceptors;
@@ -109,10 +110,44 @@ public static class YafDbContextServiceCollectionExtensions
     // Registered once per context type by AddYafDbContext; a registration of the context without it was made some other way.
     private sealed class Registered<TContext>;
 
-    private sealed class YafDbContextServices(IExecutionContextAccessor executionContext, TimeProvider timeProvider) : IYafDbContextServices
+    // The tenant scope is the one AddYafApplication registers, the last one as the container would resolve it; a host without it gets the
+    // accessor's view, so that a context needs no registered ITenantScope.
+    private sealed class YafDbContextServices(
+        IExecutionContextAccessor executionContext,
+        TimeProvider timeProvider,
+        IEnumerable<ITenantScope> tenantScopes) : IYafDbContextServices
     {
         public IExecutionContextAccessor ExecutionContext { get; } = executionContext;
 
+        public ITenantScope TenantScope { get; } = tenantScopes.LastOrDefault() ?? new AccessorTenantScope(executionContext);
+
         public TimeProvider TimeProvider { get; } = timeProvider;
+    }
+
+    // Reads the tenant and the additional tenants of the accessor's current context; no context, no tenant. Never cross-tenant.
+    private sealed class AccessorTenantScope(IExecutionContextAccessor accessor) : ITenantScope
+    {
+        private static readonly IReadOnlySet<TenantId> s_noTenants = new HashSet<TenantId>().AsReadOnly();
+
+        public TenantId? TenantId => Current?.TenantId;
+
+        public IReadOnlySet<TenantId> AdditionalTenants => Current?.AdditionalTenants ?? s_noTenants;
+
+        public bool IsCrossTenant => false;
+
+        private IExecutionContext? Current
+        {
+            get
+            {
+                try
+                {
+                    return accessor.Current;
+                }
+                catch (MissingExecutionContextException)
+                {
+                    return null;
+                }
+            }
+        }
     }
 }
