@@ -31,3 +31,16 @@ YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Initia
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.NewTenant() -> YAF.Core.Ids.TenantId
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.YafWebApplicationFactory(string! connectionName) -> void
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.ActAs(YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant) -> void
+YAF.Testing.Integration.Auth.TestAuth
+YAF.Testing.Integration.Auth.TestAuth.Privileges.get -> YAF.Testing.Integration.Auth.TestPrivilegeSource!
+YAF.Testing.Integration.Auth.TestAuth.User(YAF.Core.Ids.UserId user) -> YAF.Testing.Integration.Auth.TestAuthUser!
+YAF.Testing.Integration.Auth.TestAuthUser
+YAF.Testing.Integration.Auth.TestAuthUser.InTenant(YAF.Core.Ids.TenantId tenant) -> YAF.Testing.Integration.Auth.TestAuthUser!
+YAF.Testing.Integration.Auth.TestAuthUser.Revoke(params YAF.Application.Authorization.Permission![]! permissions) -> YAF.Testing.Integration.Auth.TestAuthUser!
+YAF.Testing.Integration.Auth.TestAuthUser.With(params YAF.Application.Authorization.Permission![]! permissions) -> YAF.Testing.Integration.Auth.TestAuthUser!
+YAF.Testing.Integration.Auth.TestAuthUser.With(System.Collections.Generic.IEnumerable<YAF.Application.Authorization.Permission!>! permissions) -> YAF.Testing.Integration.Auth.TestAuthUser!
+YAF.Testing.Integration.Auth.TestPrivilegeSource
+YAF.Testing.Integration.Auth.TestPrivilegeSource.Failing.get -> bool
+YAF.Testing.Integration.Auth.TestPrivilegeSource.Failing.set -> void
+YAF.Testing.Integration.Auth.TestPrivilegeSource.GetPermissionsAsync(YAF.Application.Context.Principal! principal, YAF.Core.Ids.TenantId tenant, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<YAF.Application.Authorization.PermissionGrant>!>
+YAF.Testing.Integration.Auth.TestPrivilegeSource.Lookups.get -> int
