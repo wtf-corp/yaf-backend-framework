@@ -17,7 +17,7 @@ partial class CourseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130100624_InitialTestModel";
+    public override string LastMigrationId => "20261203101330_LessonTenant";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -239,6 +239,10 @@ partial class CourseContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ModifiedBy")
                     .HasColumnType("uuid")
                     .HasColumnName("modified_by");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
 
                 b.Property<string>("Topic")
                     .IsRequired()
