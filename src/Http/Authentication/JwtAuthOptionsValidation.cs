@@ -5,8 +5,9 @@ namespace YAF.Http.Authentication;
 
 /// <summary>
 /// Refuses bearer settings that are unsafe or incomplete when the host starts (<c>09</c> §1 S3, §3): no authority, an authority that is
-/// not HTTPS outside Development, no audience, or an algorithm outside the asymmetric families. Every problem is reported, each naming its
-/// key.
+/// not HTTPS outside Development, no audience, an algorithm outside the asymmetric families, or two providers with one authority. The top
+/// level and each provider are checked alike; the top level may be left out when a provider is set. Every problem is reported, each naming
+/// its key.
 /// </summary>
 internal sealed class JwtAuthOptionsValidation(IHostEnvironment environment) : IValidateOptions<JwtAuthOptions>
 {
@@ -18,18 +19,15 @@ internal sealed class JwtAuthOptionsValidation(IHostEnvironment environment) : I
     public ValidateOptionsResult Validate(string? name, JwtAuthOptions options)
     {
         List<string> failures = [];
-        if (options.Authority is not { IsAbsoluteUri: true } authority)
+        Dictionary<string, string> authorities = new(StringComparer.Ordinal);
+        if (ProviderSelection.HasTopLevel(options))
         {
-            failures.Add($"{Section}:Authority must be set to the absolute address of the identity provider.");
-        }
-        else if (authority.Scheme != Uri.UriSchemeHttps && !environment.IsDevelopment())
-        {
-            failures.Add($"{Section}:Authority must be an HTTPS address outside Development, so that the signing keys are read over HTTPS.");
+            CheckProvider(Section, options.Authority, options.Audiences, authorities, failures);
         }
 
-        if (!options.Audiences.Any(audience => !string.IsNullOrWhiteSpace(audience)))
+        foreach (var (provider, settings) in options.Providers)
         {
-            failures.Add($"{Section}:Audiences must name at least one audience.");
+            CheckProvider(ProviderSelection.SectionOf(provider), settings.Authority, settings.Audiences, authorities, failures);
         }
 
         var refused = options.Algorithms.Where(algorithm => !s_asymmetric.Contains(algorithm, StringComparer.Ordinal)).ToList();
@@ -41,5 +39,28 @@ internal sealed class JwtAuthOptionsValidation(IHostEnvironment environment) : I
         }
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    // `authorities` maps each authority seen so far, compared as ProviderSelection compares an issuer, to the section that set it.
+    private void CheckProvider(string section, Uri? authority, IList<string> audiences, Dictionary<string, string> authorities, List<string> failures)
+    {
+        if (authority is not { IsAbsoluteUri: true })
+        {
+            failures.Add($"{section}:Authority must be set to the absolute address of the identity provider.");
+        }
+        else if (authority.Scheme != Uri.UriSchemeHttps && !environment.IsDevelopment())
+        {
+            failures.Add($"{section}:Authority must be an HTTPS address outside Development, so that the signing keys are read over HTTPS.");
+        }
+        else if (!authorities.TryAdd(ProviderSelection.Normalize(authority.AbsoluteUri), section))
+        {
+            var other = authorities[ProviderSelection.Normalize(authority.AbsoluteUri)];
+            failures.Add($"{section}:Authority is also the value of {other}:Authority; the issuer of a token could not select one of them.");
+        }
+
+        if (!audiences.Any(audience => !string.IsNullOrWhiteSpace(audience)))
+        {
+            failures.Add($"{section}:Audiences must name at least one audience.");
+        }
     }
 }
