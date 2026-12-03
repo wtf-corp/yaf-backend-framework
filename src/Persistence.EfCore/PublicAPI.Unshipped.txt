@@ -30,6 +30,10 @@ YAF.Persistence.EfCore.Conventions.TypedIdConverter<TId>.TypedIdConverter() -> v
 YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
+YAF.Persistence.EfCore.Migrator.IDatabaseMigrator<TContext>
+YAF.Persistence.EfCore.Migrator.IDatabaseMigrator<TContext>.MigrateAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Persistence.EfCore.Migrator.MigratorWorker<TDbContext>
+YAF.Persistence.EfCore.Migrator.MigratorWorker<TDbContext>.MigratorWorker(YAF.Persistence.EfCore.Migrator.IDatabaseMigrator<TDbContext!>! migrator, Microsoft.Extensions.Hosting.IHostApplicationLifetime! lifetime, Microsoft.Extensions.Logging.ILogger<YAF.Persistence.EfCore.Migrator.MigratorWorker<TDbContext!>!>! logger) -> void
 YAF.Persistence.EfCore.OwnedEntityData
 YAF.Persistence.EfCore.OwnedEntityData.CreatedAt.get -> System.DateTimeOffset
 YAF.Persistence.EfCore.OwnedEntityData.CreatedAt.set -> void
