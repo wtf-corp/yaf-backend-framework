@@ -7,7 +7,10 @@ namespace YAF.Testing;
 /// An execution context for application tests, which is also its own accessor: pass it where a handler or middleware takes an
 /// <see cref="IExecutionContext"/> or an <see cref="IExecutionContextAccessor"/>. Its origin is <c>test</c>.
 /// </summary>
-/// <remarks>The context is immutable; <see cref="WithCorrelation"/> returns a copy.</remarks>
+/// <remarks>
+/// The context is immutable; <see cref="WithCorrelation"/>, <see cref="WithActor"/>, <see cref="WithoutTenant"/> and
+/// <see cref="WithAdditionalTenants"/> return a copy.
+/// </remarks>
 /// <example>
 /// <code>
 /// var context = FakeExecutionContext.ForUser(UserId.New(), TenantId.New());
@@ -18,12 +21,14 @@ public sealed class FakeExecutionContext : IExecutionContext, IExecutionContextA
 {
     private static readonly IReadOnlySet<TenantId> s_noTenants = new HashSet<TenantId>().AsReadOnly();
 
-    private FakeExecutionContext(TenantId? tenantId, Principal actor, PrincipalRef? initiator, CorrelationId correlationId)
+    private FakeExecutionContext(
+        TenantId? tenantId, Principal actor, PrincipalRef? initiator, CorrelationId correlationId, IReadOnlySet<TenantId>? additionalTenants = null)
     {
         TenantId = tenantId;
         Actor = actor;
         Initiator = initiator;
         CorrelationId = correlationId;
+        AdditionalTenants = additionalTenants ?? s_noTenants;
     }
 
     /// <inheritdoc/>
@@ -41,8 +46,8 @@ public sealed class FakeExecutionContext : IExecutionContext, IExecutionContextA
     /// <summary>Gets <see langword="null"/>: a fake context has no trace parent.</summary>
     public string? TraceParent => null;
 
-    /// <summary>Gets an empty set: a fake context grants no widened read scope.</summary>
-    public IReadOnlySet<TenantId> AdditionalTenants => s_noTenants;
+    /// <summary>Gets the tenants <see cref="WithAdditionalTenants"/> set; otherwise an empty set.</summary>
+    public IReadOnlySet<TenantId> AdditionalTenants { get; }
 
     /// <summary>Gets <see langword="null"/>: a fake context carries no idempotency key.</summary>
     public string? IdempotencyKey => null;
@@ -72,5 +77,32 @@ public sealed class FakeExecutionContext : IExecutionContext, IExecutionContextA
     /// <summary>Returns a copy of this context with another correlation id.</summary>
     /// <param name="id">The correlation id of the copy.</param>
     /// <returns>The copy; this context is unchanged.</returns>
-    public FakeExecutionContext WithCorrelation(CorrelationId id) => new(TenantId, Actor, Initiator, id);
+    public FakeExecutionContext WithCorrelation(CorrelationId id) => new(TenantId, Actor, Initiator, id, AdditionalTenants);
+
+    /// <summary>
+    /// Returns a copy of this context with another actor, such as <see cref="Principal.Anonymous"/>, a service, or a user with authentication
+    /// methods.
+    /// </summary>
+    /// <param name="actor">The actor of the copy.</param>
+    /// <returns>The copy; this context is unchanged.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="actor"/> is <see langword="null"/>.</exception>
+    public FakeExecutionContext WithActor(Principal actor)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        return new(TenantId, actor, Initiator, CorrelationId, AdditionalTenants);
+    }
+
+    /// <summary>Returns a copy of this context that works for no tenant.</summary>
+    /// <returns>The copy, whose <see cref="TenantId"/> is <see langword="null"/>; this context is unchanged.</returns>
+    public FakeExecutionContext WithoutTenant() => new(null, Actor, Initiator, CorrelationId, AdditionalTenants);
+
+    /// <summary>Returns a copy of this context that may also read the data of <paramref name="tenants"/>, as a widened read scope.</summary>
+    /// <param name="tenants">The additional tenants of the copy; they replace any this context has.</param>
+    /// <returns>The copy; this context is unchanged.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="tenants"/> is <see langword="null"/>.</exception>
+    public FakeExecutionContext WithAdditionalTenants(params TenantId[] tenants)
+    {
+        ArgumentNullException.ThrowIfNull(tenants);
+        return new(TenantId, Actor, Initiator, CorrelationId, new HashSet<TenantId>(tenants).AsReadOnly());
+    }
 }

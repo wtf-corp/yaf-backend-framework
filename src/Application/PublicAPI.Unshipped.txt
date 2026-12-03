@@ -135,10 +135,13 @@ static YAF.Application.Context.Principal.Anonymous.get -> YAF.Application.Contex
 static YAF.Application.Context.Principal.Service(string! name) -> YAF.Application.Context.Principal!
 static YAF.Application.Context.Principal.System(string! reason) -> YAF.Application.Context.Principal!
 static YAF.Application.Context.Principal.User(YAF.Core.Ids.UserId id) -> YAF.Application.Context.Principal!
+static YAF.Application.Context.Principal.User(YAF.Core.Ids.UserId id, System.Collections.Generic.IReadOnlyList<string!>! authenticationMethods, string? authenticationContext) -> YAF.Application.Context.Principal!
 static YAF.Application.Context.PrincipalRef.operator !=(YAF.Application.Context.PrincipalRef? left, YAF.Application.Context.PrincipalRef? right) -> bool
 static YAF.Application.Context.PrincipalRef.operator ==(YAF.Application.Context.PrincipalRef? left, YAF.Application.Context.PrincipalRef? right) -> bool
 YAF.Application.Context.ExecutionContextSeed
 YAF.Application.Context.ExecutionContextSeed.<Clone>$() -> YAF.Application.Context.ExecutionContextSeed!
+YAF.Application.Context.ExecutionContextSeed.AdditionalTenants.get -> System.Collections.Generic.IReadOnlySet<YAF.Core.Ids.TenantId>!
+YAF.Application.Context.ExecutionContextSeed.AdditionalTenants.init -> void
 YAF.Application.Context.ExecutionContextSeed.Actor.get -> YAF.Application.Context.Principal!
 YAF.Application.Context.ExecutionContextSeed.Actor.init -> void
 YAF.Application.Context.ExecutionContextSeed.CorrelationId.get -> YAF.Core.Ids.CorrelationId
@@ -163,11 +166,17 @@ YAF.Application.Context.IExecutionContext.TenantId.get -> YAF.Core.Ids.TenantId?
 YAF.Application.Context.IExecutionContext.TraceParent.get -> string?
 YAF.Application.Context.IExecutionContextAccessor
 YAF.Application.Context.IExecutionContextAccessor.Current.get -> YAF.Application.Context.IExecutionContext!
+YAF.Application.Context.ITenantScope
+YAF.Application.Context.ITenantScope.AdditionalTenants.get -> System.Collections.Generic.IReadOnlySet<YAF.Core.Ids.TenantId>!
+YAF.Application.Context.ITenantScope.IsCrossTenant.get -> bool
+YAF.Application.Context.ITenantScope.TenantId.get -> YAF.Core.Ids.TenantId?
 YAF.Application.Context.MissingExecutionContextException
 YAF.Application.Context.MissingExecutionContextException.MissingExecutionContextException() -> void
 YAF.Application.Context.MissingExecutionContextException.MissingExecutionContextException(string! message) -> void
 YAF.Application.Context.MissingExecutionContextException.MissingExecutionContextException(string! message, System.Exception! innerException) -> void
 YAF.Application.Context.Principal
+YAF.Application.Context.Principal.AuthenticationContext.get -> string?
+YAF.Application.Context.Principal.AuthenticationMethods.get -> System.Collections.Generic.IReadOnlyList<string!>!
 YAF.Application.Context.Principal.Kind.get -> YAF.Application.Context.PrincipalKind
 YAF.Application.Context.Principal.Name.get -> string?
 YAF.Application.Context.Principal.UserId.get -> YAF.Core.Ids.UserId?

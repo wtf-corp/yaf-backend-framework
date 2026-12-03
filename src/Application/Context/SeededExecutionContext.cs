@@ -6,8 +6,6 @@ namespace YAF.Application.Context;
 /// <summary>The execution context an entry point established from its seed, with the trace parent of the activity current at that time.</summary>
 internal sealed class SeededExecutionContext(ExecutionContextSeed seed) : IExecutionContext
 {
-    private static readonly IReadOnlySet<TenantId> s_noTenants = new HashSet<TenantId>().AsReadOnly();
-
     public TenantId? TenantId => seed.TenantId;
 
     public Principal Actor => seed.Actor;
@@ -18,7 +16,7 @@ internal sealed class SeededExecutionContext(ExecutionContextSeed seed) : IExecu
 
     public string? TraceParent { get; } = Activity.Current?.Id;
 
-    public IReadOnlySet<TenantId> AdditionalTenants => s_noTenants;
+    public IReadOnlySet<TenantId> AdditionalTenants { get; } = new HashSet<TenantId>(seed.AdditionalTenants).AsReadOnly();
 
     public string? IdempotencyKey => null;
 

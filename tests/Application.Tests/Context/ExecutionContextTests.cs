@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using YAF.Application;
 using YAF.Application.Context;
 using YAF.Core.Ids;
+using YAF.Testing;
 
 namespace Application.Tests.Context;
 
@@ -9,6 +12,7 @@ public sealed class ExecutionContextTests
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("8f0c2f51-7b0e-4d43-9a43-2d7f6b8f0a01"));
     private static readonly UserId s_user = UserId.From(Guid.Parse("3a3e9c7d-1f6b-4c55-8d0e-6a2b9f4e1c02"));
     private static readonly CorrelationId s_correlation = CorrelationId.From(Guid.Parse("b5d1e2f3-0a4c-4e6b-9c7d-1e2f3a4b5c03"));
+    private static readonly TenantId s_other = TenantId.From(Guid.Parse("8f0c2f51-7b0e-4d43-9a43-2d7f6b8f0a04"));
 
     [Fact]
     public void Current_WithoutAScope_ThrowsMissingExecutionContext()
@@ -87,5 +91,101 @@ public sealed class ExecutionContextTests
         principal.Kind.Should().Be(PrincipalKind.User);
         principal.UserId.Should().Be(s_user);
         principal.Name.Should().BeNull();
+        principal.AuthenticationMethods.Should().BeEmpty();
+        principal.AuthenticationContext.Should().BeNull();
     }
+
+    [Fact]
+    public void User_WithMethods_KeepsThem()
+    {
+        var methods = new List<string> { "pwd", "otp" };
+
+        var principal = Principal.User(s_user, methods, "urn:example:acr:2");
+        methods.Add("hwk");
+
+        principal.Kind.Should().Be(PrincipalKind.User);
+        principal.UserId.Should().Be(s_user);
+        principal.AuthenticationMethods.Should().Equal("pwd", "otp");
+        principal.AuthenticationContext.Should().Be("urn:example:acr:2");
+    }
+
+    [Fact]
+    public void Seed_AdditionalTenants_ReachTheContext()
+    {
+        var accessor = new ExecutionContextScope();
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http") { AdditionalTenants = new HashSet<TenantId> { s_other } };
+
+        using (accessor.Begin(seed))
+        {
+            accessor.Current.AdditionalTenants.Should().BeEquivalentTo([s_other]);
+        }
+    }
+
+    [Fact]
+    public void AddYafApplication_RegistersTheScopedAccessor()
+    {
+        using var provider = Build(new ServiceCollection());
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var accessor = first.ServiceProvider.GetRequiredService<IExecutionContextAccessor>();
+
+        accessor.Should().BeOfType<ExecutionContextScope>();
+        first.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Should().BeSameAs(accessor);
+        second.ServiceProvider.GetRequiredService<IExecutionContextAccessor>().Should().NotBeSameAs(accessor);
+    }
+
+    [Fact]
+    public void AddYafApplication_KeepsAnAccessorTheHostRegisteredFirst()
+    {
+        var fake = FakeExecutionContext.ForUser(s_user, s_tenant);
+        using var provider = Build(new ServiceCollection().AddSingleton<IExecutionContextAccessor>(fake));
+        using var scope = provider.CreateScope();
+
+        var accessor = scope.ServiceProvider.GetRequiredService<IExecutionContextAccessor>();
+
+        accessor.Should().BeSameAs(fake);
+    }
+
+    [Fact]
+    public void TenantScope_ReadsTheContext()
+    {
+        using var provider = Build(new ServiceCollection());
+        using var scope = provider.CreateScope();
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http") { AdditionalTenants = new HashSet<TenantId> { s_other } };
+
+        using var context = scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed);
+        var tenantScope = scope.ServiceProvider.GetRequiredService<ITenantScope>();
+
+        (tenantScope.TenantId, tenantScope.IsCrossTenant).Should().Be((s_tenant, false));
+        tenantScope.AdditionalTenants.Should().BeEquivalentTo([s_other]);
+    }
+
+    [Fact]
+    public void TenantScope_WithoutAContext_HasNoTenant()
+    {
+        using var provider = Build(new ServiceCollection());
+        using var scope = provider.CreateScope();
+
+        var tenantScope = scope.ServiceProvider.GetRequiredService<ITenantScope>();
+
+        (tenantScope.TenantId, tenantScope.IsCrossTenant).Should().Be(((TenantId?)null, false));
+        tenantScope.AdditionalTenants.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TenantScope_ReadsAnAccessorTheHostRegistered()
+    {
+        var fake = FakeExecutionContext.ForUser(s_user, s_tenant);
+        var services = new ServiceCollection().AddYafApplication(_ => { }).AddSingleton<IExecutionContextAccessor>(fake);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        var tenantScope = scope.ServiceProvider.GetRequiredService<ITenantScope>();
+
+        tenantScope.TenantId.Should().Be(s_tenant);
+    }
+
+    private static ServiceProvider Build(IServiceCollection services) =>
+        services.AddYafApplication(_ => { }).BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 }

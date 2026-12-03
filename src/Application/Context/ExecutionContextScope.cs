@@ -14,6 +14,7 @@ internal sealed class ExecutionContextScope : IExecutionContextAccessor, IExecut
     {
         ArgumentNullException.ThrowIfNull(seed);
         ArgumentNullException.ThrowIfNull(seed.Actor);
+        ArgumentNullException.ThrowIfNull(seed.AdditionalTenants);
         ArgumentException.ThrowIfNullOrWhiteSpace(seed.Origin);
         var context = new SeededExecutionContext(seed);
         if (Interlocked.Exchange(ref _begun, 1) != 0)

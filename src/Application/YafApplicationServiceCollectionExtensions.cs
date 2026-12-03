@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Authorization;
+using YAF.Application.Context;
 using YAF.Application.Errors;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
@@ -30,6 +31,12 @@ public static class YafApplicationServiceCollectionExtensions
     /// must register logging and metrics, as every .NET host builder does; a host without them, or with an <see cref="ISecurityEventSink"/> and no
     /// <c>AddYafInfrastructure</c>, does not start. <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered
     /// yet. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events are still published through YAF's dispatcher.
+    /// <para>
+    /// It registers, per scope and each only when none is registered yet, the scope that an entry point begins the execution context in, as the
+    /// <see cref="IExecutionContextAccessor"/>, and the <see cref="ITenantScope"/>. An accessor the host registered first is kept; the tenant
+    /// scope reads whichever accessor the container resolves. A scope that no entry point began has no context: reading
+    /// <see cref="IExecutionContextAccessor.Current"/> throws <see cref="MissingExecutionContextException"/>, and the tenant scope has no tenant.
+    /// </para>
     /// <para>
     /// It registers the <see cref="IPermissionEvaluator"/> (per scope) over the app's <see cref="IPrivilegeSource"/>, which denies every check while no
     /// source is registered, and the <see cref="IPrivilegeCacheInvalidator"/> of its cache.
@@ -69,6 +76,10 @@ public static class YafApplicationServiceCollectionExtensions
             services.AddSingleton<IHostedService, ErrorCatalogStartupCheck>();
             services.AddSingleton<IHostedService, SecurityEventStartupCheck>();
             services.TryAddScoped<ISecurityEventRecorder, DefaultSecurityEventRecorder>();
+            services.TryAddScoped<ExecutionContextScope>();
+            services.TryAddScoped<IExecutionContextAccessor>(provider => provider.GetRequiredService<ExecutionContextScope>());
+            services.TryAddScoped<IExecutionContextScopeFactory>(provider => provider.GetRequiredService<ExecutionContextScope>());
+            services.TryAddScoped<ITenantScope, TenantScope>();
             services.AddSingleton<IPipelineDescriptor>(_ => registrations.Pipeline.Build());
             services.AddScoped<Dispatcher>();
             services.AddScoped<IDispatcher>(provider => provider.GetRequiredService<Dispatcher>());
