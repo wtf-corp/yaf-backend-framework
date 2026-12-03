@@ -8,15 +8,17 @@ namespace YAF.Testing;
 /// reference only inner layers and nothing references an Api assembly, that domain assemblies reference only <c>YAF.Core</c>,
 /// <c>YAF.Domain</c> and <c>System.*</c>, and that only test assemblies reference a <c>YAF.Testing</c> package. It also checks the shape of
 /// the classes the assemblies declare: aggregate roots have no public constructor and no public setter; domain events are records named
-/// with a past-tense verb that carry no aggregate type; handlers, validators, repositories and middleware are <c>internal sealed</c>.
+/// with a past-tense verb that carry no aggregate type; handlers, validators, repositories and middleware are <c>internal sealed</c>; every request type carries exactly one authorization marker:
+/// <c>[RequiresPermission]</c>, <c>[UserScoped]</c>, <c>[SystemOnly]</c> or <c>[AllowAnonymousRequest]</c>.
 /// </summary>
 /// <remarks>
 /// A layer is the last part of an assembly's name: <c>.Domain</c>, <c>.Application</c>, <c>.Infrastructure</c> or <c>.Api</c>, from the
 /// inside out. A test assembly's name ends in <c>Tests</c>. Only references the compiled assembly records count: those whose types it uses.
 /// A class is recognised by the YAF contract it implements, also through a base class (<c>IAggregateRoot</c>, <c>IDomainEvent</c>, the
-/// handler interfaces, <c>IValidator&lt;T&gt;</c>, <c>IRequestMiddleware&lt;TRequest, TResult&gt;</c>), and a repository by a name ending
+/// handler interfaces, <c>IValidator&lt;T&gt;</c>, <c>IRequestMiddleware&lt;TRequest, TResult&gt;</c>, <c>IRequest&lt;TResult&gt;</c>,
+/// <c>IStreamQuery&lt;TItem&gt;</c>), and a repository by a name ending
 /// in <c>Repository</c>. A past-tense name ends in <c>ed</c> or in one of a short list of irregular forms. Abstract classes are bases and
-/// are not checked as events, handlers, validators, repositories or middleware. Middleware in one of YAF's own packages may be public, so
+/// are not checked as events, handlers, validators, repositories, middleware or requests. Middleware in one of YAF's own packages may be public, so
 /// that an app can name it when it orders its pipeline; an app assembly such as <c>YAF.Contoso</c> is checked like any other.
 /// </remarks>
 public sealed class YafArchitectureRuleSet
@@ -50,6 +52,7 @@ public sealed class YafArchitectureRuleSet
         .. ShapeRules.Aggregates(_architecture),
         .. ShapeRules.DomainEvents(_architecture),
         .. ShapeRules.InternalSealed(_architecture),
+        .. AuthorizationRules.OneMarker(_architecture),
         .. ReferenceRules.TestingReferences(_architecture),
     ];
 }
