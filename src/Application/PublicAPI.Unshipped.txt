@@ -332,6 +332,10 @@ YAF.Application.Authorization.PrivilegeCacheOptions.MaxEntries.set -> void
 YAF.Application.Authorization.PrivilegeCacheOptions.PrivilegeCacheOptions() -> void
 YAF.Application.Authorization.PrivilegeCacheOptions.StaleOnError.get -> System.TimeSpan
 YAF.Application.Authorization.PrivilegeCacheOptions.StaleOnError.set -> void
+YAF.Application.Authorization.StepUpOptions
+YAF.Application.Authorization.StepUpOptions.RequiredAcr.get -> System.Collections.Generic.IList<string!>!
+YAF.Application.Authorization.StepUpOptions.RequiredAmr.get -> System.Collections.Generic.IList<string!>!
+YAF.Application.Authorization.StepUpOptions.StepUpOptions() -> void
 YAF.Application.Authorization.AuthorizationMiddleware<TRequest, TResult>
-YAF.Application.Authorization.AuthorizationMiddleware<TRequest, TResult>.AuthorizationMiddleware(YAF.Application.Context.IExecutionContextAccessor! accessor, YAF.Application.Authorization.IPermissionEvaluator! evaluator, YAF.Application.Authorization.ICapabilityProvider! capabilities, YAF.Application.Security.ISecurityEventRecorder! recorder, System.Diagnostics.Metrics.IMeterFactory! meterFactory) -> void
+YAF.Application.Authorization.AuthorizationMiddleware<TRequest, TResult>.AuthorizationMiddleware(YAF.Application.Context.IExecutionContextAccessor! accessor, YAF.Application.Authorization.IPermissionEvaluator! evaluator, YAF.Application.Authorization.ICapabilityProvider! capabilities, YAF.Application.Security.ISecurityEventRecorder! recorder, System.Diagnostics.Metrics.IMeterFactory! meterFactory, Microsoft.Extensions.Options.IOptions<YAF.Application.Authorization.StepUpOptions!>! stepUp) -> void
 YAF.Application.Authorization.AuthorizationMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
