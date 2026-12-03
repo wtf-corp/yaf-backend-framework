@@ -23,6 +23,12 @@ public static class YafModelBuilderExtensions
     /// has no tenant or there is no context. It adds <c>softDelete</c> to every entity type that implements <c>ISoftDeletableMemento</c>: a
     /// query returns the rows whose <c>DeletedAt</c> is not set. Both apply to the root of a hierarchy.
     /// </para>
+    /// <para>
+    /// It gives every entity type that implements <c>IOwnedEntityMemento</c>, a child of an aggregate, the shadow property <c>TenantId</c>
+    /// (column <c>tenant_id</c> under the PostgreSQL naming convention) and the <c>tenant</c> filter on it; an owned child is filtered through its
+    /// owner. Persistence fills it with the execution context's tenant when the row is added. The child's data class has no such member, so
+    /// add the column to the table in a migration.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
