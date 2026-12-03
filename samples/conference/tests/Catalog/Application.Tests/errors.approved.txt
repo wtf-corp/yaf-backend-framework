@@ -6,6 +6,13 @@ catalog.create_session_validator.unknown_format | Validation | The format is not
 catalog.session.capacity_out_of_range | Validation | A session needs room for at least one attendee.
 catalog.session.not_found | NotFound | The session was not found.
 catalog.session.title_required | Validation | A session needs a title.
+core.authorization.forbidden | Forbidden | You are not allowed to do this.
+core.authorization.step_up_required | Unauthenticated | Sign in again with a stronger method to do this.
+core.authorization.system_actor | Forbidden | The service cannot send a request on a user's behalf.
+core.authorization.system_only | Forbidden | This request can only be sent by the service itself.
+core.authorization.tenant_required | Validation | This request needs a tenant.
+core.authorization.unauthenticated | Unauthenticated | Sign in to do this.
+core.authorization.undeclared | Forbidden | This request declares no access rule and is refused.
 core.concurrency.conflict | Conflict | The resource was changed by someone else. Reload it and try again.
 core.currency.unknown | Validation | '{Code}' is not an ISO 4217 currency code.
 core.date_range.end_before_start | Validation | A date range cannot end before it starts.
