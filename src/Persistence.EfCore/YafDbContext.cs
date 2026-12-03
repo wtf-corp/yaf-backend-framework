@@ -8,8 +8,6 @@ namespace YAF.Persistence.EfCore;
 /// Register the derived context with <see cref="YafDbContextServiceCollectionExtensions.AddYafDbContext{TContext}"/>, which says when its
 /// model fails to build, and call <see cref="YafModelBuilderExtensions.ApplyYafModel"/> last in <see cref="DbContext.OnModelCreating"/>.
 /// </remarks>
-/// <param name="options">The options of the derived context, as dependency injection gives them.</param>
-/// <param name="services">The services the context needs.</param>
 /// <example>
 /// <code language="csharp">
 /// internal sealed class CatalogDbContext(DbContextOptions&lt;CatalogDbContext&gt; options, IYafDbContextServices services)
@@ -19,10 +17,22 @@ namespace YAF.Persistence.EfCore;
 /// }
 /// </code>
 /// </example>
-public abstract class YafDbContext(DbContextOptions options, IYafDbContextServices services) : DbContext(options)
+public abstract class YafDbContext : DbContext
 {
+    /// <summary>Creates the context; every save of it runs in a transaction, also a save of one statement.</summary>
+    /// <param name="options">The options of the derived context, as dependency injection gives them.</param>
+    /// <param name="services">The services the context needs.</param>
+    protected YafDbContext(DbContextOptions options, IYafDbContextServices services)
+        : base(options)
+    {
+        Services = services ?? throw new ArgumentNullException(nameof(services));
+
+        // No store command runs outside a transaction (04 §3): a transaction-local setting sent before a save needs one (research §13).
+        Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
+    }
+
     /// <summary>Gets the services the context was created with.</summary>
-    protected IYafDbContextServices Services { get; } = services ?? throw new ArgumentNullException(nameof(services));
+    protected IYafDbContextServices Services { get; }
 
     // The three members the tenant filter reads (TenantFilters). EF Core evaluates them when a query runs, against the context that runs it.
     internal bool IsCrossTenant => Services.TenantScope.IsCrossTenant;
