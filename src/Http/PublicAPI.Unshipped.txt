@@ -80,6 +80,7 @@ static YAF.Http.HttpResultMapper.ToResponse<T>(YAF.Core.Results.Result<T> result
 static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
 static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder, System.Action<YAF.Http.YafHttpBuilder!>! configure) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
 static YAF.Http.YafHttpExtensions.UseYafHttp(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+static readonly YAF.Http.HttpErrors.InvalidToken -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.MalformedRequest -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.MalformedTenant -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.TenantMismatch -> YAF.Core.Results.ErrorDescriptor!

@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -25,7 +27,8 @@ internal sealed class ExecutionContextMiddleware(
 
     /// <summary>
     /// Registers the middleware, <see cref="PrincipalFactory"/> (which asks an <see cref="IUserIdResolver"/> the app registered),
-    /// <see cref="TenantResolution"/> and the authorization services that <c>UseYafHttp</c> installs after it. Calling it again changes
+    /// <see cref="TenantResolution"/>, the authorization services that <c>UseYafHttp</c> installs after it, with
+    /// <see cref="AuthorizationResultHandler"/>, and <see cref="BearerEvents"/> as the events of every bearer scheme. Calling it again changes
     /// nothing.
     /// </summary>
     public static void Register(IHostApplicationBuilder builder)
@@ -39,6 +42,9 @@ internal sealed class ExecutionContextMiddleware(
         services.AddSingleton<PrincipalFactory>();
         TenantResolution.Register(builder);
         services.AddAuthorization();
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuthorizationResultHandler>();
+        services.AddScoped<BearerEvents>();
+        services.ConfigureAll<JwtBearerOptions>(options => options.EventsType = typeof(BearerEvents));
         services.AddScoped<ExecutionContextMiddleware>();
     }
 

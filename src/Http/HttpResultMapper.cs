@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Application.Authorization;
 using YAF.Core.Results;
 using HttpResult = Microsoft.AspNetCore.Http.IResult;
 
@@ -14,7 +15,9 @@ namespace YAF.Http;
 /// A success is <c>200</c> with the value as the body, <c>204</c> for a <see cref="Result"/>, or <c>201</c> or <c>202</c> with a
 /// <c>Location</c> header and the value as the body through <see cref="ToCreatedResponse{T}"/> and <see cref="ToAcceptedResponse{T}"/>.
 /// A failure, including a <see langword="default"/> result, is the problem document of the <see cref="IProblemDetailsMapper"/> that
-/// <see cref="YafHttpExtensions.AddYafHttp(Microsoft.Extensions.Hosting.IHostApplicationBuilder)"/> registers, with its status.
+/// <see cref="YafHttpExtensions.AddYafHttp(Microsoft.Extensions.Hosting.IHostApplicationBuilder)"/> registers, with its status. A failure
+/// that carries <see cref="AuthorizationErrors.StepUpRequired"/> is <c>401</c> with
+/// <c>WWW-Authenticate: Bearer error="insufficient_user_authentication"</c>.
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -81,6 +84,14 @@ public static class HttpResultMapper
         return result.IsSuccess ? TypedResults.Accepted(location(result.Value), result.Value) : Problem(result.Errors, httpContext);
     }
 
-    private static ProblemHttpResult Problem(IReadOnlyList<Error> errors, HttpContext httpContext) =>
-        TypedResults.Problem(httpContext.RequestServices.GetRequiredService<IProblemDetailsMapper>().Map(errors, httpContext));
+    private static ProblemHttpResult Problem(IReadOnlyList<Error> errors, HttpContext httpContext)
+    {
+        // 09 §3: a refused step-up tells the client to sign in again with a stronger method.
+        if (errors.Any(error => error.Code == AuthorizationErrors.StepUpRequired.Code))
+        {
+            httpContext.Response.Headers.WWWAuthenticate = "Bearer error=\"insufficient_user_authentication\"";
+        }
+
+        return TypedResults.Problem(httpContext.RequestServices.GetRequiredService<IProblemDetailsMapper>().Map(errors, httpContext));
+    }
 }
