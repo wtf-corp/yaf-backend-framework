@@ -55,17 +55,17 @@ internal sealed class UnitOfWorkHost : IDisposable
             .SingleOrDefaultAsync(data => data.Id == id.Value, ct).ConfigureAwait(true);
     }
 
-    // Creates a database, migrates it and stores the course in it, saving as a plain context does; returns the connection string.
+    // Creates a database, migrates it as the migrator and stores the course in it as the runtime role, saving as a plain context does;
+    // returns the runtime role's connection string.
     public static async Task<string> SeedAsync(YafPostgreSqlFixture postgres, TenantId tenant, Course course, CancellationToken ct)
     {
-        var connectionString = await postgres.CreateDatabaseAsync($"uow_{Guid.CreateVersion7():N}").ConfigureAwait(true);
-        using var host = new UnitOfWorkHost(connectionString, tenant, new CourseChangedHandler.Reaction());
+        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"uow_{Guid.CreateVersion7():N}", ct).ConfigureAwait(true);
+        using var host = new UnitOfWorkHost(database.RuntimeConnectionString, tenant, new CourseChangedHandler.Reaction());
         using var scope = host.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
-        await context.Database.MigrateAsync(ct).ConfigureAwait(true);
         await scope.ServiceProvider.GetRequiredService<ICourseRepository>().AddAsync(course, ct).ConfigureAwait(true);
         await context.SaveChangesAsync(ct).ConfigureAwait(true);
-        return connectionString;
+        return database.RuntimeConnectionString;
     }
 
     public void Dispose() => _services.Dispose();

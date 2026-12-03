@@ -175,19 +175,19 @@ public sealed class DataModelTests(YafPostgreSqlFixture postgres) : IClassFixtur
             .Where(member => !member.PropertyType.IsGenericType || member.PropertyType.GetGenericTypeDefinition() != typeof(IList<>))
             .Select(member => member.Name);
 
-    // Creates a database, migrates it and stores the courses in it; returns the database's connection string.
+    // Creates a database, migrates it as the migrator and stores the courses in it as the runtime role; returns the runtime role's
+    // connection string.
     private async Task<string> SeedAsync(params Course[] courses)
     {
-        var connectionString = await postgres.CreateDatabaseAsync($"data_model_{Guid.CreateVersion7():N}").ConfigureAwait(true);
-        using var scope = new CourseScope(connectionString, _tenant);
-        await scope.Context.Database.MigrateAsync(_ct).ConfigureAwait(true);
+        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"data_model_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
+        using var scope = new CourseScope(database.RuntimeConnectionString, _tenant);
         foreach (var course in courses)
         {
             await scope.Repository.AddAsync(course, _ct).ConfigureAwait(true);
         }
 
         await scope.Context.SaveChangesAsync(_ct).ConfigureAwait(true);
-        return connectionString;
+        return database.RuntimeConnectionString;
     }
 
     // Reads the course in the scope and returns its snapshot, which holds the members that came back from the store.
