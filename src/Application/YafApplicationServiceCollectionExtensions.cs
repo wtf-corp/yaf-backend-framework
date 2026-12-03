@@ -38,6 +38,7 @@ public static class YafApplicationServiceCollectionExtensions
     /// <see cref="IExecutionContextAccessor"/>, and the <see cref="ITenantScope"/>. An accessor the host registered first is kept; the tenant
     /// scope reads whichever accessor the container resolves. A scope that no entry point began has no context: reading
     /// <see cref="IExecutionContextAccessor.Current"/> throws <see cref="MissingExecutionContextException"/>, and the tenant scope has no tenant.
+    /// It registers the <see cref="ITenantElevation"/> per scope, which makes YAF's tenant scope cross-tenant while an elevation is open.
     /// </para>
     /// <para>
     /// It registers the <see cref="IPermissionEvaluator"/> (per scope) over the app's <see cref="IPrivilegeSource"/>, which denies every check while no
@@ -85,7 +86,9 @@ public static class YafApplicationServiceCollectionExtensions
             services.TryAddScoped<ExecutionContextScope>();
             services.TryAddScoped<IExecutionContextAccessor>(provider => provider.GetRequiredService<ExecutionContextScope>());
             services.TryAddScoped<IExecutionContextScopeFactory>(provider => provider.GetRequiredService<ExecutionContextScope>());
-            services.TryAddScoped<ITenantScope, TenantScope>();
+            services.TryAddScoped<TenantScope>();
+            services.TryAddScoped<ITenantScope>(provider => provider.GetRequiredService<TenantScope>());
+            services.TryAddScoped<ITenantElevation, TenantElevation>();
             services.AddSingleton<IPipelineDescriptor>(_ => registrations.Pipeline.Build());
             services.AddScoped<Dispatcher>();
             services.AddScoped<IDispatcher>(provider => provider.GetRequiredService<Dispatcher>());
