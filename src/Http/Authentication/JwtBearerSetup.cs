@@ -9,9 +9,10 @@ namespace YAF.Http.Authentication;
 
 /// <summary>
 /// Configures the JWT bearer scheme from <see cref="JwtAuthOptions"/>: the issuer and the keys come from the authority's metadata, and
-/// signature, issuer, audience, lifetime, algorithm and type are all required (<c>09</c> §3).
+/// signature, issuer, audience, lifetime, algorithm and type are all required (<c>09</c> §3). The metadata is read over HTTPS outside
+/// Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
 /// </summary>
-internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions) : IConfigureNamedOptions<JwtBearerOptions>
+internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHostEnvironment environment) : IConfigureNamedOptions<JwtBearerOptions>
 {
     private const string Section = "Auth:Jwt";
 
@@ -29,7 +30,9 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions) : ICo
         var section = builder.Configuration.GetSection(Section);
         services.AddOptions<JwtAuthOptions>()
             .Bind(section)
-            .Configure(auth => ReplaceAlgorithms(auth, section.GetSection(nameof(JwtAuthOptions.Algorithms))));
+            .Configure(auth => ReplaceAlgorithms(auth, section.GetSection(nameof(JwtAuthOptions.Algorithms))))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<JwtAuthOptions>, JwtAuthOptionsValidation>();
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, JwtBearerSetup>();
     }
@@ -45,6 +48,7 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions) : ICo
 
         var auth = authOptions.Value;
         options.Authority = auth.Authority?.AbsoluteUri;
+        options.RequireHttpsMetadata = !environment.IsDevelopment();
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
