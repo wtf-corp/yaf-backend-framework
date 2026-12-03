@@ -44,16 +44,19 @@ internal sealed class TransactionScopeHost
             await command.ExecuteNonQueryAsync(context.GetService<IRelationalConnection>(), cancellationToken: ct).ConfigureAwait(true);
         }
 
-        // RuntimeGrants granted the tables that existed before this one; the same grant, again, covers it.
+        // RuntimeGrants granted the tables that existed before this one; the same grant, again, covers it, in a transaction, since a
+        // command outside one runs read-only (T31).
         await context.Database.OpenConnectionAsync(ct).ConfigureAwait(true);
         await context.Database.ExecuteSqlAsync($"SELECT set_config('yaf_test.runtime_role', {database.RuntimeRole}, false)", ct)
             .ConfigureAwait(true);
-        await context.Database.ExecuteSqlAsync(
-            $"""
-            DO $$ BEGIN
-                EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', current_setting('yaf_test.runtime_role'));
-            END $$
-            """,
+        await scope.InTransactionAsync(
+            () => context.Database.ExecuteSqlAsync(
+                $"""
+                DO $$ BEGIN
+                    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', current_setting('yaf_test.runtime_role'));
+                END $$
+                """,
+                ct),
             ct).ConfigureAwait(true);
         return host;
     }

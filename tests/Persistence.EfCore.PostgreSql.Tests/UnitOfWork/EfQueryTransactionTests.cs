@@ -38,12 +38,20 @@ public sealed class EfQueryTransactionTests(YafPostgreSqlFixture postgres) : ICl
         using var scope = host.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
         var transaction = scope.ServiceProvider.GetRequiredService<IQueryTransaction>();
+        DateTimeOffset? inWork = null;
 
-        var execute = async () => await transaction.ExecuteAsync<Result>(_ => throw new InvalidOperationException("Work failed"), _ct).ConfigureAwait(true);
+        var execute = async () => await transaction.ExecuteAsync<Result>(
+            async ct =>
+            {
+                inWork = await TransactionStartedAsync(context, ct).ConfigureAwait(true);
+                throw new InvalidOperationException("Work failed");
+            },
+            _ct).ConfigureAwait(true);
 
         await execute.Should().ThrowAsync<InvalidOperationException>();
         context.Database.CurrentTransaction.Should().BeNull();
-        (await ReadOnlyAsync(context, _ct)).Should().Be("off");
+        (await TransactionStartedAsync(context, _ct)).Should().NotBe(inWork!.Value);
+        (await ReadOnlyAsync(context, _ct)).Should().Be("on");
     }
 
     [Fact]
@@ -93,6 +101,10 @@ public sealed class EfQueryTransactionTests(YafPostgreSqlFixture postgres) : ICl
     // The access mode of the transaction the context's next command runs in: "on" in a read-only one.
     private static async Task<string> ReadOnlyAsync(CourseContext context, CancellationToken ct) =>
         (await context.Database.SqlQueryRaw<string>("SHOW transaction_read_only").ToListAsync(ct).ConfigureAwait(true)).Single();
+
+    // When the transaction the context's next command runs in started: PostgreSQL keeps the value for the whole of a transaction.
+    private static async Task<DateTimeOffset> TransactionStartedAsync(CourseContext context, CancellationToken ct) =>
+        (await context.Database.SqlQueryRaw<DateTimeOffset>("SELECT transaction_timestamp()").ToListAsync(ct).ConfigureAwait(true)).Single();
 
     private static async IAsyncEnumerable<string> ReadOnlyTwiceAsync(CourseContext context, [EnumeratorCancellation] CancellationToken ct)
     {
