@@ -11,9 +11,10 @@ namespace YAF.Http.Authentication;
 /// Configures the JWT bearer schemes from <see cref="JwtAuthOptions"/>: the issuer and the keys come from the authority's metadata, and
 /// signature, issuer, audience, lifetime, algorithm and type are all required (<c>09</c> §3). Without providers the default scheme
 /// <c>Bearer</c> is the one bearer scheme; with providers it is a policy scheme that forwards to the scheme of the token's issuer
-/// (<see cref="ProviderSelection"/>). The metadata is read over HTTPS outside Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
+/// (<see cref="ProviderSelection"/>), as it is when the key of <see cref="DevelopmentIssuer"/> is trusted. The metadata is read over HTTPS outside Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
 /// </summary>
-internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHostEnvironment environment) : IConfigureNamedOptions<JwtBearerOptions>
+internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHostEnvironment environment, DevelopmentIssuer? developmentIssuer = null)
+    : IConfigureNamedOptions<JwtBearerOptions>
 {
     private const string Section = "Auth:Jwt";
 
@@ -35,9 +36,17 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
             .Configure(auth => ReplaceAlgorithms(auth, section.GetSection(nameof(JwtAuthOptions.Algorithms))))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<JwtAuthOptions>, JwtAuthOptionsValidation>();
+        var developmentIssuer = DevelopmentIssuer.Read(builder.Configuration, builder.Environment);
+        if (developmentIssuer is not null)
+        {
+            services.AddSingleton(developmentIssuer);
+            services.AddSingleton<IValidateOptions<JwtAuthOptions>>(developmentIssuer);
+        }
+
+        var trusted = developmentIssuer?.IsTrusted == true;
         var authentication = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
         var providers = section.GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key).ToList();
-        if (providers.Count == 0)
+        if (providers.Count == 0 && !trusted)
         {
             authentication.AddJwtBearer();
         }
@@ -45,8 +54,10 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         {
             services.AddSingleton<ProviderSelection>();
             authentication.AddPolicyScheme(
-                JwtBearerDefaults.AuthenticationScheme, displayName: null, policy => policy.ForwardDefaultSelector = ProviderSelection.Select);
-            if (section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
+                JwtBearerDefaults.AuthenticationScheme,
+                displayName: null,
+                policy => policy.ForwardDefaultSelector = trusted ? DevelopmentIssuer.Select : ProviderSelection.Select);
+            if (providers.Count == 0 || section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
             {
                 authentication.AddJwtBearer(ProviderSelection.TopLevelScheme);
             }
@@ -54,6 +65,11 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
             foreach (var provider in providers)
             {
                 authentication.AddJwtBearer(ProviderSelection.SectionOf(provider));
+            }
+
+            if (trusted)
+            {
+                authentication.AddJwtBearer(DevelopmentIssuer.Issuer);
             }
         }
 
@@ -65,6 +81,12 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
     public void Configure(string? name, JwtBearerOptions options)
     {
         var auth = authOptions.Value;
+        if (name == DevelopmentIssuer.Issuer && developmentIssuer is { IsTrusted: true })
+        {
+            developmentIssuer.Configure(options, auth.ClockSkew);
+            return;
+        }
+
         var (authority, audiences) = ProviderOf(auth, name);
         if (audiences is null)
         {
