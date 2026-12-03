@@ -31,7 +31,7 @@ internal sealed class MarkupStartupCheck(ApplicationRegistrations registrations)
         var problems = registrations.Registries
             .SelectMany(registry => registry.DeclaredRequests)
             .Distinct()
-            .SelectMany(request => MarkupMembers(request, prefix: null, visited: [])
+            .SelectMany(request => MarkupMembers(request, prefix: null, onPath: [])
                 .Select(member => $"Request {request.FullName} has the [Markup] member {member}, and no markup sanitizer can be registered: "
                     + "the sanitizer comes with the adapter package YAF.Markup.HtmlSanitizer. Remove [Markup] until then."))
             .Order(StringComparer.Ordinal)
@@ -42,36 +42,54 @@ internal sealed class MarkupStartupCheck(ApplicationRegistrations registrations)
     }
 
     /// <summary>The dotted paths of the <see cref="MarkupAttribute"/> members of <paramref name="type"/> and of the types its members hold.</summary>
-    private static IEnumerable<string> MarkupMembers(Type type, string? prefix, HashSet<Type> visited)
+    /// <remarks><paramref name="onPath"/> holds the types being walked above this one, so that a cycle ends and a type held twice is reported twice.</remarks>
+    private static IEnumerable<string> MarkupMembers(Type type, string? prefix, HashSet<Type> onPath)
     {
-        if (IsSystemType(type) || !visited.Add(type))
+        if (IsSystemType(type) || !onPath.Add(type))
         {
             yield break;
         }
 
-        // On a positional record the attribute may sit on the constructor parameter, which has the property's name.
-        var markupParameters = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-            .SelectMany(constructor => constructor.GetParameters())
-            .Where(parameter => parameter.IsDefined(typeof(MarkupAttribute)))
-            .Select(parameter => parameter.Name)
-            .ToHashSet(StringComparer.Ordinal);
-
-        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        try
         {
-            var path = prefix is null ? property.Name : $"{prefix}.{property.Name}";
-            if (property.IsDefined(typeof(MarkupAttribute)) || markupParameters.Contains(property.Name))
+            var markupParameters = MarkupParameters(type);
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
-                yield return path;
-            }
-
-            foreach (var held in HeldTypes(property.PropertyType))
-            {
-                foreach (var member in MarkupMembers(held, path, visited))
+                var path = prefix is null ? property.Name : $"{prefix}.{property.Name}";
+                if (property.IsDefined(typeof(MarkupAttribute)) || markupParameters.Contains(property.Name))
                 {
-                    yield return member;
+                    yield return path;
+                }
+
+                foreach (var held in HeldTypes(property.PropertyType))
+                {
+                    foreach (var member in MarkupMembers(held, path, onPath))
+                    {
+                        yield return member;
+                    }
                 }
             }
         }
+        finally
+        {
+            onPath.Remove(type);
+        }
+    }
+
+    // On a positional record the attribute may sit on the constructor parameter, which has the property's name. A derived record that
+    // passes a parameter to its base inherits the base's property, so the constructors of every type up the chain are read.
+    private static HashSet<string?> MarkupParameters(Type type)
+    {
+        var names = new HashSet<string?>(StringComparer.Ordinal);
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            names.UnionWith(current.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .SelectMany(constructor => constructor.GetParameters())
+                .Where(parameter => parameter.IsDefined(typeof(MarkupAttribute)))
+                .Select(parameter => parameter.Name));
+        }
+
+        return names;
     }
 
     /// <summary>The type itself, and the element and type arguments of arrays, sequences and dictionaries.</summary>

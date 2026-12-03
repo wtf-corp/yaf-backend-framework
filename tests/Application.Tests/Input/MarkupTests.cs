@@ -44,6 +44,28 @@ public sealed class MarkupTests
     }
 
     [Fact]
+    public async Task MarkupParameterOfABaseRecord_DoesNotStart()
+    {
+        using var host = BuildHost(typeof(AddNoteCommand));
+
+        var start = () => host.StartAsync(Ct);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage($"*{typeof(AddNoteCommand).FullName}*member Body,*");
+    }
+
+    [Fact]
+    public async Task OneTypeUnderTwoMembers_ReportsBoth()
+    {
+        using var host = BuildHost(typeof(InviteSpeakersCommand));
+
+        var start = () => host.StartAsync(Ct);
+
+        (await start.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*Guests.Bio*Host.Bio*");
+    }
+
+    [Fact]
     public async Task NoMarkupMember_Starts()
     {
         using var host = BuildHost(typeof(RenameRoomCommand));
@@ -72,6 +94,12 @@ public sealed class MarkupTests
         [Markup]
         public string? Bio { get; init; }
     }
+
+    private abstract record NoteBase([Markup] string Body);
+
+    private abstract record AddNoteCommand(string Title, string Body) : NoteBase(Body), ICommand<Result>;
+
+    private abstract record InviteSpeakersCommand(Speaker Host, IReadOnlyList<Speaker> Guests) : ICommand<Result>;
 
     private abstract record RenameRoomCommand(string NewName, Room Room) : ICommand<Result>;
 
