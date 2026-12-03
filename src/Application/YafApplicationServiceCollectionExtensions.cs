@@ -31,6 +31,10 @@ public static class YafApplicationServiceCollectionExtensions
     /// <c>AddYafInfrastructure</c>, does not start. <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered
     /// yet. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events are still published through YAF's dispatcher.
     /// <para>
+    /// It registers the <see cref="IPermissionEvaluator"/> (per scope) over the app's <see cref="IPrivilegeSource"/>, which denies every check while no
+    /// source is registered, and the <see cref="IPrivilegeCacheInvalidator"/> of its cache.
+    /// </para>
+    /// <para>
     /// It registers <see cref="PrivilegeCacheOptions"/>, read from the keys <c>Authorization:PrivilegeCache:Lifetime</c>, <c>:StaleOnError</c> and
     /// <c>:MaxEntries</c> of the host's configuration when they are set; without an <see cref="IConfiguration"/>
     /// the defaults stand. A value that does not parse or is out of range fails startup with a message that names the key.
@@ -73,6 +77,9 @@ public static class YafApplicationServiceCollectionExtensions
             services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<IErrorCatalogAssemblySource, LoadedAssemblySource>();
             services.AddSingleton<IErrorCatalogProvider, ErrorCatalogProvider>();
+            services.AddSingleton<PrivilegeCache>();
+            services.TryAddSingleton<IPrivilegeCacheInvalidator>(provider => provider.GetRequiredService<PrivilegeCache>());
+            services.TryAddScoped<IPermissionEvaluator, PermissionEvaluator>();
             AddPrivilegeCacheOptions(services);
         }
 
