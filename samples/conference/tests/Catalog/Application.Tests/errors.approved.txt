@@ -19,6 +19,7 @@ core.date_range.end_before_start | Validation | A date range cannot end before i
 core.dependency.unavailable | Unavailable | A service this request needs is not available. Try again later.
 core.email_address.invalid | Validation | The email address is not valid.
 core.enumeration.unknown_code | Validation | '{Code}' is not a code of {Enumeration}.
+core.input.invalid_characters | Validation | The text contains characters that are not allowed.
 core.money.currency_mismatch | Validation | Amounts in {Left} and {Right} cannot be combined.
 core.percentage.out_of_range | Validation | A percentage is between 0 and 100.
 core.period.end_before_start | Validation | A period cannot end before it starts.

@@ -345,3 +345,8 @@ YAF.Application.Authorization.ElevationDeniedException.ElevationDeniedException(
 YAF.Application.Authorization.ElevationDeniedException.ElevationDeniedException(string! message, System.Exception! innerException) -> void
 YAF.Application.Authorization.ITenantElevation
 YAF.Application.Authorization.ITenantElevation.CrossTenantAsync(string! reason, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.IAsyncDisposable!>
+static readonly YAF.Application.Input.InputErrors.InvalidCharacters -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Input.InputErrors
+YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>
+YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>.InputGuardMiddleware() -> void
+YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>

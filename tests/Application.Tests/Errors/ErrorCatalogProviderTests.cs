@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Errors;
+using YAF.Application.Input;
 using YAF.Core.Results;
 
 namespace Application.Tests.Errors;
@@ -60,7 +61,8 @@ public sealed class ErrorCatalogProviderTests
             new ErrorCatalogEntry(AuthorizationErrors.StepUpRequired, "YAF.Application.Authorization.AuthorizationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.ConcurrencyConflict, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.DependencyUnavailable, "YAF.Application.Errors.ApplicationErrors"),
-            new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"));
+            new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"),
+            new ErrorCatalogEntry(InputErrors.InvalidCharacters, "YAF.Application.Input.InputErrors"));
     }
 
     [Fact]
