@@ -1,7 +1,16 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
+using YAF.Application.Context;
+using YAF.Core.Ids;
+using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Testing;
 using YAF.Testing.Integration;
 
@@ -81,6 +90,21 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
         defaults.Should().Equal($"{database.RuntimeRole}:{Dml}");
     }
 
+    [Fact]
+    public async Task NamedSchema_IsUsableByTheRuntimeRoleOnlyAfterMigrating()
+    {
+        var database = await postgres.CreateDatabaseWithRolesAsync($"grants_{Guid.CreateVersion7():N}");
+        await CreateTablesAsync(database);
+        var store = () => StoreAndCountAsync(database);
+        (await store.Should().ThrowAsync<DbUpdateException>()).WithInnerException<PostgresException>()
+            .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        await using var services = ShelfServices(database, database.RuntimeConnectionString);
+
+        await services.GetRequiredService<IDatabaseMigrator<ShelfContext>>().MigrateAsync(_ct);
+
+        (await store()).Should().Be(1);
+    }
+
     // As the login, each table of schema public with the privileges the login holds on it, as "table:PRIVILEGE,…".
     private const string TablePrivileges =
         """
@@ -115,6 +139,69 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
                     return rows;
                 }
             }
+        }
+    }
+
+    // The services of AddYafPostgres for a context whose model lives in schema shelf, its context connected with the connection string.
+    private static ServiceProvider ShelfServices(YafTestDatabase database, string connectionString)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        builder.Configuration.AddInMemoryCollection(
+        [
+            KeyValuePair.Create<string, string?>("ConnectionStrings:shelves", connectionString),
+            KeyValuePair.Create<string, string?>("ConnectionStrings:shelves-migrator", database.MigratorConnectionString),
+            KeyValuePair.Create<string, string?>("Postgres:Roles:shelves:Runtime", database.RuntimeRole),
+        ]);
+        builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+        builder.Services.AddSingleton(new TestClock().TimeProvider);
+        builder.AddYafPostgres<ShelfContext>("shelves");
+        return builder.Services.BuildServiceProvider();
+    }
+
+    private static ShelfContext Shelf(IServiceScope scope)
+        => new(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<ShelfContext>>(),
+            scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
+
+    // Creates schema shelf and its table without a migration, as the migrator login.
+    private async Task CreateTablesAsync(YafTestDatabase database)
+    {
+        var services = ShelfServices(database, database.MigratorConnectionString);
+        await using var disposeServices = services.ConfigureAwait(true);
+        using var scope = services.CreateScope();
+        var context = Shelf(scope);
+        await using (context.ConfigureAwait(true))
+        {
+            await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(_ct).ConfigureAwait(true);
+        }
+    }
+
+    // Stores an item and counts the items, as the runtime login.
+    private async Task<int> StoreAndCountAsync(YafTestDatabase database)
+    {
+        var services = ShelfServices(database, database.RuntimeConnectionString);
+        await using var disposeServices = services.ConfigureAwait(true);
+        using var scope = services.CreateScope();
+        var context = Shelf(scope);
+        await using (context.ConfigureAwait(true))
+        {
+            context.Add(new ShelfItemData { Id = Guid.CreateVersion7() });
+            await context.SaveChangesAsync(_ct).ConfigureAwait(true);
+            return await context.Set<ShelfItemData>().CountAsync(_ct).ConfigureAwait(true);
+        }
+    }
+
+    private sealed class ShelfItemData : AggregateData;
+
+    // No migration of its own: the migrator applies none and grants on the model's schema.
+    private sealed class ShelfContext(DbContextOptions<ShelfContext> options, IYafDbContextServices services)
+        : YafDbContext(options, services)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasDefaultSchema("shelf");
+            modelBuilder.Entity<ShelfItemData>();
+            modelBuilder.ApplyYafModel(this);
         }
     }
 }
