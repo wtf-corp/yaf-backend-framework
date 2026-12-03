@@ -16,7 +16,8 @@ namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
 /// Migrates the database of <typeparamref name="TContext"/> as the migrator role of <c>ConnectionStrings:&lt;name&gt;-migrator</c> (05 §9;
 /// plan 0018, T33). It creates the database when it is missing, which needs <c>CREATEDB</c> on that role, and migrates under a session
 /// advisory lock keyed by the database and context names, so two migrators started together apply each migration once. Then, still under
-/// the lock, it grants the role named by <c>Postgres:Roles:&lt;name&gt;:Runtime</c> the rows of the model's tables (T34).
+/// the lock, it grants the role named by <c>Postgres:Roles:&lt;name&gt;:Runtime</c> the rows of the model's tables (T34), and fails when that
+/// role could get past row-level security or a tenant-owned table is not under it (T75).
 /// </summary>
 /// <remarks>
 /// Its context has the model, naming convention and provider options of the service's context and none of its interceptors: no tenant,
@@ -72,6 +73,8 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
 
                     await context.Database.MigrateAsync(ct).ConfigureAwait(false);
                     await RoleGrants.GrantAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, runtimeRole, ct)
+                        .ConfigureAwait(false);
+                    await IsolationCheck.CheckAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, runtimeRole, ct)
                         .ConfigureAwait(false);
                 }
                 finally
