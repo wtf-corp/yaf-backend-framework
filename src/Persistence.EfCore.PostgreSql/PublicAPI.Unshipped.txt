@@ -1,3 +1,6 @@
 #nullable enable
+YAF.Persistence.EfCore.PostgreSql.Tenancy.RowLevelSecurityMigrationExtensions
+static YAF.Persistence.EfCore.PostgreSql.Tenancy.RowLevelSecurityMigrationExtensions.DisableYafRowLevelSecurity(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string! table, string? schema = null) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!
+static YAF.Persistence.EfCore.PostgreSql.Tenancy.RowLevelSecurityMigrationExtensions.EnableYafRowLevelSecurity(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string! table, string? schema = null) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!
 YAF.Persistence.EfCore.PostgreSql.YafPostgresServiceCollectionExtensions
 static YAF.Persistence.EfCore.PostgreSql.YafPostgresServiceCollectionExtensions.AddYafPostgres<TContext>(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder, string! connectionName) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
