@@ -42,15 +42,15 @@ internal sealed class CourseScope : IDisposable
 
     public ICourseRepository Repository { get; }
 
-    // Creates a database, migrates it and stores the course in it; returns the database's connection string.
+    // Creates a database, migrates it as the migrator and stores the course in it as the runtime role; returns the runtime role's connection
+    // string.
     public static async Task<string> SeedAsync(YafPostgreSqlFixture postgres, TenantId tenant, Course course, CancellationToken ct)
     {
-        var connectionString = await postgres.CreateDatabaseAsync($"repository_{Guid.CreateVersion7():N}").ConfigureAwait(true);
-        using var scope = new CourseScope(connectionString, tenant);
-        await scope.Context.Database.MigrateAsync(ct).ConfigureAwait(true);
+        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"repository_{Guid.CreateVersion7():N}", ct).ConfigureAwait(true);
+        using var scope = new CourseScope(database.RuntimeConnectionString, tenant);
         await scope.Repository.AddAsync(course, ct).ConfigureAwait(true);
         await scope.Context.SaveChangesAsync(ct).ConfigureAwait(true);
-        return connectionString;
+        return database.RuntimeConnectionString;
     }
 
     public void Dispose()

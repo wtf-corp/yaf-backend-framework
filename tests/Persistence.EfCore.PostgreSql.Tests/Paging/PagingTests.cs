@@ -90,12 +90,14 @@ public sealed class PagingTests(YafPostgreSqlFixture postgres) : IClassFixture<Y
         return await repository.PageAsync(specification, page, TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
-    // Creates a database, migrates it and stores the courses; returns the services of an app on it, with paging configured when given.
+    // Creates a database, migrates it as the migrator and stores the courses as the runtime role; returns the services of an app on it as
+    // the runtime role, with paging configured when given.
     private async Task<ServiceProvider> SeedAsync(Course[] courses, int? maxLimit = null)
     {
-        var connectionString = await postgres.CreateDatabaseAsync($"paging_{Guid.CreateVersion7():N}").ConfigureAwait(true);
+        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"paging_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
-        builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:courses", connectionString)]);
+        builder.Configuration.AddInMemoryCollection(
+            [KeyValuePair.Create<string, string?>("ConnectionStrings:courses", database.RuntimeConnectionString)]);
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), _tenant));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
         builder.Services.AddYafApplication(_ => { });
@@ -108,7 +110,6 @@ public sealed class PagingTests(YafPostgreSqlFixture postgres) : IClassFixture<Y
         var services = builder.Services.BuildServiceProvider();
         using var scope = services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
-        await context.Database.MigrateAsync(_ct).ConfigureAwait(true);
         context.AddRange(courses.Select(course =>
         {
             var data = new CourseData();
