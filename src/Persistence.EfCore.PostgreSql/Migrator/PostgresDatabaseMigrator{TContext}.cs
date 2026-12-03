@@ -1,0 +1,132 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using YAF.Persistence.EfCore.Migrator;
+
+namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
+
+/// <summary>
+/// Migrates the database of <typeparamref name="TContext"/> as the migrator role of <c>ConnectionStrings:&lt;name&gt;-migrator</c> (05 §9;
+/// plan 0018, T33). It creates the database when it is missing, which needs <c>CREATEDB</c> on that role, and migrates under a session
+/// advisory lock keyed by the database and context names, so two migrators started together apply each migration once.
+/// </summary>
+/// <remarks>
+/// Its context has the model, naming convention and provider options of the service's context and none of its interceptors: no tenant,
+/// stamping, versioning or transaction-scope interceptor sees a migration. The lock lives in the database, so it is taken once the database
+/// exists; a second migrator that finds the database created meanwhile goes on to the lock.
+/// </remarks>
+internal sealed class PostgresDatabaseMigrator<TContext>(
+    IServiceScopeFactory scopes,
+    IConfiguration configuration,
+    TimeProvider timeProvider,
+    string connectionName) : IDatabaseMigrator<TContext>
+    where TContext : YafDbContext
+{
+    private const int CreateTries = 5;
+
+    public async Task MigrateAsync(CancellationToken ct)
+    {
+        var key = $"ConnectionStrings:{connectionName}-migrator";
+        var connection = new NpgsqlConnectionStringBuilder(
+            configuration.GetConnectionString($"{connectionName}-migrator") is { Length: > 0 } value
+                ? value
+                : throw new InvalidOperationException($"{key} is missing."))
+        {
+            // The session holds the advisory lock; closing an unpooled connection ends the session, which releases it also after a failure.
+            Pooling = false,
+        };
+        var database = connection.Database ?? throw new InvalidOperationException($"{key} names no database.");
+
+        var scope = scopes.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var context = CreateContext(scope.ServiceProvider, connection.ConnectionString);
+            await using (context.ConfigureAwait(false))
+            {
+                await CreateIfMissingAsync(context.GetService<IRelationalDatabaseCreator>(), database, ct).ConfigureAwait(false);
+                await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    var command = new NpgsqlCommand("SELECT pg_advisory_lock($1)", (NpgsqlConnection)context.Database.GetDbConnection())
+                    {
+                        // The other migrator may be running its migrations: wait for it, as long as the caller lets us.
+                        CommandTimeout = 0,
+                        Parameters = { new() { Value = LockKey(database) } },
+                    };
+                    await using (command.ConfigureAwait(false))
+                    {
+                        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    }
+
+                    await context.Database.MigrateAsync(ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await context.Database.CloseConnectionAsync().ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    // The service's options with the migrator's connection string and a core extension without the service's interceptors. The model's
+    // conventions are option extensions of their own and stay.
+    private static TContext CreateContext(IServiceProvider services, string connectionString)
+    {
+        var serviceOptions = services.GetRequiredService<DbContextOptions<TContext>>();
+        var extensions = new Dictionary<Type, IDbContextOptionsExtension>();
+        foreach (var extension in serviceOptions.Extensions)
+        {
+            extensions[extension.GetType()] = extension switch
+            {
+                CoreOptionsExtension => new CoreOptionsExtension().WithApplicationServiceProvider(services),
+                RelationalOptionsExtension relational => relational.WithConnectionString(connectionString),
+                _ => extension,
+            };
+        }
+
+        return ActivatorUtilities.CreateInstance<TContext>(services, new DbContextOptions<TContext>(extensions));
+    }
+
+    // Five tries with backoff on a transient failure. A role without CREATEDB fails at once: the migrator never asks for more.
+    private async Task CreateIfMissingAsync(IRelationalDatabaseCreator creator, string database, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (!await creator.ExistsAsync(ct).ConfigureAwait(false))
+                {
+                    await creator.CreateAsync(ct).ConfigureAwait(false);
+                }
+
+                return;
+            }
+            catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+            {
+                throw new InvalidOperationException(
+                    $"The database '{database}' is missing, and the migrator's role may not create it: creating it needs CREATEDB.",
+                    exception);
+            }
+            catch (PostgresException exception)
+                when (exception.SqlState is PostgresErrorCodes.DuplicateDatabase or PostgresErrorCodes.UniqueViolation)
+            {
+                // Another migrator created it between the check and the CREATE DATABASE.
+                return;
+            }
+            catch (NpgsqlException exception) when (exception.IsTransient && attempt < CreateTries)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), timeProvider, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static long LockKey(string database)
+        => BinaryPrimitives.ReadInt64BigEndian(
+            SHA256.HashData(Encoding.UTF8.GetBytes($"yaf.migrator/{database}/{typeof(TContext).FullName}")));
+}

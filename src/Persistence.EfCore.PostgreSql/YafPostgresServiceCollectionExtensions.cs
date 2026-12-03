@@ -4,6 +4,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
+using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.PostgreSql.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 
 namespace YAF.Persistence.EfCore.PostgreSql;
@@ -20,6 +22,13 @@ public static class YafPostgresServiceCollectionExtensions
     /// command of a transaction, unless the transaction has them already: in front of a query's own text, and before a save, which always
     /// runs in a transaction, as a command of their own. A command of a migration is left as it is. Calling it again for the same context
     /// registers nothing.
+    /// <para>
+    /// It also registers the <see cref="IDatabaseMigrator{TContext}"/> that <see cref="MigratorWorker{TDbContext}"/> runs. It connects with
+    /// <c>ConnectionStrings:&lt;connectionName&gt;-migrator</c>, whose role owns the schema, with the model and conventions of the context
+    /// and without its interceptors. It creates the database when it is missing, through the maintenance database <c>postgres</c> with the
+    /// same credentials, which needs <c>CREATEDB</c> on that role, and migrates under a session advisory lock keyed by the database and
+    /// context names, so that migrators started together apply each migration once.
+    /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
     /// <param name="builder">The host builder of the service. Its services must also hold an
@@ -34,6 +43,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// registered without it, by <see cref="YafDbContextServiceCollectionExtensions.AddYafDbContext{TContext}"/> or a plain
     /// <c>AddDbContext</c>. It registers nothing in that case, not the check of the connection string either, because a context
     /// configured some other way need not use it. Register the context with this method alone.
+    /// </para>
+    /// <para>
+    /// The migrator throws <see cref="InvalidOperationException"/> naming the key when the migrator's connection string is missing, and
+    /// naming the database and <c>CREATEDB</c> when the database is missing and its role may not create it. A service that does not migrate
+    /// needs no migrator connection string: nothing checks it at startup.
     /// </para>
     /// </remarks>
     /// <example>
@@ -61,6 +75,11 @@ public static class YafPostgresServiceCollectionExtensions
 
         builder.Services.AddSingleton(new Registered<TContext>());
         var configuration = builder.Configuration;
+        builder.Services.AddSingleton<IDatabaseMigrator<TContext>>(services => new PostgresDatabaseMigrator<TContext>(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            configuration,
+            services.GetRequiredService<TimeProvider>(),
+            connectionName));
         var development = builder.Environment.IsDevelopment();
         var key = $"ConnectionStrings:{connectionName}";
         builder.Services.AddOptions<PostgresConnectionCheck>(typeof(TContext).FullName)
