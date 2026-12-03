@@ -14,5 +14,6 @@ YAF3004 | YAF.Errors | Error | ErrorCodeAnalyzer
 YAF3005 | YAF.Errors | Error | ErrorRegistryGenerator
 YAF4001 | YAF.Application | Error | RequestResultAnalyzer
 YAF4003 | YAF.Application | Error | PermissionAnalyzer
+YAF4004 | YAF.Application | Error | ExecutionContextAnalyzer
 YAF4005 | YAF.Application | Error | DuplicateHandlerAnalyzer
 YAF4002 | YAF.Application | Warning | DispatcherInHandlerAnalyzer
