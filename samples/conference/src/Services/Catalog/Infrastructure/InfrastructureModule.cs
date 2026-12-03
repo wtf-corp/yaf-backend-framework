@@ -15,6 +15,10 @@ public static class InfrastructureModule
     /// <summary>
     /// Adds <see cref="CatalogDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:catalog</c>, the session repository
     /// and the session read model. Calling it again registers nothing.
+    /// <para>
+    /// It also registers the catalog's database migrator, which the worker of <c>Catalog.Migrator</c> runs: it connects with
+    /// <c>ConnectionStrings:catalog-migrator</c> and grants the role named by <c>Postgres:Roles:catalog:Runtime</c>. The API reads neither key.
+    /// </para>
     /// </summary>
     /// <param name="builder">The host's builder. Its services must also hold the application layer and an execution context accessor.</param>
     /// <returns><paramref name="builder"/>.</returns>
