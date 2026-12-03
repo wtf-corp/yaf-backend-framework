@@ -16,6 +16,9 @@ public sealed partial class Session
         /// <summary>The capacity is below one: code <c>catalog.session.capacity_out_of_range</c>.</summary>
         public static readonly ErrorDescriptor CapacityOutOfRange = Error.Validation("A session needs room for at least one attendee.");
 
+        /// <summary>The session is not a draft, so it cannot be published: code <c>catalog.session.already_published</c>.</summary>
+        public static readonly ErrorDescriptor AlreadyPublished = Error.Conflict("The session is already published.");
+
         private Errors()
         {
         }

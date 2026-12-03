@@ -56,6 +56,20 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
         return session;
     }
 
+    /// <summary>Publishes a draft session and raises <see cref="SessionPublished"/>.</summary>
+    /// <returns>Success, or the error <see cref="Errors.AlreadyPublished"/> when the session is not a draft.</returns>
+    public Result Publish()
+    {
+        if (Status != SessionStatus.Draft)
+        {
+            return Errors.AlreadyPublished;
+        }
+
+        Status = SessionStatus.Published;
+        Raise(new SessionPublished(Id));
+        return Result.Success();
+    }
+
     /// <inheritdoc />
     protected override Result CheckInvariants() => CheckAll(new TitleRequired(Title), new CapacityPositive(Capacity));
 }

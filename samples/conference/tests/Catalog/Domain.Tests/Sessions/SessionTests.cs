@@ -48,6 +48,52 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public void Publish_Draft_BecomesPublished()
+    {
+        var session = Session.Create(SessionId.New(), "Domain modelling", 30, SessionFormat.Talk, s_price).ShouldSucceed();
+
+        session.Publish().ShouldSucceed();
+
+        session.Status.Should().Be(SessionStatus.Published);
+        AggregateAssert.InvariantsHold(session);
+    }
+
+    [Fact]
+    public void Publish_Published_FailsWithAlreadyPublished()
+    {
+        var session = Session.Create(SessionId.New(), "Domain modelling", 30, SessionFormat.Talk, s_price).ShouldSucceed();
+        session.Publish().ShouldSucceed();
+
+        var result = session.Publish();
+
+        result.ShouldFailWith(Session.Errors.AlreadyPublished);
+        session.Status.Should().Be(SessionStatus.Published);
+    }
+
+    [Fact]
+    public void Publish_RaisesSessionPublished()
+    {
+        var id = SessionId.New();
+        var session = Session.Create(id, "Domain modelling", 30, SessionFormat.Talk, s_price).ShouldSucceed();
+
+        session.Publish().ShouldSucceed();
+
+        DomainEventAssert.Raised<SessionPublished>(session).SessionId.Should().Be(id);
+    }
+
+    [Fact]
+    public void Memento_RoundTripsThePublishedStatus()
+    {
+        var session = Session.Create(SessionId.New(), "Event storming", 12, SessionFormat.Workshop, s_price).ShouldSucceed();
+        session.Publish().ShouldSucceed();
+
+        MementoAssert.RoundTrips(session, () => new SessionMemento());
+        var memento = new SessionMemento();
+        session.Snapshot(memento);
+        Session.Restore(memento).Status.Should().Be(SessionStatus.Published);
+    }
+
+    [Fact]
     public void SessionFormat_FromCode_FindsWorkshop()
     {
         var format = SessionFormat.FromCode("workshop").ShouldSucceed();
