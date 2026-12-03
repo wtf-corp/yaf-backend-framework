@@ -3,6 +3,7 @@ catalog.create_session_validator.price_negative | Validation | The price cannot 
 catalog.create_session_validator.title_too_long | Validation | A session's title has at most {MaxLength} characters.
 catalog.create_session_validator.unknown_currency | Validation | The currency is not an ISO 4217 currency code.
 catalog.create_session_validator.unknown_format | Validation | The format is not one of the session formats.
+catalog.session.already_published | Conflict | The session is already published.
 catalog.session.capacity_out_of_range | Validation | A session needs room for at least one attendee.
 catalog.session.not_found | NotFound | The session was not found.
 catalog.session.title_required | Validation | A session needs a title.

@@ -5,4 +5,7 @@ public enum SessionStatus
 {
     /// <summary>Created by the organiser and not yet published.</summary>
     Draft,
+
+    /// <summary>Published by the organiser; it is on the programme.</summary>
+    Published,
 }

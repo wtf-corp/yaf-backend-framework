@@ -15,4 +15,7 @@ The words of the Catalog context, as the code uses them. A term added to the cod
 | Schedule | When a session takes place, from its start to its end. A session may have none yet. | `Session.Schedule` (`Period`) |
 | Status | Where a session is in its lifecycle. | `SessionStatus` |
 | Draft | The status of a session the organiser has created and not yet published. Every session starts as a draft. | `SessionStatus.Draft` |
+| Published | The status of a session the organiser has published; it is on the programme. Only a draft can be published, and only once. | `SessionStatus.Published` |
+| Publish | What the organiser does to put a draft session on the programme. | `Session.Publish()` |
 | Session created | The event raised when a draft session is created. | `SessionCreated` |
+| Session published | The event raised when a draft session is published. | `SessionPublished` |
