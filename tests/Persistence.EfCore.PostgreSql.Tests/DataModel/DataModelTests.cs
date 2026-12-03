@@ -179,7 +179,7 @@ public sealed class DataModelTests(YafPostgreSqlFixture postgres) : IClassFixtur
     // connection string.
     private async Task<string> SeedAsync(params Course[] courses)
     {
-        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"data_model_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
+        var database = await MigratedDatabase.CreateAsync(postgres, $"data_model_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
         using var scope = new CourseScope(database.RuntimeConnectionString, _tenant);
         foreach (var course in courses)
         {

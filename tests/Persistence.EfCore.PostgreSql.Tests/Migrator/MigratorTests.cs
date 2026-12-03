@@ -101,6 +101,8 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
         [
             KeyValuePair.Create<string, string?>("ConnectionStrings:courses", runtimeConnectionString),
             KeyValuePair.Create("ConnectionStrings:courses-migrator", migratorConnectionString),
+            KeyValuePair.Create<string, string?>(
+                "Postgres:Roles:courses:Runtime", new NpgsqlConnectionStringBuilder(runtimeConnectionString).Username),
         ]);
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
         builder.Services.AddSingleton(new TestClock().TimeProvider);

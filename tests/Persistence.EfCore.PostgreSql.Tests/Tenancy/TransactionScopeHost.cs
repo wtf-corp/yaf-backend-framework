@@ -31,10 +31,10 @@ internal sealed class TransactionScopeHost
 
     private TransactionScopeHost(YafTestDatabase database) => _database = database;
 
-    // Creates the database with the two logins, then, as the migrator, the table of NoteContext, its policy and the runtime role's grant.
+    // Creates the database with the two logins and the migrator's grants, then, as the migrator, the table of NoteContext and its policy.
     public static async Task<TransactionScopeHost> CreateAsync(YafPostgreSqlFixture postgres, CancellationToken ct)
     {
-        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"transaction_scope_{Guid.CreateVersion7():N}", ct)
+        var database = await MigratedDatabase.CreateAsync(postgres, $"transaction_scope_{Guid.CreateVersion7():N}", ct)
             .ConfigureAwait(true);
         var host = new TransactionScopeHost(database);
         using var scope = host.Migrator(TenantId.New());
@@ -47,20 +47,7 @@ internal sealed class TransactionScopeHost
             await command.ExecuteNonQueryAsync(context.GetService<IRelationalConnection>(), cancellationToken: ct).ConfigureAwait(true);
         }
 
-        // RuntimeGrants granted the tables that existed before this one; the same grant, again, covers it, in a transaction, since a
-        // command outside one runs read-only (T31).
-        await context.Database.OpenConnectionAsync(ct).ConfigureAwait(true);
-        await context.Database.ExecuteSqlAsync($"SELECT set_config('yaf_test.runtime_role', {database.RuntimeRole}, false)", ct)
-            .ConfigureAwait(true);
-        await scope.InTransactionAsync(
-            () => context.Database.ExecuteSqlAsync(
-                $"""
-                DO $$ BEGIN
-                    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', current_setting('yaf_test.runtime_role'));
-                END $$
-                """,
-                ct),
-            ct).ConfigureAwait(true);
+        // The migrator's default privileges grant the runtime role this table too: the migrator login created it.
         return host;
     }
 

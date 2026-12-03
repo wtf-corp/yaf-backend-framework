@@ -94,7 +94,7 @@ public sealed class PagingTests(YafPostgreSqlFixture postgres) : IClassFixture<Y
     // the runtime role, with paging configured when given.
     private async Task<ServiceProvider> SeedAsync(Course[] courses, int? maxLimit = null)
     {
-        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"paging_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
+        var database = await MigratedDatabase.CreateAsync(postgres, $"paging_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection(
             [KeyValuePair.Create<string, string?>("ConnectionStrings:courses", database.RuntimeConnectionString)]);

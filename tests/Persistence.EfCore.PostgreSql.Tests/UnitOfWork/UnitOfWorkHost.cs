@@ -59,7 +59,7 @@ internal sealed class UnitOfWorkHost : IDisposable
     // returns the runtime role's connection string.
     public static async Task<string> SeedAsync(YafPostgreSqlFixture postgres, TenantId tenant, Course course, CancellationToken ct)
     {
-        var database = await RuntimeGrants.CreateDatabaseAsync(postgres, $"uow_{Guid.CreateVersion7():N}", ct).ConfigureAwait(true);
+        var database = await MigratedDatabase.CreateAsync(postgres, $"uow_{Guid.CreateVersion7():N}", ct).ConfigureAwait(true);
         using var host = new UnitOfWorkHost(database.RuntimeConnectionString, tenant, new CourseChangedHandler.Reaction());
         using var scope = host.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
