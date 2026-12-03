@@ -21,8 +21,8 @@ public static class YafDbContextServiceCollectionExtensions
     private const string MaxLimitKey = "Paging:MaxLimit";
 
     /// <summary>
-    /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that stamp the rows of a save, enforce
-    /// their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. It also registers
+    /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that turn the removal of a
+    /// soft-deletable row into an update, stamp the rows of a save, enforce their tenant and version the aggregate root rows, and the <see cref="IYafDbContextServices"/> it is created with. It also registers
     /// the <see cref="IUnitOfWork"/> and the <see cref="IQueryTransaction"/> of the scope over <typeparamref name="TContext"/>, unless they
     /// are registered already: the first context registered is the unit-of-work context. Calling it again for the same context registers nothing and does not run
     /// <paramref name="configure"/>.
@@ -95,7 +95,11 @@ public static class YafDbContextServiceCollectionExtensions
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
-            options.AddInterceptors(new StampingInterceptor(yafServices), new TenantInterceptor(yafServices), new VersioningInterceptor());
+            options.AddInterceptors(
+                new SoftDeleteInterceptor(yafServices),
+                new StampingInterceptor(yafServices),
+                new TenantInterceptor(yafServices),
+                new VersioningInterceptor());
             configure(options);
             ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new YafDbContextOptionsExtension());
         });
