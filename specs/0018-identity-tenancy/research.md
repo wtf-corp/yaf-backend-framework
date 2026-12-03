@@ -183,3 +183,12 @@ Probe F saves through EF Core 11.0.0 and the Npgsql provider 11.0.0 with a comma
 
 `AutoTransactionBehavior` is a property of `DatabaseFacade`, so of each context instance; no method of `DbContextOptionsBuilder` sets it. Setting it in the constructor of the context took effect for the first save. A transaction-local setting sent as a command of its own beside a save without a transaction would be gone before the save runs (§6), which is why T30 sets `Always` in the constructor of `YafDbContext`.
 
+## 14. Where a context finds the interceptors added to its options (2026-12-03)
+
+T91's `EfQueryTransaction` looks for an `IQueryTransactionInterceptor` on its own context. Checked against Microsoft.EntityFrameworkCore 11.0.0, the version `Directory.Packages.props` pins through `Microsoft.EntityFrameworkCore.Relational` 11.0.0. Sources: the package's XML documentation (`lib/net11.0/Microsoft.EntityFrameworkCore.xml` in the local NuGet cache) and a throwaway console probe with Npgsql.EntityFrameworkCore.PostgreSQL 11.0.0, deleted afterwards.
+
+- `CoreOptionsExtension.Interceptors` exists, of type `IEnumerable<IInterceptor>?`. Its documentation: "The options set from the `DbContextOptionsBuilder.AddInterceptors` method for scoped interceptors". A second property, `SingletonInterceptors`, holds those that implement `ISingletonInterceptor`; `TransactionScopeInterceptor` is a `DbCommandInterceptor` and is not one.
+- A context reads it with `db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors`. `IDbContextOptions.FindExtension<TExtension>()` is documented in the same file, and `GetService<T>` is EF Core's `AccessorExtensions` method on `IInfrastructure<IServiceProvider>`.
+- The probe registered one `DbCommandInterceptor` with `AddInterceptors`, as `AddYafPostgres` does, and another as an `IInterceptor` singleton in the application's service provider. `Interceptors` listed the first only, and `SingletonInterceptors` was empty. The documentation of `AddInterceptors` names one more source, interceptors that extensions register in EF Core's internal service provider; those are not in `CoreOptionsExtension` either. So the lookup finds only an interceptor added to the context's options. Without one, `EfQueryTransaction` sends its own `SET TRANSACTION READ ONLY` (fail closed).
+- With the options built by `AddDbContext`'s callback, two scopes got two different interceptor instances, so the per-context state of `TransactionScopeInterceptor` is not shared between contexts.
+
