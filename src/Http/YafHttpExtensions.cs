@@ -68,12 +68,37 @@ public static class YafHttpExtensions
     }
 
     /// <summary>
+    /// Sets up the HTTP side of a YAF service as <see cref="AddYafHttp(IHostApplicationBuilder)"/> does, then adds the optional parts that
+    /// <paramref name="configure"/> asks for on the <see cref="YafHttpBuilder"/>, such as authentication.
+    /// </summary>
+    /// <remarks>
+    /// Each part can be added once; asking for it again changes nothing. A part's options are validated when the host starts, as those of
+    /// <see cref="AddYafHttp(IHostApplicationBuilder)"/> are.
+    /// </remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// var builder = WebApplication.CreateBuilder(args);
+    /// builder.AddYafHttp(http => http.AddAuthentication());
+    /// </code>
+    /// </example>
+    /// <param name="builder">The host builder of the service.</param>
+    /// <param name="configure">Adds the optional parts.</param>
+    /// <returns>The same builder, for chaining.</returns>
+    public static IHostApplicationBuilder AddYafHttp(this IHostApplicationBuilder builder, Action<YafHttpBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        builder.AddYafHttp();
+        configure(new YafHttpBuilder(builder));
+        return builder;
+    }
+
+    /// <summary>
     /// Installs YAF's HTTP pipeline. In this release that is the exception handler: an exception that escapes an endpoint becomes a problem
     /// document, <see cref="HttpErrors.MalformedRequest"/> for a request that could not be read and <see cref="HttpErrors.Unhandled"/> with
     /// the generic detail for anything else, which is logged once, with the trace id, and by nothing else.
     /// </summary>
     /// <remarks>
-    /// Call <see cref="AddYafHttp"/> first, and call this once, on the service's <c>WebApplication</c> (an <see cref="IApplicationBuilder"/>)
+    /// Call <see cref="AddYafHttp(IHostApplicationBuilder)"/> first, and call this once, on the service's <c>WebApplication</c> (an <see cref="IApplicationBuilder"/>)
     /// before mapping endpoints, so that it encloses them. A request the client cancelled closes with 499 and no error log.
     /// </remarks>
     /// <example>

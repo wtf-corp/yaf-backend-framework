@@ -1,4 +1,25 @@
 #nullable enable
+YAF.Http.Authentication.JwtAuthOptions
+YAF.Http.Authentication.JwtAuthOptions.Algorithms.get -> System.Collections.Generic.IList<string!>!
+YAF.Http.Authentication.JwtAuthOptions.Audiences.get -> System.Collections.Generic.IList<string!>!
+YAF.Http.Authentication.JwtAuthOptions.Authority.get -> System.Uri?
+YAF.Http.Authentication.JwtAuthOptions.Authority.set -> void
+YAF.Http.Authentication.JwtAuthOptions.Claims.get -> YAF.Http.Authentication.JwtClaimOptions!
+YAF.Http.Authentication.JwtAuthOptions.ClockSkew.get -> System.TimeSpan
+YAF.Http.Authentication.JwtAuthOptions.ClockSkew.set -> void
+YAF.Http.Authentication.JwtAuthOptions.JwtAuthOptions() -> void
+YAF.Http.Authentication.JwtClaimOptions
+YAF.Http.Authentication.JwtClaimOptions.AuthenticationContext.get -> string!
+YAF.Http.Authentication.JwtClaimOptions.AuthenticationContext.set -> void
+YAF.Http.Authentication.JwtClaimOptions.AuthenticationMethods.get -> string!
+YAF.Http.Authentication.JwtClaimOptions.AuthenticationMethods.set -> void
+YAF.Http.Authentication.JwtClaimOptions.JwtClaimOptions() -> void
+YAF.Http.Authentication.JwtClaimOptions.Service.get -> string?
+YAF.Http.Authentication.JwtClaimOptions.Service.set -> void
+YAF.Http.Authentication.JwtClaimOptions.Subject.get -> string!
+YAF.Http.Authentication.JwtClaimOptions.Subject.set -> void
+YAF.Http.Authentication.JwtClaimOptions.Tenant.get -> string!
+YAF.Http.Authentication.JwtClaimOptions.Tenant.set -> void
 YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void
@@ -11,12 +32,15 @@ YAF.Http.ProblemDetailsOptions
 YAF.Http.ProblemDetailsOptions.ProblemDetailsOptions() -> void
 YAF.Http.ProblemDetailsOptions.TypeBaseUri.get -> System.Uri!
 YAF.Http.ProblemDetailsOptions.TypeBaseUri.set -> void
+YAF.Http.YafHttpBuilder
+YAF.Http.YafHttpBuilder.AddAuthentication() -> YAF.Http.YafHttpBuilder!
 YAF.Http.YafHttpExtensions
 static YAF.Http.HttpResultMapper.ToAcceptedResponse<T>(YAF.Core.Results.Result<T> result, System.Func<T, System.Uri!>! location, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToCreatedResponse<T>(YAF.Core.Results.Result<T> result, System.Func<T, System.Uri!>! location, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToResponse(YAF.Core.Results.Result result, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.HttpResultMapper.ToResponse<T>(YAF.Core.Results.Result<T> result, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Http.IResult!
 static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
+static YAF.Http.YafHttpExtensions.AddYafHttp(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder, System.Action<YAF.Http.YafHttpBuilder!>! configure) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
 static YAF.Http.YafHttpExtensions.UseYafHttp(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
 static readonly YAF.Http.HttpErrors.MalformedRequest -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.Unhandled -> YAF.Core.Results.ErrorDescriptor!
