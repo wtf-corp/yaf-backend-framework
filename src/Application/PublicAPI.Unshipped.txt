@@ -315,3 +315,11 @@ YAF.Application.Authorization.PermissionGrant.Permission.get -> string!
 YAF.Application.Authorization.PermissionGrant.Permission.init -> void
 YAF.Application.Authorization.PermissionGrant.PermissionGrant() -> void
 YAF.Application.Authorization.PermissionGrant.PermissionGrant(string! Feature, string! Permission) -> void
+YAF.Application.Authorization.PrivilegeCacheOptions
+YAF.Application.Authorization.PrivilegeCacheOptions.Lifetime.get -> System.TimeSpan
+YAF.Application.Authorization.PrivilegeCacheOptions.Lifetime.set -> void
+YAF.Application.Authorization.PrivilegeCacheOptions.MaxEntries.get -> int
+YAF.Application.Authorization.PrivilegeCacheOptions.MaxEntries.set -> void
+YAF.Application.Authorization.PrivilegeCacheOptions.PrivilegeCacheOptions() -> void
+YAF.Application.Authorization.PrivilegeCacheOptions.StaleOnError.get -> System.TimeSpan
+YAF.Application.Authorization.PrivilegeCacheOptions.StaleOnError.set -> void
