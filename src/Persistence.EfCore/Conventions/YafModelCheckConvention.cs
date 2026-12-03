@@ -2,12 +2,16 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Migrations;
+using YAF.Domain.Mementos;
 
 namespace YAF.Persistence.EfCore.Conventions;
 
 /// <summary>
-/// Fails the model of a YAF context when <c>ApplyYafModel</c> was not called or a <see langword="string"/> property, also one inside a
-/// complex type, has no maximum length (05 §2). It runs last among the finalizing conventions, so the provider's own lengths are already set.
+/// Fails the model of a YAF context when <c>ApplyYafModel</c> was not called, a <see langword="string"/> property, also one inside a
+/// complex type, has no maximum length (05 §2), or an entity type has no tenant (05 §4): it is not <see cref="ITenantOwnedMemento"/>, not a
+/// child of a tenant-owned entity type and not marked <see cref="SharedAcrossTenantsAttribute"/>. A child is an owned type, or an entity type
+/// with a required foreign key, whose owner or principal is tenant-owned or itself such a child. A derived entity type belongs to the
+/// hierarchy of its root. It runs last among the finalizing conventions, so the provider's own lengths are already set.
 /// It leaves alone a model whose only entity type is <see cref="HistoryRow"/>: EF Core builds that model for its migration history table with
 /// the context's conventions but without its <c>OnModelCreating</c>, and it holds nothing of the app's.
 /// </summary>
@@ -37,6 +41,35 @@ internal sealed class YafModelCheckConvention : IModelFinalizingConvention
             throw new InvalidOperationException(
                 $"The string property '{unbounded.DeclaringType.DisplayName()}.{unbounded.Name}' has no maximum length: set one with HasMaxLength.");
         }
+
+        var tenantless = model.GetEntityTypes().FirstOrDefault(entityType => !HasTenant(entityType, []));
+        if (tenantless is not null)
+        {
+            throw new InvalidOperationException(
+                $"The entity type '{tenantless.DisplayName()}' has no tenant: implement {nameof(ITenantOwnedMemento)}, map it as a child of a "
+                + $"tenant-owned entity type, or mark its class [{nameof(SharedAcrossTenantsAttribute)}(\"reason\")].");
+        }
+    }
+
+    // Whether the rows of the entity type belong to a tenant, through the type itself or its owner or principal, or are marked shared.
+    // The visited set ends a cycle of foreign keys.
+    private static bool HasTenant(IConventionEntityType entityType, HashSet<IConventionEntityType> visited)
+    {
+        var root = entityType.GetRootType();
+        if (!visited.Add(root))
+        {
+            return false;
+        }
+
+        if (typeof(ITenantOwnedMemento).IsAssignableFrom(root.ClrType)
+            || root.ClrType.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false))
+        {
+            return true;
+        }
+
+        return root.GetForeignKeys()
+            .Where(foreignKey => foreignKey.IsOwnership || foreignKey.IsRequired)
+            .Any(foreignKey => HasTenant(foreignKey.PrincipalEntityType, visited));
     }
 
     // The properties declared on a type and, recursively, on its complex properties' types.

@@ -1,0 +1,30 @@
+using YAF.Persistence.EfCore;
+using YAF.Testing;
+
+namespace Testing.Tests.Architecture;
+
+// 05 §4: the architecture rules list every class marked [SharedAcrossTenants] with its reason, for review. The test creates the fixtures,
+// which also shows CA1812 that they are used.
+public sealed class SharedTableRulesTests
+{
+    [Fact]
+    public void Rules_ListTheSharedTablesWithReasons()
+    {
+        Type[] fixtures = [new CountryData().GetType(), new CurrencyData().GetType(), new RateData().GetType()];
+
+        var shared = YafArchitectureRules.For(typeof(SharedTableRulesTests).Assembly).SharedTables();
+
+        shared.Should().ContainInOrder(
+            $"{fixtures[0].FullName}: The list of countries is the same for every tenant.",
+            $"{fixtures[1].FullName}: test fixture");
+        shared.Should().NotContain(line => line.StartsWith(fixtures[2].FullName!, StringComparison.Ordinal));
+    }
+
+    [SharedAcrossTenants("The list of countries is the same for every tenant.")]
+    private sealed class CountryData;
+
+    [SharedAcrossTenants("test fixture")]
+    private sealed class CurrencyData;
+
+    private sealed class RateData;
+}

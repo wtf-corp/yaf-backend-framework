@@ -91,6 +91,7 @@ public sealed class YafDbContextTests
         return services.BuildServiceProvider();
     }
 
+    [SharedAcrossTenants("test fixture")]
     private sealed class NoteData
     {
         public Guid Id { get; set; }

@@ -1,8 +1,10 @@
 using YAF.Domain.ValueObjects;
+using YAF.Persistence.EfCore;
 
 namespace Persistence.EfCore.Tests.Conventions;
 
 // One member of every type the conventions map, none of them configured by hand.
+[SharedAcrossTenants("test fixture")]
 internal sealed class TicketData
 {
     public Guid Id { get; set; }

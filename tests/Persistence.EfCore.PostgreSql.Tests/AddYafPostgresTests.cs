@@ -169,6 +169,7 @@ public sealed class AddYafPostgresTests
         return builder;
     }
 
+    [SharedAcrossTenants("test fixture")]
     private sealed class SessionRow
     {
         public Guid Id { get; set; }
