@@ -86,8 +86,8 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Points the app at the factory's database and clock, sets its content root, and refuses the Production environment.
-    /// A derived factory that overrides this calls the base method.</summary>
+    /// <summary>Points the app at the factory's database, clock and test issuer (<see cref="Auth"/>), sets its content root, and refuses
+    /// the Production environment. A derived factory that overrides this calls the base method.</summary>
     /// <param name="builder">The app's web host builder.</param>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -96,7 +96,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         // Explicit, not WebApplicationFactory's search, which falls back to a *.sln file that a .slnx repository lacks (research §9).
         builder.UseContentRoot(Path.GetDirectoryName(typeof(TEntryPoint).Assembly.Location)!);
         builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
-            [KeyValuePair.Create($"ConnectionStrings:{connectionName}", _connectionString)]));
+            [KeyValuePair.Create($"ConnectionStrings:{connectionName}", _connectionString), .. AuthConfiguration()]));
         builder.ConfigureServices((context, _) =>
         {
             if (context.HostingEnvironment.IsProduction())
@@ -109,6 +109,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock.TimeProvider);
             AddRequestContext(services);
+            AddTestAuth(services);
         });
     }
 }

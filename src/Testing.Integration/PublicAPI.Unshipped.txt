@@ -32,6 +32,8 @@ YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.NewTen
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.YafWebApplicationFactory(string! connectionName) -> void
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.ActAs(YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant) -> void
 YAF.Testing.Integration.Auth.TestAuth
+YAF.Testing.Integration.Auth.TestAuth.Audience.get -> string!
+YAF.Testing.Integration.Auth.TestAuth.Issuer.get -> string!
 YAF.Testing.Integration.Auth.TestAuth.Privileges.get -> YAF.Testing.Integration.Auth.TestPrivilegeSource!
 YAF.Testing.Integration.Auth.TestAuth.User(YAF.Core.Ids.UserId user) -> YAF.Testing.Integration.Auth.TestAuthUser!
 YAF.Testing.Integration.Auth.TestAuthUser
@@ -44,3 +46,7 @@ YAF.Testing.Integration.Auth.TestPrivilegeSource.Failing.get -> bool
 YAF.Testing.Integration.Auth.TestPrivilegeSource.Failing.set -> void
 YAF.Testing.Integration.Auth.TestPrivilegeSource.GetPermissionsAsync(YAF.Application.Context.Principal! principal, YAF.Core.Ids.TenantId tenant, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlySet<YAF.Application.Authorization.PermissionGrant>!>
 YAF.Testing.Integration.Auth.TestPrivilegeSource.Lookups.get -> int
+YAF.Testing.Integration.Auth.YafHttpClientExtensions
+static YAF.Testing.Integration.Auth.YafHttpClientExtensions.As(this System.Net.Http.HttpClient! client, YAF.Core.Ids.UserId user) -> System.Net.Http.HttpClient!
+static YAF.Testing.Integration.Auth.YafHttpClientExtensions.As(this System.Net.Http.HttpClient! client, YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant, params string![]! authenticationMethods) -> System.Net.Http.HttpClient!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Auth.get -> YAF.Testing.Integration.Auth.TestAuth!

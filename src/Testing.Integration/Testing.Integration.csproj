@@ -16,9 +16,11 @@
 
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
        here (specs/0009-domain/research.md §6). The analyzers stay out of this package: consumers get them through YAF.Core. The Npgsql
-       assemblies a test connects with come from YAF.Persistence.EfCore.PostgreSql (15 §3); the test clock from YAF.Testing. -->
+       assemblies a test connects with come from YAF.Persistence.EfCore.PostgreSql (15 §3); the test clock from YAF.Testing; the bearer
+       handler and the token library the test issuer signs with from YAF.Http (plan 0018, T90). -->
   <ItemGroup>
     <ProjectReference Include="../Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../Http/Http.csproj" />
     <ProjectReference Include="../Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
     <ProjectReference Include="../Testing/Testing.csproj" />
   </ItemGroup>
