@@ -10,7 +10,8 @@ namespace Http.Tests;
 
 /// <summary>
 /// A YAF HTTP host in the test process, set up with <c>AddYafHttp</c> and <c>UseYafHttp</c>: Kestrel on a loopback port the system picks,
-/// and every log of every category and level recorded in <see cref="Logs"/>.
+/// and every log of every category and level recorded in <see cref="Logs"/>. A test that adds to the setup, such as authentication, does
+/// it in <c>configure</c>, which runs before <c>AddYafHttp</c>.
 /// </summary>
 /// <remarks>
 /// Kestrel and not <c>TestServer</c>: the test host package is not a dependency of this project. The environment is Production and the
@@ -21,13 +22,14 @@ internal sealed class HttpTestHost : IAsyncDisposable
     private readonly SocketsHttpHandler _handler = new() { UseProxy = false };
     private readonly WebApplication _app;
 
-    public HttpTestHost(Action<WebApplication> map, Action<IServiceCollection> services)
+    public HttpTestHost(Action<WebApplication> map, Action<IServiceCollection> services, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
         builder.WebHost.UseUrls("http://127.0.0.1:0")
             .UseSetting(WebHostDefaults.HttpPortsKey, string.Empty)
             .UseSetting(WebHostDefaults.HttpsPortsKey, string.Empty);
         builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(Logs);
+        configure?.Invoke(builder);
         builder.AddYafHttp();
         services(builder.Services);
 
