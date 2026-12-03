@@ -34,4 +34,12 @@ public sealed class JwtAuthOptions
 
     /// <summary>Gets the names of the claims YAF reads from a token (section <c>Auth:Jwt:Claims</c>).</summary>
     public JwtClaimOptions Claims { get; } = new();
+
+    /// <summary>
+    /// Gets further identity providers by name (section <c>Auth:Jwt:Providers</c>). A token is validated by the provider whose authority is
+    /// its issuer, and a token of no provider's issuer is refused. With a provider, <see cref="Authority"/> and <see cref="Audiences"/> may
+    /// be left out; when either is set, the top level is one more provider. <see cref="Algorithms"/>, <see cref="ClockSkew"/> and
+    /// <see cref="Claims"/> apply to every provider.
+    /// </summary>
+    public IDictionary<string, JwtProviderOptions> Providers { get; } = new Dictionary<string, JwtProviderOptions>(StringComparer.Ordinal);
 }

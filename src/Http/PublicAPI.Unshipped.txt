@@ -8,6 +8,7 @@ YAF.Http.Authentication.JwtAuthOptions.Claims.get -> YAF.Http.Authentication.Jwt
 YAF.Http.Authentication.JwtAuthOptions.ClockSkew.get -> System.TimeSpan
 YAF.Http.Authentication.JwtAuthOptions.ClockSkew.set -> void
 YAF.Http.Authentication.JwtAuthOptions.JwtAuthOptions() -> void
+YAF.Http.Authentication.JwtAuthOptions.Providers.get -> System.Collections.Generic.IDictionary<string!, YAF.Http.Authentication.JwtProviderOptions!>!
 YAF.Http.Authentication.JwtClaimOptions
 YAF.Http.Authentication.JwtClaimOptions.AuthenticationContext.get -> string!
 YAF.Http.Authentication.JwtClaimOptions.AuthenticationContext.set -> void
@@ -20,6 +21,11 @@ YAF.Http.Authentication.JwtClaimOptions.Subject.get -> string!
 YAF.Http.Authentication.JwtClaimOptions.Subject.set -> void
 YAF.Http.Authentication.JwtClaimOptions.Tenant.get -> string!
 YAF.Http.Authentication.JwtClaimOptions.Tenant.set -> void
+YAF.Http.Authentication.JwtProviderOptions
+YAF.Http.Authentication.JwtProviderOptions.Audiences.get -> System.Collections.Generic.IList<string!>!
+YAF.Http.Authentication.JwtProviderOptions.Authority.get -> System.Uri?
+YAF.Http.Authentication.JwtProviderOptions.Authority.set -> void
+YAF.Http.Authentication.JwtProviderOptions.JwtProviderOptions() -> void
 YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void

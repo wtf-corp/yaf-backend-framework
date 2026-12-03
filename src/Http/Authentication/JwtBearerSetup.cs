@@ -8,16 +8,18 @@ using Microsoft.IdentityModel.Tokens;
 namespace YAF.Http.Authentication;
 
 /// <summary>
-/// Configures the JWT bearer scheme from <see cref="JwtAuthOptions"/>: the issuer and the keys come from the authority's metadata, and
-/// signature, issuer, audience, lifetime, algorithm and type are all required (<c>09</c> §3). The metadata is read over HTTPS outside
-/// Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
+/// Configures the JWT bearer schemes from <see cref="JwtAuthOptions"/>: the issuer and the keys come from the authority's metadata, and
+/// signature, issuer, audience, lifetime, algorithm and type are all required (<c>09</c> §3). Without providers the default scheme
+/// <c>Bearer</c> is the one bearer scheme; with providers it is a policy scheme that forwards to the scheme of the token's issuer
+/// (<see cref="ProviderSelection"/>). The metadata is read over HTTPS outside Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
 /// </summary>
 internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHostEnvironment environment) : IConfigureNamedOptions<JwtBearerOptions>
 {
     private const string Section = "Auth:Jwt";
 
     /// <summary>
-    /// Registers bearer authentication as the default scheme, bound to the section <c>Auth:Jwt</c>. Calling it again changes nothing.
+    /// Registers bearer authentication as the default scheme, bound to the section <c>Auth:Jwt</c>, with one scheme per configured
+    /// provider. Calling it again changes nothing.
     /// </summary>
     public static void Register(IHostApplicationBuilder builder)
     {
@@ -33,7 +35,28 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
             .Configure(auth => ReplaceAlgorithms(auth, section.GetSection(nameof(JwtAuthOptions.Algorithms))))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<JwtAuthOptions>, JwtAuthOptionsValidation>();
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        var authentication = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
+        var providers = section.GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key).ToList();
+        if (providers.Count == 0)
+        {
+            authentication.AddJwtBearer();
+        }
+        else
+        {
+            services.AddSingleton<ProviderSelection>();
+            authentication.AddPolicyScheme(
+                JwtBearerDefaults.AuthenticationScheme, displayName: null, policy => policy.ForwardDefaultSelector = ProviderSelection.Select);
+            if (section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
+            {
+                authentication.AddJwtBearer(ProviderSelection.TopLevelScheme);
+            }
+
+            foreach (var provider in providers)
+            {
+                authentication.AddJwtBearer(ProviderSelection.SectionOf(provider));
+            }
+        }
+
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, JwtBearerSetup>();
     }
 
@@ -41,20 +64,21 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
 
     public void Configure(string? name, JwtBearerOptions options)
     {
-        if (name != JwtBearerDefaults.AuthenticationScheme)
+        var auth = authOptions.Value;
+        var (authority, audiences) = ProviderOf(auth, name);
+        if (audiences is null)
         {
             return;
         }
 
-        var auth = authOptions.Value;
-        options.Authority = auth.Authority?.AbsoluteUri;
+        options.Authority = authority?.AbsoluteUri;
         options.RequireHttpsMetadata = !environment.IsDevelopment();
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
             ValidateAudience = true,
-            ValidAudiences = [.. auth.Audiences],
+            ValidAudiences = [.. audiences],
             ValidateLifetime = true,
             ClockSkew = auth.ClockSkew,
             RequireExpirationTime = true,
@@ -64,6 +88,18 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
             // The type of a JSON web token (RFC 7519) and of an OAuth 2.0 access token (RFC 9068).
             ValidTypes = ["JWT", "at+jwt"],
         };
+    }
+
+    // The authority and audiences of the bearer scheme `name`, or no audiences when it is not one of the schemes registered here.
+    private static (Uri? Authority, IList<string>? Audiences) ProviderOf(JwtAuthOptions auth, string? name)
+    {
+        if (name == ProviderSelection.TopLevelScheme || (name == JwtBearerDefaults.AuthenticationScheme && auth.Providers.Count == 0))
+        {
+            return (auth.Authority, auth.Audiences);
+        }
+
+        var provider = auth.Providers.FirstOrDefault(provider => ProviderSelection.SectionOf(provider.Key) == name).Value;
+        return (provider?.Authority, provider?.Audiences);
     }
 
     // The binder adds the configured items to a list that already has items, so the default algorithms would stay allowed.

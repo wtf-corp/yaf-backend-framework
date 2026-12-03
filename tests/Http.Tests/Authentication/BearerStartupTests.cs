@@ -101,6 +101,93 @@ public sealed class BearerStartupTests : IAsyncDisposable
         (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*Auth:Jwt:Authority*Auth:Jwt:Audiences*Auth:Jwt:Algorithms*");
     }
 
+    [Fact]
+    [Control("S3")]
+    public async Task Provider_WithoutAuthority_FailsStartup()
+    {
+        var host = NewHost(builder => AddYafAuthentication(builder, WithoutTopLevel(new() { ["Auth:Jwt:Providers:p:Audiences:0"] = InProcessIssuer.Audience })));
+
+        var start = () => host.StartAsync().AsTask();
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Auth:Jwt:Providers:p:Authority ");
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task Provider_WithoutAudience_FailsStartup()
+    {
+        var host = NewHost(builder => AddYafAuthentication(builder, WithoutTopLevel(new() { ["Auth:Jwt:Providers:p:Authority"] = InProcessIssuer.Authority })));
+
+        var start = () => host.StartAsync().AsTask();
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Auth:Jwt:Providers:p:Audiences ");
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task Provider_HttpAuthority_OutsideDevelopment_FailsStartup()
+    {
+        var host = NewHost(builder => AddYafAuthentication(builder, WithoutTopLevel(Provider(HttpAuthority))));
+
+        var start = () => host.StartAsync().AsTask();
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Auth:Jwt:Providers:p:Authority ").And.Contain("HTTPS");
+    }
+
+    [Fact]
+    public async Task ProvidersWithoutTopLevelAuthority_Start()
+    {
+        var host = NewHost(builder => AddYafAuthentication(builder, WithoutTopLevel(Provider(InProcessIssuer.Authority))));
+
+        var start = () => host.StartAsync().AsTask();
+
+        await start.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task TopLevelAudienceWithoutAuthority_WithProviders_FailsStartup()
+    {
+        var settings = Provider("https://other.example.test/");
+        settings["Auth:Jwt:Authority"] = null;
+        var host = NewHost(builder => AddYafAuthentication(builder, settings));
+
+        var start = () => host.StartAsync().AsTask();
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Auth:Jwt:Authority ");
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task TwoEntriesWithTheSameAuthority_FailStartup()
+    {
+        var host = NewHost(builder => AddYafAuthentication(builder, Provider(InProcessIssuer.Authority)));
+
+        var start = () => host.StartAsync().AsTask();
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Auth:Jwt:Providers:p:Authority ").And.Contain("Auth:Jwt:Authority");
+    }
+
+    // The settings of one provider, named p, with an audience.
+    private static Dictionary<string, string?> Provider(string authority) => new()
+    {
+        ["Auth:Jwt:Providers:p:Authority"] = authority,
+        ["Auth:Jwt:Providers:p:Audiences:0"] = InProcessIssuer.Audience,
+    };
+
+    // `change` with the top-level authority and audience left out.
+    private static Dictionary<string, string?> WithoutTopLevel(Dictionary<string, string?> change)
+    {
+        change["Auth:Jwt:Authority"] = null;
+        change["Auth:Jwt:Audiences:0"] = null;
+        return change;
+    }
+
     private BearerHost NewHost(Action<WebApplicationBuilder> authentication) => _host = new BearerHost(authentication);
 
     // The settings of a host that starts, with the keys in `change` replaced; a null value leaves the key out.
