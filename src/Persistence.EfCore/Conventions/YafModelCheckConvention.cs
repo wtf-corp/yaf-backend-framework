@@ -42,7 +42,7 @@ internal sealed class YafModelCheckConvention : IModelFinalizingConvention
                 $"The string property '{unbounded.DeclaringType.DisplayName()}.{unbounded.Name}' has no maximum length: set one with HasMaxLength.");
         }
 
-        var tenantless = model.GetEntityTypes().FirstOrDefault(entityType => !HasTenant(entityType, []));
+        var tenantless = model.GetEntityTypes().FirstOrDefault(entityType => !IsShared(entityType) && !IsTenantOwned(entityType, []));
         if (tenantless is not null)
         {
             throw new InvalidOperationException(
@@ -51,9 +51,13 @@ internal sealed class YafModelCheckConvention : IModelFinalizingConvention
         }
     }
 
-    // Whether the rows of the entity type belong to a tenant, through the type itself or its owner or principal, or are marked shared.
-    // The visited set ends a cycle of foreign keys.
-    private static bool HasTenant(IConventionEntityType entityType, HashSet<IConventionEntityType> visited)
+    // Whether the class of the entity type's root is marked shared. The marker covers that type alone, never its owned types or dependents.
+    private static bool IsShared(IConventionEntityType entityType)
+        => entityType.GetRootType().ClrType.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false);
+
+    // Whether the rows of the entity type belong to a tenant, through the type itself or a tenant-owned owner or principal. The visited set
+    // ends a cycle of foreign keys.
+    private static bool IsTenantOwned(IConventionEntityType entityType, HashSet<IConventionEntityType> visited)
     {
         var root = entityType.GetRootType();
         if (!visited.Add(root))
@@ -61,15 +65,10 @@ internal sealed class YafModelCheckConvention : IModelFinalizingConvention
             return false;
         }
 
-        if (typeof(ITenantOwnedMemento).IsAssignableFrom(root.ClrType)
-            || root.ClrType.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false))
-        {
-            return true;
-        }
-
-        return root.GetForeignKeys()
-            .Where(foreignKey => foreignKey.IsOwnership || foreignKey.IsRequired)
-            .Any(foreignKey => HasTenant(foreignKey.PrincipalEntityType, visited));
+        return typeof(ITenantOwnedMemento).IsAssignableFrom(root.ClrType)
+            || root.GetForeignKeys()
+                .Where(foreignKey => foreignKey.IsOwnership || foreignKey.IsRequired)
+                .Any(foreignKey => IsTenantOwned(foreignKey.PrincipalEntityType, visited));
     }
 
     // The properties declared on a type and, recursively, on its complex properties' types.

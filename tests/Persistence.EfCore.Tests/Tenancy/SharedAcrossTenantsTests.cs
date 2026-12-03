@@ -40,6 +40,17 @@ public sealed class SharedAcrossTenantsTests
     }
 
     [Fact]
+    public void ChildOfASharedTable_FailsTheModelCheck()
+    {
+        using var provider = Build<SharedChildContext>();
+        using var context = new SharedChildContext(Options<SharedChildContext>(provider), Services(provider));
+
+        var act = () => context.Entry(new SettingData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(SettingData)}*{nameof(SharedAcrossTenantsAttribute)}*");
+    }
+
+    [Fact]
     public void ChildOfATenantOwnedTable_Passes()
     {
         using var provider = Build<ChildContext>();
@@ -131,6 +142,24 @@ public sealed class SharedAcrossTenantsTests
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<CountryData>();
+            modelBuilder.ApplyYafModel(this);
+        }
+    }
+
+    private sealed class SettingData
+    {
+        public Guid Id { get; set; }
+
+        public Guid CountryId { get; set; }
+    }
+
+    // An unmarked table whose required foreign key points at a shared one: the marker of the principal does not cover it.
+    private sealed class SharedChildContext(DbContextOptions<SharedChildContext> options, IYafDbContextServices services)
+        : YafDbContext(options, services)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<SettingData>().HasOne<CountryData>().WithMany().HasForeignKey(data => data.CountryId).IsRequired();
             modelBuilder.ApplyYafModel(this);
         }
     }
