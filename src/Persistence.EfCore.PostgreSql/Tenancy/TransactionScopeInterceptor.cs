@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using YAF.Persistence.EfCore.UnitOfWork;
 
 namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
 
@@ -13,15 +14,17 @@ namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
 /// returns its own first value; a non-query command gets the statement in front, which adds no rows to its count. Before a
 /// <c>SaveChanges</c> batch it goes as a command of its own in the batch's transaction, because the provider reads the rows affected by
 /// position (plan 0018, research §6, deviation 3; ADR-0036). A command outside a transaction gets <c>SET TRANSACTION READ ONLY;</c> and the
-/// settings in front and runs in the implicit transaction of its batch, so it reads its tenant's rows and cannot write (04 §3). A command of
-/// a migration is left as it is.
+/// settings in front and runs in the implicit transaction of its batch, so it reads its tenant's rows and cannot write (04 §3). The first
+/// command of a query transaction it was told of gets <c>SET TRANSACTION READ ONLY;</c> in front of the settings too, so the query
+/// transaction sends no statement of its own. A command of a migration is left as it is.
 /// </summary>
 /// <remarks>
 /// One instance serves the contexts of one scope. It remembers the transaction it last sent the settings in and their values, and forgets
 /// them when EF Core starts or is handed a transaction, since Npgsql may reuse the transaction object of a connection, and after a rollback
-/// to a savepoint, which takes back settings sent after the savepoint.
+/// to a savepoint, which takes back settings sent after the savepoint. It forgets the query transaction it was told of in the same way, and
+/// once its first command has carried the access mode.
 /// </remarks>
-internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTransactionInterceptor
+internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTransactionInterceptor, IQueryTransactionInterceptor
 {
     private const string TenantIdsParameter = "@yaf_tenant_ids";
     private const string BypassParameter = "@yaf_bypass_rls";
@@ -31,6 +34,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
 
     private (DbTransaction Transaction, TenantSettings Settings)? _sent;
     private DbCommand? _prefixed;
+    private DbTransaction? _readOnly;
 
     public override InterceptionResult<DbDataReader> ReaderExecuting(
         DbCommand command,
@@ -51,7 +55,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         }
         else
         {
-            using var own = SettingsCommand(command, settings);
+            using var own = SettingsCommand(command, settings, ReadOnlyDue(command));
             own.ExecuteNonQuery();
         }
 
@@ -78,7 +82,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
             return result;
         }
 
-        var own = SettingsCommand(command, settings);
+        var own = SettingsCommand(command, settings, ReadOnlyDue(command));
         await using (own.ConfigureAwait(false))
         {
             await own.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -178,9 +182,11 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         CancellationToken cancellationToken = default)
         => ValueTask.FromResult(NonQueryExecuting(command, eventData, result));
 
+    public void QueryTransactionStarted(DbTransaction transaction) => _readOnly = transaction;
+
     public DbTransaction TransactionStarted(DbConnection connection, TransactionEndEventData eventData, DbTransaction result)
     {
-        _sent = null;
+        Forget();
         return result;
     }
 
@@ -190,13 +196,13 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         DbTransaction result,
         CancellationToken cancellationToken = default)
     {
-        _sent = null;
+        Forget();
         return ValueTask.FromResult(result);
     }
 
     public DbTransaction TransactionUsed(DbConnection connection, TransactionEventData eventData, DbTransaction result)
     {
-        _sent = null;
+        Forget();
         return result;
     }
 
@@ -206,7 +212,7 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         DbTransaction result,
         CancellationToken cancellationToken = default)
     {
-        _sent = null;
+        Forget();
         return ValueTask.FromResult(result);
     }
 
@@ -220,6 +226,29 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
     {
         _sent = null;
         return Task.CompletedTask;
+    }
+
+    private void Forget()
+    {
+        _sent = null;
+        _readOnly = null;
+    }
+
+    // Whether the command carries the access mode in front: outside a transaction, and as the first command of a query transaction.
+    private bool ReadOnlyDue(DbCommand command)
+    {
+        if (command.Transaction is null)
+        {
+            return true;
+        }
+
+        if (ReferenceEquals(command.Transaction, _readOnly))
+        {
+            _readOnly = null;
+            return true;
+        }
+
+        return false;
     }
 
     // The settings the command has to send, or null when it belongs to a migration or the transaction has them. A command outside a
@@ -246,24 +275,33 @@ internal sealed class TransactionScopeInterceptor : DbCommandInterceptor, IDbTra
         return settings;
     }
 
-    // The constant statements in front of the command's own text, the values as parameters; outside a transaction the access mode first.
+    // The constant statements in front of the command's own text, the values as parameters; the access mode first where it is due.
     [SuppressMessage(
         "Security",
         "CA2100",
         Justification = "The prepended set_config statement is a constant, and the tenant values are passed as parameters, never in the text.")]
-    private static void Prefix(DbCommand command, TenantSettings settings)
+    private void Prefix(DbCommand command, TenantSettings settings)
     {
-        command.CommandText = (command.Transaction is null ? ReadOnly + SetConfig : SetConfig) + command.CommandText;
+        command.CommandText = (ReadOnlyDue(command) ? ReadOnly + SetConfig : SetConfig) + command.CommandText;
         AddParameters(command, settings);
     }
 
-    // A command of its own on the save's connection and transaction; its text is a constant, the values are parameters.
-    private static DbCommand SettingsCommand(DbCommand command, TenantSettings settings)
+    // A command of its own on the save's connection and transaction, with the access mode first when it is due; its text is a constant, the
+    // values are parameters.
+    private static DbCommand SettingsCommand(DbCommand command, TenantSettings settings, bool readOnly)
     {
         var own = command.Connection!.CreateCommand();
         own.Transaction = command.Transaction;
         own.CommandTimeout = command.CommandTimeout;
-        own.CommandText = SetConfig;
+        if (readOnly)
+        {
+            own.CommandText = ReadOnly + SetConfig;
+        }
+        else
+        {
+            own.CommandText = SetConfig;
+        }
+
         AddParameters(own, settings);
         return own;
     }

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
@@ -12,9 +13,13 @@ namespace YAF.Persistence.EfCore.UnitOfWork;
 /// rolled back when the work ends, also when it fails or throws.
 /// </summary>
 /// <remarks>
+/// When interceptors added to the context's options implement <see cref="IQueryTransactionInterceptor"/>, they are told of the transaction
+/// and send the access mode with its first command; otherwise the query transaction sends <c>SET TRANSACTION READ ONLY</c> itself.
+/// <para>
 /// <see cref="ExecuteAsync{TResult}"/> runs inside the store's execution strategy, which may run a work again after a transient failure. A
 /// stream is never run again, since its items have been returned. Work that starts while the context is in a transaction already, such
 /// as a query of a domain event handler in a unit of work, runs in that transaction.
+/// </para>
 /// </remarks>
 /// <typeparam name="TContext">The unit-of-work context of the service.</typeparam>
 internal sealed class EfQueryTransaction<TContext>(TContext db) : IQueryTransaction
@@ -77,7 +82,18 @@ internal sealed class EfQueryTransaction<TContext>(TContext db) : IQueryTransact
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         try
         {
-            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct).ConfigureAwait(false);
+            var told = false;
+            foreach (var interceptor in QueryTransactionInterceptors())
+            {
+                interceptor.QueryTransactionStarted(transaction.GetDbTransaction());
+                told = true;
+            }
+
+            if (!told)
+            {
+                await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct).ConfigureAwait(false);
+            }
+
             return transaction;
         }
         catch
@@ -86,6 +102,10 @@ internal sealed class EfQueryTransaction<TContext>(TContext db) : IQueryTransact
             throw;
         }
     }
+
+    // The interceptors added to the context's options with AddInterceptors that send the access mode themselves (plan 0018, research §14).
+    private IEnumerable<IQueryTransactionInterceptor> QueryTransactionInterceptors()
+        => db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<IQueryTransactionInterceptor>() ?? [];
 
     // Runs one step of a stream as an execution strategy that never retries. While it runs, the context's own strategy runs the step's
     // commands in the open transaction instead of refusing them, as it does inside any outer strategy.
