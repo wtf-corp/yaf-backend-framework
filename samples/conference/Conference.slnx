@@ -4,6 +4,7 @@
     <Project Path="src/Services/Catalog/Application/Catalog.Application.csproj" />
     <Project Path="src/Services/Catalog/Domain/Catalog.Domain.csproj" />
     <Project Path="src/Services/Catalog/Infrastructure/Catalog.Infrastructure.csproj" />
+    <Project Path="src/Services/Catalog/Migrator/Catalog.Migrator.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Catalog/Api.IntegrationTests/Catalog.Api.IntegrationTests.csproj" />
