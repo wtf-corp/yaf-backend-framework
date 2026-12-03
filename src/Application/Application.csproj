@@ -17,6 +17,8 @@
     <InternalsVisibleTo Include="Application.Tests" />
     <!-- The test host begins each request's execution-context scope with the seed a test sets (04 §7; plan 0013 Q2). -->
     <InternalsVisibleTo Include="YAF.Testing.Integration" />
+    <!-- The HTTP entry point begins each request's scope (04 §7: "visible to YAF's own entry-point packages"; plan 0018, T11). -->
+    <InternalsVisibleTo Include="YAF.Http" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />

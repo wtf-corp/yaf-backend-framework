@@ -32,7 +32,10 @@ YAF.Testing.FakeExecutionContext.Initiator.get -> YAF.Application.Context.Princi
 YAF.Testing.FakeExecutionContext.Origin.get -> string!
 YAF.Testing.FakeExecutionContext.TenantId.get -> YAF.Core.Ids.TenantId?
 YAF.Testing.FakeExecutionContext.TraceParent.get -> string?
+YAF.Testing.FakeExecutionContext.WithActor(YAF.Application.Context.Principal! actor) -> YAF.Testing.FakeExecutionContext!
+YAF.Testing.FakeExecutionContext.WithAdditionalTenants(params YAF.Core.Ids.TenantId[]! tenants) -> YAF.Testing.FakeExecutionContext!
 YAF.Testing.FakeExecutionContext.WithCorrelation(YAF.Core.Ids.CorrelationId id) -> YAF.Testing.FakeExecutionContext!
+YAF.Testing.FakeExecutionContext.WithoutTenant() -> YAF.Testing.FakeExecutionContext!
 YAF.Testing.FakeUnitOfWork
 YAF.Testing.FakeUnitOfWork.Commits.get -> int
 YAF.Testing.FakeUnitOfWork.ExecuteAsync<TResult>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>>! work, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>

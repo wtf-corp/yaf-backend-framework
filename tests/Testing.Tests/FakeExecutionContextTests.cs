@@ -8,6 +8,7 @@ public sealed class FakeExecutionContextTests
 {
     private static readonly UserId s_user = UserId.From(Guid.Parse("0192f0c1-0000-7000-8000-000000000001"));
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0192f0c1-0000-7000-8000-000000000002"));
+    private static readonly TenantId s_other = TenantId.From(Guid.Parse("0192f0c1-0000-7000-8000-000000000004"));
 
     [Fact]
     public void ForUser_ActorIsTheUserInTheTenant()
@@ -62,5 +63,43 @@ public sealed class FakeExecutionContextTests
         context.CorrelationId.Should().Be(correlation);
         context.Actor.UserId.Should().Be(s_user);
         context.TenantId.Should().Be(s_tenant);
+    }
+
+    [Fact]
+    public void WithActor_ReplacesTheActor()
+    {
+        var original = FakeExecutionContext.ForUser(s_user, s_tenant);
+        var actor = Principal.User(s_user, ["pwd", "otp"], "urn:example:acr:2");
+
+        var context = original.WithActor(actor);
+
+        context.Actor.Should().BeSameAs(actor);
+        context.TenantId.Should().Be(s_tenant);
+        context.CorrelationId.Should().Be(original.CorrelationId);
+        original.Actor.AuthenticationMethods.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void WithoutTenant_HasNoTenant()
+    {
+        var original = FakeExecutionContext.ForUser(s_user, s_tenant);
+
+        var context = original.WithoutTenant();
+
+        context.TenantId.Should().BeNull();
+        context.Actor.UserId.Should().Be(s_user);
+        original.TenantId.Should().Be(s_tenant);
+    }
+
+    [Fact]
+    public void WithAdditionalTenants_ListsThem()
+    {
+        var original = FakeExecutionContext.ForUser(s_user, s_tenant);
+
+        var context = original.WithAdditionalTenants(s_other);
+
+        context.AdditionalTenants.Should().BeEquivalentTo([s_other]);
+        context.TenantId.Should().Be(s_tenant);
+        original.AdditionalTenants.Should().BeEmpty();
     }
 }
