@@ -55,4 +55,8 @@ public sealed class YafArchitectureRuleSet
         .. AuthorizationRules.OneMarker(_architecture),
         .. ReferenceRules.TestingReferences(_architecture),
     ];
+
+    /// <summary>Lists the classes marked <c>[SharedAcrossTenants]</c>, whose tables have no tenant, for review (05 §4).</summary>
+    /// <returns>One line per class, <c>{full name}: {reason}</c>, ordered by name; empty when no class is marked.</returns>
+    internal IReadOnlyList<string> SharedTables() => [.. SharedTableRules.SharedTables(_architecture)];
 }

@@ -149,6 +149,7 @@ public sealed class ConventionTests
         public string Text { get; set; } = string.Empty;
     }
 
+    [SharedAcrossTenants("test fixture")]
     private sealed class LabelledData
     {
         public Guid Id { get; set; }
