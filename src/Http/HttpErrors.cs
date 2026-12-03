@@ -4,7 +4,7 @@ namespace YAF.Http;
 
 /// <summary>
 /// The errors that <c>YAF.Http</c> itself reports: for a request its endpoint did not answer because an exception escaped it, and for a
-/// request whose tenant is refused before it reaches the endpoint.
+/// request whose tenant or token is refused before it reaches the endpoint.
 /// </summary>
 public sealed class HttpErrors : IErrorCatalog
 {
@@ -36,6 +36,14 @@ public sealed class HttpErrors : IErrorCatalog
     /// </summary>
     [ErrorCode("core.tenant.mismatch")]
     public static readonly ErrorDescriptor TenantMismatch = Error.Validation("The tenant in the address differs from the tenant of the request.");
+
+    /// <summary>
+    /// The error of a request whose bearer token was refused, for any reason of its validation (signature, issuer, audience, lifetime,
+    /// algorithm or type): code <c>core.authentication.invalid_token</c>, kind <see cref="ErrorKind.Unauthenticated"/>. The response does not
+    /// say which check failed.
+    /// </summary>
+    [ErrorCode("core.authentication.invalid_token")]
+    public static readonly ErrorDescriptor InvalidToken = Error.Unauthenticated("The credentials were not accepted.");
 
     private HttpErrors()
     {
