@@ -1,6 +1,9 @@
+using System.Globalization;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using YAF.Application.Authorization;
 using YAF.Application.Errors;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
@@ -12,6 +15,10 @@ namespace YAF.Application;
 /// <summary>Adds the YAF application layer to a service collection.</summary>
 public static class YafApplicationServiceCollectionExtensions
 {
+    private const string LifetimeKey = "Authorization:PrivilegeCache:Lifetime";
+    private const string StaleOnErrorKey = "Authorization:PrivilegeCache:StaleOnError";
+    private const string MaxEntriesKey = "Authorization:PrivilegeCache:MaxEntries";
+
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
     /// names, the pipeline order, the error catalogue of the loaded services (<see cref="IErrorCatalogProvider"/>) and startup checks that stop the host when
@@ -23,6 +30,11 @@ public static class YafApplicationServiceCollectionExtensions
     /// must register logging and metrics, as every .NET host builder does; a host without them, or with an <see cref="ISecurityEventSink"/> and no
     /// <c>AddYafInfrastructure</c>, does not start. <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered
     /// yet. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events are still published through YAF's dispatcher.
+    /// <para>
+    /// It registers <see cref="PrivilegeCacheOptions"/>, read from the keys <c>Authorization:PrivilegeCache:Lifetime</c>, <c>:StaleOnError</c> and
+    /// <c>:MaxEntries</c> of the host's configuration when they are set; without an <see cref="IConfiguration"/>
+    /// the defaults stand. A value that does not parse or is out of range fails startup with a message that names the key.
+    /// </para>
     /// </remarks>
     /// <param name="services">The application's services.</param>
     /// <param name="configure">Names the handler assemblies and the pipeline.</param>
@@ -61,9 +73,44 @@ public static class YafApplicationServiceCollectionExtensions
             services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<IErrorCatalogAssemblySource, LoadedAssemblySource>();
             services.AddSingleton<IErrorCatalogProvider, ErrorCatalogProvider>();
+            AddPrivilegeCacheOptions(services);
         }
 
         configure(new YafApplicationBuilder(services, registrations));
         return services;
     }
+
+    // Each key is read through the configuration's indexer, as the binder is not in the shared framework (plan 0018, T86). A value that
+    // does not parse becomes one out of range, which the checks report with its key.
+    private static void AddPrivilegeCacheOptions(IServiceCollection services) =>
+        services.AddOptions<PrivilegeCacheOptions>()
+            .Configure<IServiceProvider>(static (options, provider) =>
+            {
+                if (provider.GetService<IConfiguration>() is not { } configuration)
+                {
+                    return;
+                }
+
+                if (configuration[LifetimeKey] is { } lifetime)
+                {
+                    options.Lifetime = ParseTimeSpan(lifetime);
+                }
+
+                if (configuration[StaleOnErrorKey] is { } staleOnError)
+                {
+                    options.StaleOnError = ParseTimeSpan(staleOnError);
+                }
+
+                if (configuration[MaxEntriesKey] is { } maxEntries)
+                {
+                    options.MaxEntries = int.TryParse(maxEntries, NumberStyles.Integer, CultureInfo.InvariantCulture, out var entries) ? entries : 0;
+                }
+            })
+            .Validate(static options => options.Lifetime > TimeSpan.Zero, $"{LifetimeKey} must be a positive time span, such as 00:01:00.")
+            .Validate(static options => options.StaleOnError >= TimeSpan.Zero, $"{StaleOnErrorKey} must be a time span of zero or more, such as 00:00:30.")
+            .Validate(static options => options.MaxEntries >= 1, $"{MaxEntriesKey} must be a whole number of at least 1.")
+            .ValidateOnStart();
+
+    private static TimeSpan ParseTimeSpan(string value) =>
+        TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : TimeSpan.MinValue;
 }
