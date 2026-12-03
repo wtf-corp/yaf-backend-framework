@@ -105,7 +105,8 @@ public sealed class DerivedAuthorizationTests : IAsyncDisposable
             .OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == "/export")
             .Metadata.GetMetadata<DispatchedRequest>();
 
-        dispatched?.RequestType.Should().Be<ExportSessionsQuery>();
+        dispatched.Should().NotBeNull();
+        dispatched!.RequestType.Should().Be<ExportSessionsQuery>();
     }
 
     public async ValueTask DisposeAsync()
