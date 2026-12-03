@@ -2,7 +2,10 @@ using YAF.Core.Results;
 
 namespace YAF.Http;
 
-/// <summary>The errors that <c>YAF.Http</c> itself reports, for a request its endpoint did not answer because an exception escaped it.</summary>
+/// <summary>
+/// The errors that <c>YAF.Http</c> itself reports: for a request its endpoint did not answer because an exception escaped it, and for a
+/// request whose tenant is refused before it reaches the endpoint.
+/// </summary>
 public sealed class HttpErrors : IErrorCatalog
 {
     /// <summary>
@@ -19,6 +22,20 @@ public sealed class HttpErrors : IErrorCatalog
     /// </summary>
     [ErrorCode("core.request.unhandled")]
     public static readonly ErrorDescriptor Unhandled = Error.Failure("An unexpected error occurred.");
+
+    /// <summary>
+    /// The error of a request whose tenant id, from the source <see cref="Authentication.TenantResolutionOptions"/> names or from its route or
+    /// query, is not a UUID: code <c>core.tenant.malformed</c>, kind <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.tenant.malformed")]
+    public static readonly ErrorDescriptor MalformedTenant = Error.Validation("The tenant id is not valid.");
+
+    /// <summary>
+    /// The error of a request whose route or query names a tenant other than its own, on an endpoint without
+    /// <see cref="Authorization.CrossTenantAttribute"/>: code <c>core.tenant.mismatch</c>, kind <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.tenant.mismatch")]
+    public static readonly ErrorDescriptor TenantMismatch = Error.Validation("The tenant in the address differs from the tenant of the request.");
 
     private HttpErrors()
     {

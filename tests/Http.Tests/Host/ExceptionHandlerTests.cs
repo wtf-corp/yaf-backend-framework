@@ -60,7 +60,11 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
 
         errors.Where(entry => entry.DeclaringType == "YAF.Http.HttpErrors")
             .Select(entry => (entry.Descriptor.Code, entry.Descriptor.Kind))
-            .Should().Equal(("core.request.malformed", ErrorKind.Validation), ("core.request.unhandled", ErrorKind.Failure));
+            .Should().Equal(
+                ("core.request.malformed", ErrorKind.Validation),
+                ("core.request.unhandled", ErrorKind.Failure),
+                ("core.tenant.malformed", ErrorKind.Validation),
+                ("core.tenant.mismatch", ErrorKind.Validation));
     }
 
     [Fact]
