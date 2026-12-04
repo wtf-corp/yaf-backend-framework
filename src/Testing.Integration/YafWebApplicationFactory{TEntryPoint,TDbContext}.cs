@@ -33,10 +33,10 @@ namespace YAF.Testing.Integration;
 /// (<see cref="NewTenant"/>), not by cleaning the database; tests of what is not tenant-scoped run in the collection
 /// <see cref="YafCollections.Global"/>.
 /// <para>
-/// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. Unless the app registered its own,
-/// each scope gets an execution context accessor that starts with no context. An in-process request runs with the context that
-/// <see cref="ActAs"/> set; before any call it has none, so work that needs one fails closed. <see cref="SeedAsync"/> runs a test's own
-/// work under a tenant and actor. Every security event the app records is in <see cref="SecurityEvents"/>.
+/// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. An in-process request runs with
+/// the execution context the app derives from its token, as for any caller; a request without a token runs as anonymous.
+/// <see cref="SeedAsync"/> runs a test's own work under a tenant and actor. Every security event the app records is in
+/// <see cref="SecurityEvents"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -154,7 +154,6 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock.TimeProvider);
             services.AddSingleton<ISecurityEventSink>(_securityEvents);
-            AddRequestContext(services);
             AddTestAuth(services);
         });
     }

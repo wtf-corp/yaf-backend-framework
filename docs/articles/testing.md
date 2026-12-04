@@ -6,7 +6,7 @@
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
-The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake, and so do `[Control]` and `LogAssert`. Until the authentication milestone, a request in the web application factory gets its execution context from [`ActAs`](#the-execution-context-of-a-request), not from a signed token.
+The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake, and so do `[Control]` and `LogAssert`.
 
 The snippets come from the tests of `YAF.Testing` itself, which use a small booking model: the aggregate `Booking` with the child entity `BookingLine`, and the data classes `BookingData` and `BookingLineData` that implement their memento interfaces.
 
@@ -127,10 +127,6 @@ Only the references that the compiled assembly records count: those whose types 
 - `NewTenant()` returns a tenant no other call returned. Tests isolate their data by a tenant of their own, not by cleaning the database.
 - A derived factory that overrides `ConfigureWebHost` calls the base method.
 
-### The execution context of a request
-
-`ActAs(user, tenant)` makes every later in-process request run with an execution context whose actor is that user and whose tenant is that tenant, with origin `test` and a new correlation id. A later call replaces the earlier one. Before any call a request has no execution context, so work that needs one throws `MissingExecutionContextException`: the request fails closed. No authentication handler is involved. The authentication milestone replaces `ActAs` with signed test tokens.
-
 ## Rules
 
 1. Assert on error **codes** with `ResultAssert`, never on error messages.
@@ -144,7 +140,7 @@ Only the references that the compiled assembly records count: those whose types 
 9. A domain test project references `YAF.Testing` and nothing from ASP.NET Core, EF Core or a container library. Only integration test projects reference `YAF.Testing.Integration`.
 10. Every service has an `ErrorCatalogAssert` test over its own assemblies and YAF's, and an architecture test with `YafArchitectureRules`.
 11. Every data class that `[MementoData]` generates has a `RoundTrips<TData>()` test.
-12. An integration test uses a tenant of its own from `NewTenant()` and calls `ActAs` before a request that needs an execution context.
+12. An integration test uses a tenant of its own from `NewTenant()`.
 
 ## Configuration
 
@@ -152,6 +148,6 @@ Only the references that the compiled assembly records count: those whose types 
 
 ## Testing it
 
-Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval and the architecture rules are tested there too. The container fixture, the web application factory and `ActAs` are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
+Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval and the architecture rules are tested there too. The container fixture and the web application factory are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
 
 [!code-csharp[](../../tests/Domain.Tests/Mementos/OrderMementoTests.cs#round-trip-test)]
