@@ -13,7 +13,8 @@ namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
 /// </summary>
 /// <remarks>
 /// A tenant-owned table is the table of an entity type with the property <c>TenantId</c>: a tenant-owned data class, or a child whose shadow
-/// property the model adds. A table without a schema of its own is in the connection's current schema.
+/// property the model adds. A table without a schema of its own is in the connection's current schema. A message names a table as
+/// <c>schema.table</c>, with the schema the database resolved.
 /// </remarks>
 internal static class IsolationCheck
 {
@@ -27,10 +28,11 @@ internal static class IsolationCheck
 
     private const string Table =
         """
-        SELECT c.relrowsecurity, c.relforcerowsecurity,
+        SELECT s.name, c.relrowsecurity, c.relforcerowsecurity,
             EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'yaf_tenant')
-        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = coalesce(nullif($1, ''), current_schema()) AND c.relname = $2 AND c.relkind IN ('r', 'p')
+        FROM (SELECT coalesce(nullif($1, ''), current_schema(), '') AS name) s
+            LEFT JOIN pg_namespace n ON n.nspname = s.name
+            LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = $2 AND c.relkind IN ('r', 'p')
         """;
 
     /// <exception cref="InvalidOperationException">The role or a table fails the check; the message names it.</exception>
@@ -66,15 +68,17 @@ internal static class IsolationCheck
                 var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 await using (reader.ConfigureAwait(false))
                 {
-                    var problem = !await reader.ReadAsync(ct).ConfigureAwait(false) ? "does not exist"
-                        : !reader.GetBoolean(0) ? "does not have row-level security enabled"
-                        : !reader.GetBoolean(1) ? "does not have row-level security forced"
-                        : !reader.GetBoolean(2) ? "has no policy yaf_tenant"
+                    await reader.ReadAsync(ct).ConfigureAwait(false);
+                    var problem = await reader.IsDBNullAsync(1, ct).ConfigureAwait(false) ? "does not exist"
+                        : !reader.GetBoolean(1) ? "does not have row-level security enabled"
+                        : !reader.GetBoolean(2) ? "does not have row-level security forced"
+                        : !reader.GetBoolean(3) ? "has no policy yaf_tenant"
                         : null;
                     if (problem is not null)
                     {
                         throw new InvalidOperationException(
-                            $"The tenant-owned table '{table}' {problem}: call EnableYafRowLevelSecurity in the migration that creates it.");
+                            $"The tenant-owned table '{reader.GetString(0)}.{table}' {problem}: "
+                            + "call EnableYafRowLevelSecurity in the migration that creates it.");
                     }
                 }
             }

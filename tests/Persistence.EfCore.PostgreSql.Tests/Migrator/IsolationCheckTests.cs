@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 using YAF.Testing;
 using YAF.Testing.Integration;
 
@@ -62,6 +63,28 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
         (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*'{database.RuntimeRole}'*owned*");
     }
 
+    // Called directly: in the migrator, granting fails first on a missing role, and the check must not rely on that order (plan 0019, T8).
+    [Fact]
+    public async Task RuntimeRole_Missing_FailsTheCheck()
+    {
+        var database = await postgres.CreateDatabaseWithRolesAsync($"isolation_{Guid.CreateVersion7():N}");
+        var missing = $"missing_{Guid.CreateVersion7():N}";
+        using var factory = new CourseContextFactory(database.MigratorConnectionString);
+        var context = factory.CreateDbContext([]);
+        await using (context.ConfigureAwait(true))
+        {
+            var connection = new NpgsqlConnection(database.MigratorConnectionString);
+            await using (connection.ConfigureAwait(true))
+            {
+                await connection.OpenAsync(_ct).ConfigureAwait(true);
+
+                var check = async () => await IsolationCheck.CheckAsync(connection, context.Model, missing, _ct).ConfigureAwait(true);
+
+                (await check.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*'{missing}'*does not exist*");
+            }
+        }
+    }
+
     [Fact]
     public async Task TenantTableWithoutPolicy_FailsNamingTheTable()
     {
@@ -70,7 +93,7 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
 
         var migrate = () => MigrateAsync(database, database.RuntimeRole);
 
-        (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'lessons'*yaf_tenant*");
+        (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'public.lessons'*yaf_tenant*");
     }
 
     [Fact]
@@ -81,7 +104,7 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
 
         var migrate = () => MigrateAsync(database, database.RuntimeRole);
 
-        (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'courses'*forced*");
+        (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'public.courses'*forced*");
     }
 
     [Fact]
