@@ -28,7 +28,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
     [Fact]
     public async Task AuthenticatedRequest_HasUserActorAndTenant()
     {
-        await StartAsync(withAuthentication: true);
+        await StartAsync();
 
         var context = await SendAsync(_issuer.CreateToken(), s_tenant);
 
@@ -41,7 +41,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
     [Fact]
     public async Task AnonymousRequest_HasAnonymousActor()
     {
-        await StartAsync(withAuthentication: true);
+        await StartAsync();
 
         var context = await SendAsync(token: null, tenant: null);
 
@@ -53,7 +53,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
     [Fact]
     public async Task Origin_IsHttp()
     {
-        await StartAsync(withAuthentication: true);
+        await StartAsync();
 
         var context = await SendAsync(_issuer.CreateToken(), s_tenant);
 
@@ -63,7 +63,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
     [Fact]
     public async Task EachRequest_HasItsOwnCorrelationId()
     {
-        await StartAsync(withAuthentication: true);
+        await StartAsync();
 
         var first = await SendAsync(_issuer.CreateToken(), s_tenant);
         var second = await SendAsync(_issuer.CreateToken(), s_tenant);
@@ -75,7 +75,7 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
     [Fact]
     public async Task Amr_And_Acr_ReachThePrincipal()
     {
-        await StartAsync(withAuthentication: true);
+        await StartAsync();
         var token = _issuer.CreateToken(static token =>
         {
             token.Claims["amr"] = s_methods;
@@ -98,9 +98,9 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
         _issuer.Dispose();
     }
 
-    private async Task StartAsync(bool withAuthentication)
+    private async Task StartAsync()
     {
-        _host = new HttpTestHost(Map, AddServices, withAuthentication ? AddAuthentication : null);
+        _host = new HttpTestHost(Map, AddServices, AddAuthentication);
         await _host.StartAsync().ConfigureAwait(false);
     }
 
@@ -138,20 +138,11 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
         .AddSingleton<IPermissionEvaluator>(new GrantedTenant())
         .AddYafApplication(static _ => { });
 
-    // Answers with the request's execution context, or with an empty view when the request has none.
+    // Answers with the request's execution context.
     // Anonymous: these tests check the context, not authorization, which would refuse an endpoint that declares nothing (08 §2).
     private static void Map(WebApplication app) => app.MapGet("/context", static (IExecutionContextAccessor accessor) =>
     {
-        IExecutionContext context;
-        try
-        {
-            context = accessor.Current;
-        }
-        catch (MissingExecutionContextException)
-        {
-            return new ContextView(null, null, null, false, Guid.Empty, null, [], null);
-        }
-
+        var context = accessor.Current;
         var actor = context.Actor;
         return new ContextView(
             actor.Kind.ToString(),
