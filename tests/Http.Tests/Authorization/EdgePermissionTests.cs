@@ -12,19 +12,23 @@ using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Core.Ids;
+using YAF.Core.Results;
 using YAF.Http;
 using YAF.Http.Authorization;
 
 namespace Http.Tests.Authorization;
 
 // 08 §2 and 09 §1 S1: an endpoint that declares [RequirePermission] is refused at the edge without the permission in the request's tenant;
-// one that declares nothing is refused by the default policy (authenticated, then denied); an anonymous caller is challenged.
+// one that declares nothing is refused by the default policy (authenticated, then denied); an anonymous caller is challenged. 09 §8: each
+// refusal at the edge (403) records authz.denied; an allowed request and a challenge (401) record none.
 public sealed class EdgePermissionTests : IAsyncDisposable
 {
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0193a4b5-6c7d-7e8f-9a0b-1c2d3e4f5a01"));
 
     private readonly InProcessIssuer _issuer = new();
+    private readonly List<SecurityEvent> _events = [];
     private readonly HttpTestHost _host;
 
     public EdgePermissionTests() => _host = new HttpTestHost(Map, AddServices, AddAuthentication);
@@ -59,6 +63,62 @@ public sealed class EdgePermissionTests : IAsyncDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await CodeAsync(response)).Should().Be(AuthorizationErrors.Forbidden.Code);
+    }
+
+    [Fact]
+    public async Task EndpointWithTheAttribute_WithoutThePermission_RecordsAuthzDenied()
+    {
+        await _host.StartAsync();
+
+        using var response = await SendAsync("/delete", _issuer.CreateToken());
+
+        var recorded = _events.Should().ContainSingle().Subject;
+        (recorded.Type, recorded.Severity, recorded.Outcome, recorded.Reason)
+            .Should().Be((SecurityEventTypes.AuthzDenied, SecurityEventSeverity.Warning, SecurityEventOutcome.Denied, AuthorizationErrors.Forbidden.Code));
+        recorded.Resource.Should().Be(Endpoint("/delete").DisplayName);
+    }
+
+    [Fact]
+    public async Task DispatchedEndpoint_WithoutThePermission_RecordsTheRequestType()
+    {
+        await _host.StartAsync();
+
+        using var response = await SendAsync("/dispatched-delete", _issuer.CreateToken());
+
+        var recorded = _events.Should().ContainSingle().Subject;
+        (recorded.Type, recorded.Resource).Should().Be((SecurityEventTypes.AuthzDenied, nameof(DeleteSessionCommand)));
+    }
+
+    [Fact]
+    public async Task EndpointWithoutADeclaration_RecordsAuthzDenied()
+    {
+        await _host.StartAsync();
+
+        using var response = await SendAsync("/undeclared", _issuer.CreateToken());
+
+        var recorded = _events.Should().ContainSingle().Subject;
+        (recorded.Type, recorded.Outcome, recorded.Reason)
+            .Should().Be((SecurityEventTypes.AuthzDenied, SecurityEventOutcome.Denied, AuthorizationErrors.Forbidden.Code));
+    }
+
+    [Fact]
+    public async Task WithThePermission_RecordsNoDenial()
+    {
+        await _host.StartAsync();
+
+        using var response = await SendAsync("/export", _issuer.CreateToken());
+
+        _events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Anonymous_OnAProtectedEndpoint_RecordsNoAuthzDenied()
+    {
+        await _host.StartAsync();
+
+        using var response = await SendAsync("/export", token: null);
+
+        _events.Should().BeEmpty();
     }
 
     [Fact]
@@ -109,11 +169,13 @@ public sealed class EdgePermissionTests : IAsyncDisposable
         app.MapGet("/undeclared", static () => TypedResults.Ok());
         app.MapGet("/route-export", static () => TypedResults.Ok()).RequirePermission("sessions", "export");
         app.MapGet("/route-cross-tenant", static () => TypedResults.Ok()).RequirePermission("sessions", "export").CrossTenant();
+        app.MapGet("/dispatched-delete", static () => TypedResults.Ok()).Dispatches<DeleteSessionCommand>();
     }
 
-    private static void AddServices(IServiceCollection services) => services
+    private void AddServices(IServiceCollection services) => services
         .AddSingleton<IPermissionEvaluator>(new GrantsExport())
-        .AddYafApplication(static _ => { });
+        .AddYafApplication(static _ => { })
+        .AddSingleton<ISecurityEventRecorder>(new CapturingRecorder(_events));
 
     private RouteEndpoint Endpoint(string route) => _host.Services.GetRequiredService<EndpointDataSource>().Endpoints
         .OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == route);
@@ -150,4 +212,12 @@ public sealed class EdgePermissionTests : IAsyncDisposable
 
         public ValueTask<bool> HasAnyAsync(Principal principal, TenantId tenant, CancellationToken ct) => ValueTask.FromResult(tenant == s_tenant);
     }
+
+    private sealed class CapturingRecorder(List<SecurityEvent> events) : ISecurityEventRecorder
+    {
+        public void Record(SecurityEvent securityEvent) => events.Add(securityEvent);
+    }
+
+    [RequiresPermission("sessions", "delete")]
+    private abstract record DeleteSessionCommand : ICommand<Result>;
 }
