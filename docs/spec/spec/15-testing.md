@@ -55,6 +55,8 @@ A test project that calls `Approvals.Verify` sets `DeterministicSourcePaths` to 
 
 > **Amended 2026-11-27**, by the plan approved on 2026-11-26 (`specs/0013-thin-slice/plan.md`, decision log, the planner's rows): the shapes of `TestIds`, `SyntheticData`, `ErrorCatalogAssert` and `MementoAssert.RoundTrips<TData>()`. `RoundTrips<TData>()` has no aggregate to start from, so it fills the members itself; members persistence fills (`TenantId`, the stamps, `DeletedAt`/`DeletedBy`) are not round-tripped.
 
+> **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log; deviation 14, confirmed by the owner on 2026-12-01): `[Control]` is a plain attribute, `ControlAttribute(string id)` on methods and classes, several allowed, not an xUnit trait, since `YAF.Testing` depends on no test framework. The compliance tool reads it.
+
 ### 3.2 `YAF.Testing.Integration`
 
 | Area | Types |
@@ -69,6 +71,8 @@ A test project that calls `Approvals.Verify` sets `DeterministicSourcePaths` to 
 `YAF.Testing.Integration` throws when the host environment is Production.
 
 > **Amended 2026-11-27**, by the owner's decisions of 2026-11-26 (`specs/0013-thin-slice/plan.md`, decision log Q2 and review F3; deviations 2, 15 and 16), until M4. The host has no `TestAuth` yet: `factory.ActAs(user, tenant)` sets the seed with which the factory begins the execution-context scope of each in-process request, without an authentication handler, and a request without it gets no context and fails closed (`04-application.md` §7). M4 replaces the seed with `TestAuth` and deletes it. `factory.SeedAsync(…)`, the `Seed` of the table above, takes no tenant or actor; its work runs under the context `ActAs` set. Migrations are applied with `MigrateAsync`, not through the service's migrator code with the three database roles, which come with M4.
+
+> **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q3; deviations 6 and 14, confirmed by the owner on 2026-12-01). The note of 2026-11-27 ends with M4: `ActAs` and its seed are deleted, and `TestAuth` with `client.As(…)` gives each request its context. The `Seed` of the table is `factory.SeedAsync(TenantId tenant, Principal actor, Func<IServiceProvider, Task> seed)`, which runs the work under that tenant and actor. `factory.SecurityEvents` lists the security events the host recorded. The host applies migrations through the service's migrator with the migrator and runtime roles; the maintenance role comes with M6 (`05-persistence.md` §4).
 
 Shared fixtures: one container and one host per xUnit collection; tests isolate by **their own tenant** (`factory.NewTenant()`), not by cleaning the database. Tests of behaviour that is not tenant-scoped (cross-tenant elevation, cron fan-out, the relay and runners, the sealer, retention and partition drops) run in a collection of their own with its own database (`[Collection(YafCollections.Global)]`), so they cannot disturb, or be disturbed by, tenant-isolated tests.
 
@@ -103,6 +107,8 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 | `LogLeaks` | Sends requests with marked synthetic personal data and secrets; asserts none of the markers appear in any log record, span attribute or metric tag |
 | `Limits` | Oversized body, deep JSON, unknown member, huge page size |
 | `StartupGuards` | Starts the host in Production with each unsafe option and with each required extension point missing; asserts it refuses |
+
+> **Amended 2026-12-04**, by the plan approved on 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log, the planner's rows; deviation 14): the helper of `05-persistence.md` §4 is `RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` in this namespace. It queries the database, so it is asynchronous and carries the `Async` suffix.
 
 ## 6. Suites in the repository
 
