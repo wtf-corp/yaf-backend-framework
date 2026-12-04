@@ -10,8 +10,8 @@ namespace Testing.Integration.Tests.Security;
 
 // The cross-tenant request suite on the test app's permission-checked endpoints (15 §5; plan 0018, T51). xUnit runs public classes only,
 // and a public class cannot derive from the suite over the app's internal context (CA1515), so each test runs one of the suite's tests on
-// a suite of its own, as TestAppTokenAttacks does. No endpoint of the test app has a route tenant: the mismatch goes in the query
-// parameter of the same name, which the framework checks as it checks the route value. The Address tests cover a route with a tenant.
+// a suite of its own, as TestAppTokenAttacks does. One endpoint of the test app has the tenant in its route, so the suite runs its route
+// branch on it; on the others the mismatch goes in the query parameter of the same name, which the framework checks alike.
 public sealed class TestAppCrossTenantRequests
 {
     private const string Own = "01a24029-7c9a-79f1-8367-991e21e376e1";
@@ -43,7 +43,7 @@ public sealed class TestAppCrossTenantRequests
         var endpoints = EndpointList.TenantScoped(factory.Services);
 
         endpoints.Select(endpoint => $"{endpoint.Method} {endpoint.Route.RawText}").Should()
-            .BeEquivalentTo("GET /notes/{id:guid}", "GET /notes/export");
+            .BeEquivalentTo("GET /notes/{id:guid}", "GET /notes/export", "GET /tenants/{tenantId:guid}/notes/{id:guid}");
     }
 
     [Theory]

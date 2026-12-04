@@ -3,4 +3,5 @@ GET /context/open anonymous - IntegrationTestApp.Authorization.GetContextQuery
 GET /notes/export permission notes.export -
 GET /notes/{id:guid} permission notes.view IntegrationTestApp.Notes.GetNoteQuery
 GET /status anonymous - IntegrationTestApp.Authorization.GetStatusQuery
+GET /tenants/{tenantId:guid}/notes/{id:guid} permission notes.view IntegrationTestApp.Notes.GetNoteQuery
 GET /undeclared undeclared - -
