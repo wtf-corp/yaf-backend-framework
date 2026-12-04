@@ -69,3 +69,9 @@ YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.ExpiredIs
 YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.NotYetValidIs401AuthnFailed() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.MissingSubjectIs401Unauthenticated() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.OversizedIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.CrossTenantRequests(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.NoTenantIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.MalformedTenantIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.ForeignTenantIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.RouteTenantMismatchIsRefused() -> System.Threading.Tasks.Task!
