@@ -12,7 +12,7 @@ A service turns authentication on when it sets up HTTP: `AddYafHttp(http => http
 
 [!code-csharp[](../../samples/conference/src/Services/Catalog/Api/Program.cs#host)]
 
-`AddAuthentication()` registers JWT bearer authentication as the default scheme, bound to the section `Auth:Jwt`. Calling it again changes nothing. It also sets the fallback policy of authorization: an endpoint that declares no authorization needs an authenticated caller and is then refused with `403`. Nothing is open by default.
+`AddAuthentication()` registers JWT bearer authentication as the default scheme, bound to the section `Auth:Jwt`. Calling it again changes nothing. Once it has been called, `AddYafHttp(configure)` sets the fallback policy of authorization: an endpoint that declares no authorization needs an authenticated caller and is then refused with `403`. Nothing is open by default.
 
 ### Required extension points
 
@@ -44,7 +44,7 @@ There is no setting that turns a check off, and no switch that accepts unsigned 
 
 ### Several providers
 
-A service can accept the tokens of more than one provider. Each is an entry of `Auth:Jwt:Providers:<name>` with its own authority and audiences; the name is a label only. A token is validated by the provider whose authority is its issuer. The issuer is read from the token before validation only to choose that provider; the chosen scheme then validates the token in full, its issuer included. A token whose issuer is no provider's authority is refused. The algorithms, the clock skew and the claim names apply to every provider. No two providers may have the same authority.
+A service can accept the tokens of more than one provider. Each is an entry of `Auth:Jwt:Providers:<name>` with its own authority and audiences; the name is a label only. A token is validated by the provider whose authority is its issuer. The issuer is read from the token before validation only to choose that provider; the chosen scheme then validates the token in full, its issuer included. A token whose issuer is no provider's authority is refused. The algorithms, the clock skew and the claim names apply to every provider. No two providers may have the same authority. Two authorities are compared as absolute addresses with trailing slashes trimmed: the scheme and the host in lower case and a default port dropped, the path exactly. So `https://id.example/` and `https://ID.example:443` are one authority, and the host does not start; `https://id.example/Realm` and `https://id.example/realm` are two.
 
 ## Refused tokens
 
@@ -76,7 +76,7 @@ An app that keeps its own user ids registers one <xref:YAF.Http.Authentication.I
 
 ## Local runs
 
-A service run on its own in Development can use tokens of `dotnet user-jwts`. The tool signs with HS256, writes its keys to `Authentication:Schemes:Bearer:SigningKeys` in user secrets, and its audiences to `Authentication:Schemes:Bearer:ValidAudiences`. When such a key is configured and the environment is Development, a bearer scheme of its own validates the tokens of the issuer `dotnet-user-jwts` in full: signature with those keys, issuer, audience, lifetime and type. Every other provider keeps the asymmetric algorithms. In any other environment a configured key stops the host at startup.
+A service run on its own in Development can use tokens of `dotnet user-jwts`. The tool signs with HS256, writes its keys to `Authentication:Schemes:Bearer:SigningKeys` in user secrets, and its audiences to `Authentication:Schemes:Bearer:ValidAudiences`. When such a key is configured and the environment is Development, a bearer scheme of its own validates the tokens of the issuer `dotnet-user-jwts` in full: signature with those keys, issuer, audience, lifetime and type. Every other provider keeps the asymmetric algorithms. In Development `Auth:Jwt:Authority` and `Auth:Jwt:Audiences` may then be left out, and the service accepts only the tool's tokens. In any other environment a configured key stops the host at startup.
 
 ## Rules
 
