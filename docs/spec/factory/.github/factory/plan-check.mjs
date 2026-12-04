@@ -6,18 +6,19 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadPolicy, git, run } from './lib.mjs';
 import { parseDelta, parseTickets, ticketProblems } from './plan.mjs';
-import { overlaps, uses } from './plan-deps.mjs';
+import { bareTouches, overlaps, uses } from './plan-deps.mjs';
 import { deltaForms } from './plan-forms.mjs';
 import { tierFloor } from './plan-tier.mjs';
 import { planRefs } from './plan-refs.mjs';
 
 /**
  * markdown: the plan. policy: the factory policy. exists(path): whether a repository-relative path is on the base.
+ * files: the repository-relative paths of the base, for the note on bare file names (none when not given).
  * research, previous, base: the texts of research.md next to the plan, of the plan at the branch's previous commit and
  * on the base branch, or undefined when there is none.
  * → { problems: string[], notes: string[] }
  */
-export function planCheck(markdown, { policy, exists, research, previous, base }) {
+export function planCheck(markdown, { policy, exists, files = [], research, previous, base }) {
   const problems = [], notes = [];
   const add = (found) => { problems.push(...found.problems); notes.push(...found.notes); };
   let delta = null, tickets = [];
@@ -25,6 +26,7 @@ export function planCheck(markdown, { policy, exists, research, previous, base }
   try { tickets = parseTickets(markdown); } catch (e) { problems.push(e.message); return { problems, notes }; }
   problems.push(...ticketProblems(tickets, policy), ...overlaps(tickets));
   add(uses(tickets, { exists }));
+  notes.push(...bareTouches(tickets, { files }));
   problems.push(...deltaForms(delta));
   add(tierFloor(tickets, { policy, delta, exists }));
   try { add(planRefs(markdown, { research, previous, base })); } catch (e) { problems.push(e.message); }
@@ -56,7 +58,7 @@ if (path.basename(process.argv[1] ?? '') === 'plan-check.mjs') {
   const show = (r) => (inside ? attempt(() => run('git', ['-C', top, 'show', `${r}:${rel}`], { stdio: ['ignore', 'pipe', 'ignore'] })) : undefined);
   const researchFile = path.join(path.dirname(file), 'research.md');
   const result = planCheck(readFileSync(file, 'utf8'), {
-    policy: loadPolicy(), exists,
+    policy: loadPolicy(), exists, files: tracked,
     research: existsSync(researchFile) ? readFileSync(researchFile, 'utf8') : undefined,
     previous: show('HEAD'), base: show(rev),
   });
