@@ -54,3 +54,5 @@ YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Securi
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.SeedAsync(YAF.Core.Ids.TenantId tenant, YAF.Application.Context.Principal! actor, System.Func<System.IServiceProvider!, System.Threading.Tasks.Task!>! seed) -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.YafCollections
 const YAF.Testing.Integration.YafCollections.Global = "YAF.Global" -> string!
+static YAF.Testing.Integration.Security.RowLevelSecurityAssert.AllTenantTablesProtectedAsync(Microsoft.EntityFrameworkCore.DbContext! db, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.RowLevelSecurityAssert
