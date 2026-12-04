@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using YAF.Application;
 
 namespace Http.Tests.Json;
 
@@ -13,7 +14,8 @@ public sealed class JsonOptionsTests : IAsyncLifetime
 {
     private static readonly SessionView s_session = new("Domain-driven design", SessionFormat.Workshop, SessionStatus.Published);
 
-    private readonly HttpTestHost _host = new(Map, static _ => { });
+    // The application's services: the execution context that UseYafHttp begins for each request needs them.
+    private readonly HttpTestHost _host = new(Map, static services => services.AddYafApplication(static _ => { }));
 
     [Fact]
     public async Task SmartEnumeration_WritesItsCode()
@@ -54,10 +56,12 @@ public sealed class JsonOptionsTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
+    // Anonymous: these tests check the JSON options, not authorization, which would refuse an endpoint that declares nothing (08 §2).
     private static void Map(WebApplication app)
     {
-        app.MapGet("/session", () => TypedResults.Ok(s_session));
-        app.MapPost("/formats", (SessionFormat format) => TypedResults.Text(format.Name));
+        var anonymous = app.MapGroup(string.Empty).AllowAnonymous();
+        anonymous.MapGet("/session", () => TypedResults.Ok(s_session));
+        anonymous.MapPost("/formats", (SessionFormat format) => TypedResults.Text(format.Name));
     }
 
     private async Task<JsonElement> GetSessionAsync() =>

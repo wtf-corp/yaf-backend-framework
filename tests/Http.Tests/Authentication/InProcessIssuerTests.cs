@@ -1,17 +1,17 @@
 using System.Net;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using YAF.Http;
 
 namespace Http.Tests.Authentication;
 
 /// <summary>
-/// The stock ASP.NET bearer handler against an <see cref="InProcessIssuer"/>: it reads the issuer's keys through the back channel, so a
+/// YAF's bearer authentication against an <see cref="InProcessIssuer"/>: it reads the issuer's keys through the back channel, so a
 /// token the issuer signs is accepted and one signed with another key is refused.
 /// </summary>
 public sealed class InProcessIssuerTests : IAsyncLifetime
 {
-    private readonly BearerHost _host = new(AddStockBearer);
+    private readonly BearerHost _host = new(AddBearer);
 
     [Fact]
     public async Task IssuedToken_IsAcceptedThroughTheBackChannel()
@@ -39,10 +39,14 @@ public sealed class InProcessIssuerTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
-    private static void AddStockBearer(WebApplicationBuilder builder) =>
-        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+    // YAF's bearer authentication, which UseYafHttp requires (09 §3), configured for the issuer.
+    private static void AddBearer(WebApplicationBuilder builder)
+    {
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            options.Authority = InProcessIssuer.Authority;
-            options.Audience = InProcessIssuer.Audience;
+            ["Auth:Jwt:Authority"] = InProcessIssuer.Authority,
+            ["Auth:Jwt:Audiences:0"] = InProcessIssuer.Audience,
         });
+        builder.AddYafHttp(static http => http.AddAuthentication());
+    }
 }

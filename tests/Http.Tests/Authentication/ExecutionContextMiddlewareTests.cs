@@ -88,19 +88,6 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
         context.Acr.Should().Be("urn:example:loa:2");
     }
 
-    [Fact]
-    public async Task WithoutAddAuthentication_NothingIsInstalled()
-    {
-        await StartAsync(withAuthentication: false);
-
-        var context = await SendAsync(token: null, tenant: s_tenant);
-
-        context.Kind.Should().BeNull();
-        var registered = _host!.Services.GetRequiredService<IServiceProviderIsService>();
-        registered.IsService(typeof(ExecutionContextMiddleware)).Should().BeFalse();
-        registered.IsService(typeof(TenantResolution)).Should().BeFalse();
-    }
-
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)

@@ -1,9 +1,15 @@
+using Http.Tests.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Authorization;
 using YAF.Http;
+using YAF.Http.Authentication;
 
 // Not Http.Tests.Host: that namespace would hide Microsoft.Extensions.Hosting.Host from the other tests of this project.
 namespace Http.Tests;
@@ -16,6 +22,11 @@ namespace Http.Tests;
 /// <remarks>
 /// Kestrel and not <c>TestServer</c>: the test host package is not a dependency of this project. The environment is Production and the
 /// port settings are empty, so that the variables of the machine that runs the tests change neither the pipeline nor the log.
+/// <para>
+/// <c>UseYafHttp</c> needs authentication and an <see cref="IPrivilegeSource"/> (<c>09</c> §3). When <c>configure</c> adds no
+/// authentication, the host adds it with an <see cref="InProcessIssuer"/> of its own, <see cref="Issuer"/>; when <c>services</c> registers
+/// no privilege source, the host registers one that grants nothing.
+/// </para>
 /// </remarks>
 internal sealed class HttpTestHost : IAsyncDisposable
 {
@@ -30,8 +41,14 @@ internal sealed class HttpTestHost : IAsyncDisposable
             .UseSetting(WebHostDefaults.HttpsPortsKey, string.Empty);
         builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(Logs);
         configure?.Invoke(builder);
+        if (!builder.Services.Any(static service => service.ServiceType == typeof(ExecutionContextMiddleware)))
+        {
+            AddAuthentication(builder, Issuer = new InProcessIssuer());
+        }
+
         builder.AddYafHttp();
         services(builder.Services);
+        builder.Services.TryAddSingleton<IPrivilegeSource>(new NoGrants());
 
         _app = builder.Build();
         _app.UseYafHttp();
@@ -40,6 +57,9 @@ internal sealed class HttpTestHost : IAsyncDisposable
     }
 
     public HttpClient Client { get; }
+
+    /// <summary>The issuer whose tokens the host accepts when the test added no authentication of its own; otherwise null.</summary>
+    public InProcessIssuer? Issuer { get; }
 
     public RecordingLoggerProvider Logs { get; } = new();
 
@@ -59,5 +79,18 @@ internal sealed class HttpTestHost : IAsyncDisposable
         Client.Dispose();
         _handler.Dispose();
         await _app.DisposeAsync().ConfigureAwait(false);
+        Issuer?.Dispose();
+    }
+
+    private static void AddAuthentication(WebApplicationBuilder builder, InProcessIssuer issuer)
+    {
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Auth:Jwt:Authority"] = InProcessIssuer.Authority,
+            ["Auth:Jwt:Audiences:0"] = InProcessIssuer.Audience,
+        });
+        builder.AddYafHttp(static http => http.AddAuthentication());
+        builder.Services.Configure<JwtBearerOptions>(
+            JwtBearerDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = issuer.MetadataHandler);
     }
 }

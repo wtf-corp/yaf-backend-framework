@@ -108,7 +108,7 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
     private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken).ConfigureAwait(false);
 
-    // The host has no authentication, so every request runs as one user of its own: the default pipeline's authorization step needs a
+    // The endpoints are anonymous, so every request runs as one user of its own: the default pipeline's authorization step needs a
     // context, and the dispatched command is user-scoped.
     private static void AddServices(IServiceCollection services) => services
         .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
@@ -122,12 +122,14 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
     private static async Task<HttpResult> ArchiveAsync(IDispatcher dispatcher, HttpContext httpContext) => HttpResultMapper.ToResponse(
         await dispatcher.SendAsync(new ArchiveSessionHandler.Command(), httpContext.RequestAborted).ConfigureAwait(false), httpContext);
 
+    // Anonymous: these tests check the exception handler, not authorization, which would refuse an endpoint that declares nothing (08 §2).
     private void Map(WebApplication app)
     {
-        app.MapPost("/sessions", (JsonElement session) => TypedResults.Ok(session));
-        app.MapGet("/failing", Fail);
-        app.MapGet("/waiting", WaitForCancellationAsync);
-        app.MapPost("/sessions/archive", ArchiveAsync);
+        var anonymous = app.MapGroup(string.Empty).AllowAnonymous();
+        anonymous.MapPost("/sessions", (JsonElement session) => TypedResults.Ok(session));
+        anonymous.MapGet("/failing", Fail);
+        anonymous.MapGet("/waiting", WaitForCancellationAsync);
+        anonymous.MapPost("/sessions/archive", ArchiveAsync);
     }
 
     private async Task WaitForCancellationAsync(CancellationToken ct)
