@@ -1,6 +1,9 @@
+using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using IntegrationTestApp;
 using IntegrationTestApp.Authorization;
+using YAF.Application.Authorization;
 using YAF.Core.Ids;
 using YAF.Testing.Integration;
 using YAF.Testing.Integration.Auth;
@@ -8,7 +11,7 @@ using YAF.Testing.Integration.Auth;
 namespace Testing.Integration.Tests.Context;
 
 // The test app's endpoint /context answers with the execution context its request runs with, which the app derives from the token and
-// the tenant header that client.As sets.
+// the tenant header that client.As sets. The host adds no context of its own: a request without a token runs as anonymous.
 public sealed class RequestContextTests
 {
     [Fact]
@@ -50,6 +53,22 @@ public sealed class RequestContextTests
         var context = await GetContextAsync(client).ConfigureAwait(true);
 
         context.Should().Be($"User|{user}|{tenant}|http");
+    }
+
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task RequestWithoutAToken_GetsAnAnonymousContext()
+    {
+        using var factory = await StartAsync().ConfigureAwait(true);
+        using var client = factory.CreateClient();
+
+        // /context/open lets the request past the edge; with no context at all the dispatcher would throw and the answer would be 500.
+        using var response = await client.GetAsync(new Uri("/context/open", UriKind.Relative), TestContext.Current.CancellationToken)
+            .ConfigureAwait(true);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        problem.GetProperty("code").GetString().Should().Be(AuthorizationErrors.Unauthenticated.Code);
     }
 
     private static async Task<string?> GetContextAsync(HttpClient client) =>
