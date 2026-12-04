@@ -173,6 +173,52 @@ public sealed class BearerStartupTests : IAsyncDisposable
             .Which.Should().StartWith("Auth:Jwt:Providers:p:Authority ").And.Contain("Auth:Jwt:Authority");
     }
 
+    // Two authorities are compared by Uri.AbsoluteUri with one trailing slash trimmed, ordinally (Q2 of plan 0019):
+    // the scheme and host in any case and a default port are one authority, a path in another case is another.
+    [Fact]
+    [Control("S3")]
+    public Task TwoEntriesWhoseAuthoritiesDifferByATrailingSlash_FailStartup() =>
+        TwoEntries_FailStartup("https://issuer.example.test/realm/", "https://issuer.example.test/realm");
+
+    [Fact]
+    [Control("S3")]
+    public Task TwoEntriesWhoseHostsDifferInCase_FailStartup() =>
+        TwoEntries_FailStartup("https://issuer.example.test/", "https://ISSUER.Example.Test/");
+
+    [Fact]
+    [Control("S3")]
+    public Task TwoEntriesWhoseSchemesDifferInCase_FailStartup() =>
+        TwoEntries_FailStartup("https://issuer.example.test/", "HTTPS://issuer.example.test/");
+
+    [Fact]
+    [Control("S3")]
+    public Task TwoEntriesWhereOneNamesTheDefaultPort_FailStartup() =>
+        TwoEntries_FailStartup("https://issuer.example.test/", "https://issuer.example.test:443/");
+
+    [Fact]
+    public async Task TwoEntriesWhosePathsDifferInCase_Start()
+    {
+        var settings = Provider("https://issuer.example.test/Realm");
+        settings["Auth:Jwt:Authority"] = "https://issuer.example.test/realm";
+        var host = NewHost(builder => AddYafAuthentication(builder, settings));
+
+        var start = () => host.StartAsync().AsTask();
+
+        await start.Should().NotThrowAsync();
+    }
+
+    private async Task TwoEntries_FailStartup(string topLevel, string provider)
+    {
+        var settings = Provider(provider);
+        settings["Auth:Jwt:Authority"] = topLevel;
+        var host = NewHost(builder => AddYafAuthentication(builder, settings));
+
+        var start = () => host.StartAsync().AsTask();
+
+        (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(false)).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Auth:Jwt:Providers:p:Authority ").And.Contain("Auth:Jwt:Authority");
+    }
+
     // The settings of one provider, named p, with an audience.
     private static Dictionary<string, string?> Provider(string authority) => new()
     {
