@@ -82,7 +82,8 @@ public static class YafPostgresServiceCollectionExtensions
         var development = builder.Environment.IsDevelopment();
         builder.Services.AddSingleton<IDatabaseMigrator<TContext>>(services => new PostgresDatabaseMigrator<TContext>(
             services.GetRequiredService<IServiceScopeFactory>(),
-            configuration,
+            configuration.GetConnectionString($"{connectionName}-migrator"),
+            configuration[$"Postgres:Roles:{connectionName}:Runtime"],
             services.GetRequiredService<TimeProvider>(),
             connectionName,
             development));
