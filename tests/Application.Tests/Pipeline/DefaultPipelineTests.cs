@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
+using YAF.Application.Input;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Application.UnitOfWork;
@@ -24,6 +25,7 @@ public sealed class DefaultPipelineTests
             new PipelineStep(typeof(TelemetryMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(ExceptionBoundaryMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(AuthorizationMiddleware<,>), PipelineScope.All),
+            new PipelineStep(typeof(InputGuardMiddleware<,>), PipelineScope.Commands),
             new PipelineStep(typeof(ValidationMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(UnitOfWorkMiddleware<,>), PipelineScope.Commands),
             new PipelineStep(typeof(QueryTransactionMiddleware<,>), PipelineScope.Queries));
@@ -36,6 +38,25 @@ public sealed class DefaultPipelineTests
 
         steps.SkipWhile(step => step.Middleware != typeof(ExceptionBoundaryMiddleware<,>)).Skip(1).FirstOrDefault()
             .Should().Be(new PipelineStep(typeof(AuthorizationMiddleware<,>), PipelineScope.All));
+    }
+
+    [Fact]
+    public void Defaults_GuardCommandInputAfterAuthorization()
+    {
+        var steps = new PipelineBuilder().UseDefaults().Build().Steps;
+
+        steps.SkipWhile(step => step.Middleware != typeof(AuthorizationMiddleware<,>)).Skip(1).FirstOrDefault()
+            .Should().Be(new PipelineStep(typeof(InputGuardMiddleware<,>), PipelineScope.Commands));
+    }
+
+    // The guard is one step, scoped to commands, so no query passes through it (04 §3 step 5).
+    [Fact]
+    public void Defaults_QueryIsNotGuarded()
+    {
+        var steps = new PipelineBuilder().UseDefaults().Build().Steps;
+
+        steps.Where(step => step.Middleware == typeof(InputGuardMiddleware<,>)).Should()
+            .Equal(new PipelineStep(typeof(InputGuardMiddleware<,>), PipelineScope.Commands));
     }
 
     // PingCommand declares no marker. The caller is a user in a tenant, so only the missing marker can refuse it (04 §3, 09 §1 S1).

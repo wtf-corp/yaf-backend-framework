@@ -1,4 +1,5 @@
 using YAF.Application.Authorization;
+using YAF.Application.Input;
 
 namespace YAF.Application.Pipeline;
 
@@ -39,13 +40,15 @@ public sealed class PipelineBuilder
 
     /// <summary>
     /// Appends the built-in steps, outermost first: <see cref="TelemetryMiddleware{TRequest, TResult}"/>,
-    /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/>, <see cref="AuthorizationMiddleware{TRequest, TResult}"/> and
-    /// <see cref="ValidationMiddleware{TRequest, TResult}"/> for every request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for
-    /// commands and <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries.
+    /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/> and <see cref="AuthorizationMiddleware{TRequest, TResult}"/> for every
+    /// request, <see cref="InputGuardMiddleware{TRequest, TResult}"/> for commands, <see cref="ValidationMiddleware{TRequest, TResult}"/> for
+    /// every request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for commands and
+    /// <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries.
     /// </summary>
     /// <remarks>
     /// The authorization step refuses a request type without an authorization marker, so every request sent through these steps declares one
-    /// and runs in an execution context that satisfies it (<c>04</c> §3, <c>09</c> §1 S1).
+    /// and runs in an execution context that satisfies it (<c>04</c> §3, <c>09</c> §1 S1). The input guard then refuses a command with a
+    /// control character or invalid Unicode in any of its strings (<c>04</c> §3 step 5, <c>09</c> §7).
     /// </remarks>
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">This builder is scoped to commands or to queries.</exception>
@@ -53,6 +56,7 @@ public sealed class PipelineBuilder
         .Use(typeof(TelemetryMiddleware<,>))
         .Use(typeof(ExceptionBoundaryMiddleware<,>))
         .Use(typeof(AuthorizationMiddleware<,>))
+        .ForCommands(commands => commands.Use(typeof(InputGuardMiddleware<,>)))
         .Use(typeof(ValidationMiddleware<,>))
         .ForCommands(commands => commands.Use(typeof(UnitOfWorkMiddleware<,>)))
         .ForQueries(queries => queries.Use(typeof(QueryTransactionMiddleware<,>)));
