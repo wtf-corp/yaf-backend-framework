@@ -73,6 +73,22 @@ export function overlaps(tickets) {
   return problems;
 }
 
+/**
+ * Touches that are a bare file name, with no folder, while the tree has a file of that name in a folder
+ * and none at its root: `JwtBearerSetup.cs` for `src/Http/Authentication/JwtBearerSetup.cs`. A note, not a
+ * problem: older plans use the name as shorthand for the folder of the path before it.
+ * `files`: the repository-relative paths of the base. → string[]
+ */
+export function bareTouches(tickets, { files }) {
+  const notes = [];
+  for (const t of tickets) for (const p of t.touches.map(pathOf)) {
+    if (p.includes('/') || isGlob(p) || files.includes(p)) continue;
+    const found = files.filter((f) => f.endsWith(`/${p}`));
+    if (found.length) notes.push(`${t.key}: touch \`${p}\` is a bare file name; the tree has ${found.map((f) => `\`${f}\``).join(', ')}`);
+  }
+  return notes;
+}
+
 const spans = (text) => [...(text ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

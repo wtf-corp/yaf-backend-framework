@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestors, overlaps, uses } from '../plan-deps.mjs';
+import { ancestors, bareTouches, overlaps, uses } from '../plan-deps.mjs';
 
 /** A parsed ticket with only what the checks read. */
 const t = (key, touches, dependsOn = []) => ({ key, touches, dependsOn });
@@ -153,4 +153,25 @@ test('uses_RequirementsCell_IsNotRead', () => {
     u('T2', { failingTest: '`Foo` does not exist' }),
   ];
   assert.deepEqual(uses(tickets, { exists: none }), { problems: [], notes: [] });
+});
+
+const tree = ['.editorconfig', 'src/Http/Authentication/JwtBearerSetup.cs', 'src/Http/Http.csproj'];
+
+test('bareTouches_NameOfAFileInAFolder_IsANote', () => {
+  // Plan 0018 wrote `JwtBearerSetup.cs` for the file next to the path before it.
+  const notes = bareTouches([t('T3', ['src/Http/Http.csproj', '`JwtBearerSetup.cs` (new option)'])], { files: tree });
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^T3: .*`JwtBearerSetup\.cs`.*src\/Http\/Authentication\/JwtBearerSetup\.cs/);
+});
+
+test('bareTouches_RootFile_IsNothing', () => {
+  assert.deepEqual(bareTouches([t('T1', ['.editorconfig'])], { files: tree }), []);
+});
+
+test('bareTouches_NewName_IsNothing', () => {
+  assert.deepEqual(bareTouches([t('T1', ['Directory.Packages.props'])], { files: tree }), []);
+});
+
+test('bareTouches_Path_IsNothing', () => {
+  assert.deepEqual(bareTouches([t('T1', ['src/Http/Authentication/JwtBearerSetup.cs', 'src/Http/'])], { files: tree }), []);
 });
