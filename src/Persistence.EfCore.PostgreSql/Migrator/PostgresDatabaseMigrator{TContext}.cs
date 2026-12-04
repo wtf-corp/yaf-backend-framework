@@ -4,7 +4,6 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using YAF.Persistence.EfCore.Migrator;
@@ -23,11 +22,14 @@ namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
 /// Its context has the model, naming convention and provider options of the service's context and none of its interceptors: no tenant,
 /// stamping, versioning or transaction-scope interceptor sees a migration. The lock lives in the database, so it is taken once the database
 /// exists; a second migrator that finds the database created meanwhile goes on to the lock. Outside Development it refuses, before any
-/// connection, a connection string that does not set <c>SSL Mode=VerifyFull</c> (05 §10; 09 §1; plan 0019, T6).
+/// connection, a connection string that does not set <c>SSL Mode=VerifyFull</c> (05 §10; 09 §1; plan 0019, T6). Its composition root
+/// reads the connection string and the runtime role from the configuration and passes them in, <see langword="null"/> when a key is missing
+/// (10 §1 rule 1; plan 0020, T29); <c>connectionName</c> names the keys in its messages.
 /// </remarks>
 internal sealed class PostgresDatabaseMigrator<TContext>(
     IServiceScopeFactory scopes,
-    IConfiguration configuration,
+    string? migratorConnectionString,
+    string? runtimeRole,
     TimeProvider timeProvider,
     string connectionName,
     bool development) : IDatabaseMigrator<TContext>
@@ -39,8 +41,8 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
     {
         var key = $"ConnectionStrings:{connectionName}-migrator";
         var connection = new NpgsqlConnectionStringBuilder(
-            configuration.GetConnectionString($"{connectionName}-migrator") is { Length: > 0 } value
-                ? value
+            migratorConnectionString is { Length: > 0 }
+                ? migratorConnectionString
                 : throw new InvalidOperationException($"{key} is missing."))
         {
             // The session holds the advisory lock; closing an unpooled connection ends the session, which releases it also after a failure.
@@ -53,8 +55,8 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
 
         var database = connection.Database ?? throw new InvalidOperationException($"{key} names no database.");
         var roleKey = $"Postgres:Roles:{connectionName}:Runtime";
-        var runtimeRole = configuration[roleKey] is { Length: > 0 } role
-            ? role
+        var role = runtimeRole is { Length: > 0 }
+            ? runtimeRole
             : throw new InvalidOperationException($"{roleKey} is missing.");
 
         var scope = scopes.CreateAsyncScope();
@@ -79,9 +81,9 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
                     }
 
                     await context.Database.MigrateAsync(ct).ConfigureAwait(false);
-                    await RoleGrants.GrantAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, runtimeRole, ct)
+                    await RoleGrants.GrantAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, ct)
                         .ConfigureAwait(false);
-                    await IsolationCheck.CheckAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, runtimeRole, ct)
+                    await IsolationCheck.CheckAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, ct)
                         .ConfigureAwait(false);
                 }
                 finally
