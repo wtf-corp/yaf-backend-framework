@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Template;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -31,7 +30,9 @@ namespace YAF.Testing.Integration.Security;
 /// user holds no grant (<c>core.authorization.forbidden</c>), and the user's tenant with another tenant in the address
 /// (<c>core.tenant.mismatch</c>). The other tenant goes in the route value <c>TenantResolution:RouteParameter</c> where the route has
 /// one, in the query parameter of that name otherwise, which the framework checks alike; an endpoint with
-/// <see cref="Http.Authorization.CrossTenantAttribute"/> is left out of that request. The suite sends the tenant in the header
+/// <see cref="Http.Authorization.CrossTenantAttribute"/> is left out of that request. In the other three requests a route with that
+/// parameter holds the request's tenant where it is a UUID, the user's own otherwise; without a tenant in the header, such a route is
+/// <c>core.tenant.mismatch</c> unless the endpoint is cross-tenant. The suite sends the tenant in the header
 /// <c>TenantResolution:Header</c>, and refuses to run for another source. The tables are read before and after, in the scope of the
 /// tenants the requests named.
 /// </remarks>
@@ -46,7 +47,6 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
     where TEntryPoint : class
     where TDbContext : YafDbContext
 {
-    private const string RouteValue = "00000000-0000-7000-8000-000000000001";
     private readonly YafWebApplicationFactory<TEntryPoint, TDbContext> _factory;
 
     /// <summary>Initializes the suite for the app of <paramref name="factory"/>.</summary>
@@ -57,10 +57,13 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
         _factory = factory;
     }
 
-    /// <summary>A request without a tenant is refused with <c>403</c> <c>core.authorization.forbidden</c>.</summary>
+    /// <summary>
+    /// A request without a tenant is refused with <c>403</c> <c>core.authorization.forbidden</c>, or <c>400</c> <c>core.tenant.mismatch</c>
+    /// where its route holds a tenant, which then differs from the request's none.
+    /// </summary>
     /// <returns>A task that completes when the check has run.</returns>
     [Fact]
-    public Task NoTenantIsRefused() => RefusedAsync((_, _) => (null, null), AuthorizationErrors.Forbidden);
+    public Task NoTenantIsRefused() => RefusedAsync((_, _) => (null, null), AuthorizationErrors.Forbidden, HttpErrors.TenantMismatch);
 
     /// <summary>A request whose tenant id is not a UUID is refused with <c>400</c> <c>core.tenant.malformed</c>.</summary>
     /// <returns>A task that completes when the check has run.</returns>
@@ -78,7 +81,11 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
     public Task RouteTenantMismatchIsRefused() => RefusedAsync((own, other) => (own, other), HttpErrors.TenantMismatch);
 
     // Sends the request to every endpoint, with the tenant and the address tenant that choose gives for the user's own tenant and another.
-    private async Task RefusedAsync(Func<string, string, (string? Tenant, string? AddressTenant)> choose, ErrorDescriptor expected)
+    // An endpoint whose route holds a tenant, and is not [CrossTenant], answers withRouteTenant where the case gives one.
+    private async Task RefusedAsync(
+        Func<string, string, (string? Tenant, string? AddressTenant)> choose,
+        ErrorDescriptor expected,
+        ErrorDescriptor? withRouteTenant = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var settings = _factory.Services.GetRequiredService<IOptions<TenantResolutionOptions>>().Value;
@@ -99,10 +106,11 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
         var before = await RowsAsync(own, other, ct).ConfigureAwait(false);
 
         List<string> failures = [];
+        var binders = _factory.Services.GetRequiredService<TemplateBinderFactory>();
         using var client = _factory.CreateClient().As(user);
         foreach (var endpoint in endpoints.Where(endpoint => addressTenant is null || !endpoint.CrossTenant))
         {
-            var path = Path(endpoint, settings.RouteParameter, addressTenant);
+            var path = EndpointList.Address(binders, endpoint, settings.RouteParameter, tenant, addressTenant, Text(own));
             using var request = new HttpRequestMessage(new HttpMethod(endpoint.Method), new Uri(path, UriKind.Relative));
             if (tenant is not null)
             {
@@ -111,9 +119,12 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
 
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
             var code = await CodeAsync(response, ct).ConfigureAwait(false);
-            if (code != expected.Code)
+            var wanted = endpoint.Route.GetParameter(settings.RouteParameter) is not null && !endpoint.CrossTenant
+                ? withRouteTenant ?? expected
+                : expected;
+            if (code != wanted.Code)
             {
-                failures.Add($"{endpoint.Method} {path}: expected {expected.Code}, got {(int)response.StatusCode} with code '{code}'.");
+                failures.Add($"{endpoint.Method} {path}: expected {wanted.Code}, got {(int)response.StatusCode} with code '{code}'.");
             }
         }
 
@@ -135,24 +146,6 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
     }
 
     private static string Text(TenantId tenant) => tenant.Value.ToString("D", CultureInfo.InvariantCulture);
-
-    // The route with a fixed id in each of its parameters, and the address tenant in its own route value or, without one, in the query.
-    private string Path(EndpointList.Entry endpoint, string tenantParameter, string? addressTenant)
-    {
-        var values = new RouteValueDictionary();
-        foreach (var parameter in endpoint.Route.Parameters.Where(parameter => parameter.Name != tenantParameter))
-        {
-            values[parameter.Name] = parameter.ParameterPolicies.Any(policy => policy.Content is "int" or "long") ? "1" : RouteValue;
-        }
-
-        if (addressTenant is not null)
-        {
-            values[tenantParameter] = addressTenant;
-        }
-
-        return _factory.Services.GetRequiredService<TemplateBinderFactory>().Create(endpoint.Route).BindValues(values)
-            ?? throw new InvalidOperationException($"No address could be made for the route '{endpoint.Route.RawText}'.");
-    }
 
     // One fingerprint per table of the context, read in the scope of both tenants: a request names one of them, or none and can write in none.
     private async Task<string> RowsAsync(TenantId own, TenantId other, CancellationToken ct)
