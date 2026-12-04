@@ -49,7 +49,10 @@ export function nextAction(pr, policy, now) {
   if (pr.kind === 'code' && failed('references') && !pr.referencesFixTried) {
     return fix('the references are out of step: regenerate them with sync-references.mjs and commit the result', { cause: 'references' });
   }
-  const broken = [...GATES, ...JOBS].filter(failed);
+  // A check of any other name (a job of the repository's own workflow) counts as a job: failed stops, running waits.
+  const own = [...REVIEWS, ...GATES, ...JOBS, 'factory/human-approval', 'factory/plan-gate'];
+  const jobs = [...JOBS, ...[...checks.keys()].filter((name) => !own.includes(name))];
+  const broken = [...GATES, ...jobs].filter(failed);
   if (failed('factory/plan-gate') && !flagged) broken.push('factory/plan-gate');
   if (broken.length) return result('gate-failed', `failed: ${broken.join(', ')}`, { cause: broken.join(', ') });
 
@@ -74,7 +77,7 @@ export function nextAction(pr, policy, now) {
   if (pr.labels.includes('tier:high') && !pr.approved) return result('human', 'tier high: waiting for a human maintainer\'s approval of the head commit');
   if (failed('factory/human-approval')) return result('human', 'factory/human-approval failed');
   if (flagged) return result('human', 'a flagged plan: waiting for a human maintainer\'s approval');
-  const pending = [...GATES, ...JOBS, 'factory/human-approval', 'factory/plan-gate'].filter((name) => !completed(name));
+  const pending = [...GATES, ...jobs, 'factory/human-approval', 'factory/plan-gate'].filter((name) => !completed(name));
   if (pending.length) return result('wait', `not reported yet: ${pending.join(', ')}`);
   return pr.armed === false ? result('human', 'the checks are green, but automatic merge is not armed') : result('wait', 'the checks are green: GitHub merges');
 }
