@@ -17,6 +17,7 @@
        package (specs/0009-domain/research.md §6). YAF.Testing gives the design-time factory its execution context and clock. -->
   <ItemGroup>
     <ProjectReference Include="../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/Http.MinimalApis/Http.MinimalApis.csproj" />
     <ProjectReference Include="../../../src/Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
     <ProjectReference Include="../../../src/Testing/Testing.csproj" />
   </ItemGroup>

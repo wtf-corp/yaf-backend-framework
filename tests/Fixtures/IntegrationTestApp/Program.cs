@@ -1,10 +1,22 @@
 using IntegrationTestApp;
+using IntegrationTestApp.Authorization;
 using YAF.Application;
+using YAF.Http;
+using YAF.Http.MinimalApis;
 using YAF.Persistence.EfCore.PostgreSql;
 
-// The smallest app with a YAF context: its own clock, and the context on PostgreSQL over ConnectionStrings:app.
+// The smallest app with a YAF context: its own clock, the context on PostgreSQL over ConnectionStrings:app, bearer authentication, and
+// one endpoint per kind of authorization, mapped from the IEndpoint types of this assembly.
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddYafApplication(_ => { });
+builder.Services.AddYafApplication(app => app
+    .AddHandlersFrom<TestAppContext>()
+    .AddCapabilities<TestAppCapabilities>()
+    .UsePipeline(pipeline => pipeline.UseDefaults()));
 builder.AddYafPostgres<TestAppContext>("app");
-builder.Build().Run();
+builder.AddYafHttp(http => http.AddAuthentication());
+
+var app = builder.Build();
+app.UseYafHttp();
+app.MapEndpoints<Program>();
+app.Run();
