@@ -18,4 +18,6 @@ internal sealed class SessionReadModel(CatalogDbContext db) : ISessionReadModel
             .ConfigureAwait(false);
         return row is null ? null : new GetSessionResponse(id, row.Title, row.Capacity, row.Format.Code, row.Amount, row.Currency.Code);
     }
+
+    public async ValueTask<int> CountAsync(CancellationToken ct) => await db.Sessions.CountAsync(ct).ConfigureAwait(false);
 }

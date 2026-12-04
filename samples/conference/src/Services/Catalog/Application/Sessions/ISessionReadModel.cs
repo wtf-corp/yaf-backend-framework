@@ -14,4 +14,9 @@ public interface ISessionReadModel
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The session, or <see langword="null"/> when no session with the id is visible to the caller.</returns>
     ValueTask<GetSessionResponse?> GetAsync(SessionId id, CancellationToken ct);
+
+    /// <summary>Counts the sessions visible to the caller: those of its tenants, or of every tenant inside a cross-tenant elevation.</summary>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The number of sessions.</returns>
+    ValueTask<int> CountAsync(CancellationToken ct);
 }
