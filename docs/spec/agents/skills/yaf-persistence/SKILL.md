@@ -30,7 +30,7 @@ The domain never sees EF Core. Infrastructure declares one `[MementoData]` parti
 | A list or lookup for a query handler | Read model class implementing the application's `I<X>ReadModel` |
 | A reusable predicate | `Specification<TMemento>` in the domain; pass it to `ListAsync` |
 | Schema change | EF Core migration in `Persistence/Migrations/` |
-| Applying migrations, roles, seed data | `<Svc>.Migrator` worker (`MigratorWorker<TDbContext>`) |
+| Applying migrations and seed data, granting the runtime role, checking row-level security | `<Svc>.Migrator` worker (`MigratorWorker<TDbContext>`) |
 | Outbox, inbox, jobs, audit, process tables | Opt-in interfaces on the context (`IOutboxDbContext`, …) and their `Configure…` helpers |
 
 ## Rules
@@ -41,7 +41,7 @@ The domain never sees EF Core. Infrastructure declares one `[MementoData]` parti
 4. **REQUIRED** Query handlers use read models with `AsNoTracking()` projections to DTOs, paged and ordered in the store. They do not go through repositories. A read-model row type marks protected columns `[Protected]` and is materialised with `ToUnprotectedListAsync()` / `FirstOrDefaultUnprotectedAsync()`; materialising a protected column any other way returns ciphertext and is YAF5001.
 5. **REQUIRED** Every list has a deterministic total ordering (ties broken by id) and a clamped `Page` or `Cursor`; total counts are opt-in.
 6. **REQUIRED** Tenant-owned data classes implement `ITenantOwnedMemento` (via `AggregateData`). A table without a tenant is marked `[SharedAcrossTenants("reason")]` (architecture test lists them).
-7. **REQUIRED** Every migration that creates a tenant-owned table calls `migrationBuilder.EnableYafRowLevelSecurity("table")`. `RowLevelSecurityAssert.AllTenantTablesProtected(db)` must pass.
+7. **REQUIRED** Every migration that creates a tenant-owned table calls `migrationBuilder.EnableYafRowLevelSecurity("table")`; a child entity's table carries `tenant_id` too (a shadow property the tenant interceptor fills) and is under the same policy. Row-level security is always on. The migrator (`MigratorWorker<TDbContext>`) creates no role: it grants the runtime role named by `Postgres:Roles:<name>:Runtime` and refuses to finish when that role is a superuser, has `BYPASSRLS` or owns a table, or a tenant-owned table lacks forced row-level security and the policy `yaf_tenant`. `await RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` must pass.
 8. **REQUIRED** Never call `IgnoreQueryFilters` (banned API) or set `yaf.bypass_rls` yourself. Use the cross-tenant elevation scope.
 9. **REQUIRED** Every string column has an explicit max length; `DateTimeOffset` is `timestamptz`; names are snake_case (conventions apply them; model validation fails on a string without a length). Typed memento members need no converter code in the service: `ConfigureConventions` of `YafDbContext` applies `TypedIdConverter<TId>` to typed ids, `EnumerationConverter<T>` to smart enumerations, stores enums as strings, maps single-value value objects by converter and multi-value ones (`Money`, `Period`) as complex types.
 10. **REQUIRED** Child ids come from the domain: map them `ValueGeneratedNever()`.
@@ -111,7 +111,7 @@ public async ValueTask<IReadOnlyList<AttendeeRow>> ListForSessionAsync(SessionId
 | `OrderBy(a => a.Email)` on a protected member | The clear property is not mapped | Sort in memory on a small page, or `[StoredInClear("reason")]` after review |
 | A version column on a child table | The aggregate is the unit of consistency | Root version only |
 | Returning `IQueryable<SessionData>` | Leaks EF and storage shape | Named method or specification |
-| `db.Sessions.IgnoreQueryFilters()` | Disables tenant isolation silently | `elevation.CrossTenant("reason")` |
+| `db.Sessions.IgnoreQueryFilters()` | Disables tenant isolation silently | `await elevation.CrossTenantAsync("reason", ct)` |
 | New tenant table without `EnableYafRowLevelSecurity` | Only one isolation layer | Add it; the RLS assert test catches it |
 | `Where(x => x.TenantId == tenantId)` by hand | Redundant, and wrong under elevation | Rely on the filter |
 | Encrypting in the repository | Duplicates the repository base's protection step; wrong key and associated data | Classify the memento member |
