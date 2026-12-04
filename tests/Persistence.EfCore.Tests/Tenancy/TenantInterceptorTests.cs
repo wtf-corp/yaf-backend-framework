@@ -99,7 +99,7 @@ public sealed class TenantInterceptorTests
     [Fact]
     public async Task Add_NoTenantInContext_Throws()
     {
-        using var provider = Build(new NoTenantContext());
+        using var provider = Build(FakeExecutionContext.ForSystem("test:no-tenant", TenantId.New()).WithoutTenant());
         using var scope = provider.CreateScope();
         using var context = Context(scope);
         context.Add(new NoteData { Id = Guid.NewGuid(), Body = "first" });
@@ -237,27 +237,6 @@ public sealed class TenantInterceptorTests
         services.AddYafApplication(_ => { });
         services.AddYafDbContext<NoteContext>(options => options.UseNpgsql(UnusedConnection).AddInterceptors(new SuppressSave()));
         return services.BuildServiceProvider();
-    }
-
-    private sealed class NoTenantContext : IExecutionContext, IExecutionContextAccessor
-    {
-        public TenantId? TenantId => null;
-
-        public Principal Actor { get; } = Principal.System("test:no-tenant");
-
-        public PrincipalRef? Initiator => null;
-
-        public CorrelationId CorrelationId { get; } = CorrelationId.New();
-
-        public string? TraceParent => null;
-
-        public IReadOnlySet<TenantId> AdditionalTenants { get; } = new HashSet<TenantId>();
-
-        public string? IdempotencyKey => null;
-
-        public string Origin => "test";
-
-        public IExecutionContext Current => this;
     }
 
     private sealed class CollectingSink(List<SecurityEvent> events) : ISecurityEventSink
