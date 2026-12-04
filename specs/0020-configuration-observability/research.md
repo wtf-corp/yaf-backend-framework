@@ -73,5 +73,5 @@ From the XML documentation of the 11.0.1 packages:
 |---|---|
 | Whether YAF's `IAsyncStartupValidator` runs when a `ValidateOnStart` option fails (§4) | The first test of T6 |
 | Whether the execution context's values reach a record that the per-request buffer flushes (the enricher of T15 is there for that) | The first test of T37 |
-| Which members of `Microsoft.Extensions.Telemetry` 11.0.1 are experimental (§5) | The build of T25, T36 and T37 (an experimental call is a build error; no suppression without the owner) |
+| Which members of `Microsoft.Extensions.Telemetry` 11.0.1 are experimental (§5) | The build of T25, T56, T36 and T37 (an experimental call is a build error; no suppression without the owner) |
 | The exact output of `RequestPathParameterRedactionMode.Strict` for a route parameter | The first test of T36 |
