@@ -1,4 +1,5 @@
 using YAF.Application;
+using YAF.Application.Authorization;
 using YAF.Core.Results;
 
 namespace Http.Tests;
@@ -13,6 +14,10 @@ internal sealed class ArchiveSessionHandler : IRequestHandler<ArchiveSessionHand
     public ValueTask<Result> HandleAsync(Command request, CancellationToken ct) =>
         throw new InvalidOperationException("Archive store at db-01.internal refused the connection.");
 
-    /// <summary>The command an endpoint of <see cref="ExceptionHandlerTests"/> sends.</summary>
+    /// <summary>
+    /// The command an endpoint of <see cref="ExceptionHandlerTests"/> sends, as the user its host gives every request, so that the handler's
+    /// exception, not the authorization step, decides the response.
+    /// </summary>
+    [UserScoped]
     internal sealed record Command : ICommand<Result>;
 }

@@ -1,4 +1,12 @@
+using Application.Tests.Dispatching;
+using Microsoft.Extensions.DependencyInjection;
+using YAF.Application;
+using YAF.Application.Authorization;
+using YAF.Application.Context;
 using YAF.Application.Pipeline;
+using YAF.Application.Registration;
+using YAF.Application.UnitOfWork;
+using YAF.Core.Ids;
 using YAF.Testing;
 
 namespace Application.Tests.Pipeline;
@@ -15,9 +23,40 @@ public sealed class DefaultPipelineTests
         builder.Build().Steps.Should().Equal(
             new PipelineStep(typeof(TelemetryMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(ExceptionBoundaryMiddleware<,>), PipelineScope.All),
+            new PipelineStep(typeof(AuthorizationMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(ValidationMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(UnitOfWorkMiddleware<,>), PipelineScope.Commands),
             new PipelineStep(typeof(QueryTransactionMiddleware<,>), PipelineScope.Queries));
+    }
+
+    [Fact]
+    public void Defaults_AuthorizeAfterTheBoundary()
+    {
+        var steps = new PipelineBuilder().UseDefaults().Build().Steps;
+
+        steps.SkipWhile(step => step.Middleware != typeof(ExceptionBoundaryMiddleware<,>)).Skip(1).FirstOrDefault()
+            .Should().Be(new PipelineStep(typeof(AuthorizationMiddleware<,>), PipelineScope.All));
+    }
+
+    // PingCommand declares no marker. The caller is a user in a tenant, so only the missing marker can refuse it (04 §3, 09 §1 S1).
+    [Fact]
+    public async Task Defaults_RequestWithoutAMarker_IsRefused()
+    {
+        var services = new ServiceCollection().AddLogging().AddMetrics()
+            .AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()))
+            .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork());
+        services.AddYafApplication(app => app.UsePipeline(pipeline => pipeline.UseDefaults()));
+        var registry = new DispatchingRegistry();
+        registry.Register(services);
+        ((ApplicationRegistrations)services.Single(service => service.ServiceType == typeof(ApplicationRegistrations)).ImplementationInstance!)
+            .Add(registry);
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        var result = await scope.ServiceProvider.GetRequiredService<IDispatcher>().SendAsync(new PingCommand(), TestContext.Current.CancellationToken);
+
+        result.ShouldFailWith(AuthorizationErrors.Undeclared);
+        scope.ServiceProvider.GetRequiredService<CallLog>().Entries.Should().BeEmpty();
     }
 
     [Fact]

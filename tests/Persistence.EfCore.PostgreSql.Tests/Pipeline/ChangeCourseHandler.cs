@@ -1,5 +1,6 @@
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using YAF.Application;
+using YAF.Application.Authorization;
 using YAF.Core.Results;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Pipeline;
@@ -17,7 +18,9 @@ internal sealed class ChangeCourseHandler(ICourseRepository courses) : IRequestH
     }
 
     // Changes a stored course with the test's change. The change may send other requests in other scopes first, so that they commit while
-    // this command's unit of work is open.
+    // this command's unit of work is open. User-scoped: UnitOfWorkHost sends it as a user, and the tests are about the unit of work, not
+    // about which permission it needs.
+    [UserScoped]
     internal sealed record Command(CourseId Course, Func<Course, CancellationToken, ValueTask<Result>> Change) : ICommand<Result>
     {
         // A command whose change is the action alone, which succeeds.

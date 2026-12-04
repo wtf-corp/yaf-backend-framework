@@ -7,8 +7,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YAF.Application;
+using YAF.Application.Context;
 using YAF.Application.Errors;
 using YAF.Application.UnitOfWork;
+using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Http;
 using YAF.Testing;
@@ -106,8 +108,11 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
     private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken).ConfigureAwait(false);
 
+    // The host has no authentication, so every request runs as one user of its own: the default pipeline's authorization step needs a
+    // context, and the dispatched command is user-scoped.
     private static void AddServices(IServiceCollection services) => services
         .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
+        .AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()))
         .AddYafApplication(application => application
             .AddHandlersFrom<ExceptionHandlerTests>()
             .UsePipeline(pipeline => pipeline.UseDefaults()));

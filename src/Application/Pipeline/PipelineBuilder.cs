@@ -1,3 +1,5 @@
+using YAF.Application.Authorization;
+
 namespace YAF.Application.Pipeline;
 
 /// <summary>
@@ -37,15 +39,20 @@ public sealed class PipelineBuilder
 
     /// <summary>
     /// Appends the built-in steps, outermost first: <see cref="TelemetryMiddleware{TRequest, TResult}"/>,
-    /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/> and <see cref="ValidationMiddleware{TRequest, TResult}"/> for every
-    /// request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for commands and
-    /// <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries.
+    /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/>, <see cref="AuthorizationMiddleware{TRequest, TResult}"/> and
+    /// <see cref="ValidationMiddleware{TRequest, TResult}"/> for every request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for
+    /// commands and <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries.
     /// </summary>
+    /// <remarks>
+    /// The authorization step refuses a request type without an authorization marker, so every request sent through these steps declares one
+    /// and runs in an execution context that satisfies it (<c>04</c> §3, <c>09</c> §1 S1).
+    /// </remarks>
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">This builder is scoped to commands or to queries.</exception>
     public PipelineBuilder UseDefaults() => this
         .Use(typeof(TelemetryMiddleware<,>))
         .Use(typeof(ExceptionBoundaryMiddleware<,>))
+        .Use(typeof(AuthorizationMiddleware<,>))
         .Use(typeof(ValidationMiddleware<,>))
         .ForCommands(commands => commands.Use(typeof(UnitOfWorkMiddleware<,>)))
         .ForQueries(queries => queries.Use(typeof(QueryTransactionMiddleware<,>)));
