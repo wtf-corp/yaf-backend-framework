@@ -13,4 +13,6 @@ internal sealed class InMemorySessionReadModel : ISessionReadModel
 
     public ValueTask<GetSessionResponse?> GetAsync(SessionId id, CancellationToken ct) =>
         ValueTask.FromResult(_sessions.GetValueOrDefault(id));
+
+    public ValueTask<int> CountAsync(CancellationToken ct) => ValueTask.FromResult(_sessions.Count);
 }
