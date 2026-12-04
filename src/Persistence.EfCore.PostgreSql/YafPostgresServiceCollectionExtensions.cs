@@ -48,7 +48,8 @@ public static class YafPostgresServiceCollectionExtensions
     /// </para>
     /// <para>
     /// The migrator throws <see cref="InvalidOperationException"/> naming the key when the migrator's connection string or the runtime
-    /// role's key is missing, and
+    /// role's key is missing, or when, outside Development, the migrator's connection string does not set <c>SSL Mode=VerifyFull</c>; it
+    /// checks before it connects, and Development allows any SSL mode there too. It throws
     /// naming the database and <c>CREATEDB</c> when the database is missing and its role may not create it. A service that does not migrate
     /// needs no migrator connection string: nothing checks it at startup.
     /// </para>
@@ -78,12 +79,13 @@ public static class YafPostgresServiceCollectionExtensions
 
         builder.Services.AddSingleton(new Registered<TContext>());
         var configuration = builder.Configuration;
+        var development = builder.Environment.IsDevelopment();
         builder.Services.AddSingleton<IDatabaseMigrator<TContext>>(services => new PostgresDatabaseMigrator<TContext>(
             services.GetRequiredService<IServiceScopeFactory>(),
             configuration,
             services.GetRequiredService<TimeProvider>(),
-            connectionName));
-        var development = builder.Environment.IsDevelopment();
+            connectionName,
+            development));
         var key = $"ConnectionStrings:{connectionName}";
         builder.Services.AddOptions<PostgresConnectionCheck>(typeof(TContext).FullName)
             .Validate(_ => configuration.GetConnectionString(connectionName) is { Length: > 0 }, $"{key} is missing.")

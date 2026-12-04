@@ -95,9 +95,25 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
         (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*ConnectionStrings:courses-migrator*");
     }
 
-    private static ServiceProvider Build(string runtimeConnectionString, string? migratorConnectionString)
+    // The container's connection string sets no SSL Mode. The refusal comes before any connection: no migration history table exists.
+    [Fact]
+    public async Task Migrate_OutsideDevelopmentWithoutVerifyFull_FailsNamingTheKey()
     {
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        var database = await postgres.CreateDatabaseWithRolesAsync($"migrator_{Guid.CreateVersion7():N}");
+        await using var services = Build(database.RuntimeConnectionString, database.MigratorConnectionString, Environments.Production);
+
+        var migrate = () => services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct);
+
+        var failure = await migrate.Should().ThrowAsync<InvalidOperationException>();
+        failure.WithMessage("*ConnectionStrings:courses-migrator*VerifyFull*");
+        failure.Which.Message.Should().NotContain(database.MigratorConnectionString);
+        (await HistoryTableExistsAsync(database.MigratorConnectionString)).Should().BeFalse();
+    }
+
+    private static ServiceProvider Build(
+        string runtimeConnectionString, string? migratorConnectionString, string environment = "Development")
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = environment });
         builder.Configuration.AddInMemoryCollection(
         [
             KeyValuePair.Create<string, string?>("ConnectionStrings:courses", runtimeConnectionString),
@@ -128,6 +144,20 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
             var applied = await context.Database.SqlQuery<string>($"SELECT migration_id AS \"Value\" FROM __ef_migrations_history")
                 .ToListAsync(_ct).ConfigureAwait(true);
             return [.. applied.Order(StringComparer.Ordinal)];
+        }
+    }
+
+    private async Task<bool> HistoryTableExistsAsync(string connectionString)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        await using (connection.ConfigureAwait(true))
+        {
+            await connection.OpenAsync(_ct).ConfigureAwait(true);
+            var command = new NpgsqlCommand("SELECT to_regclass('__ef_migrations_history') IS NOT NULL", connection);
+            await using (command.ConfigureAwait(true))
+            {
+                return (bool)(await command.ExecuteScalarAsync(_ct).ConfigureAwait(true))!;
+            }
         }
     }
 
