@@ -1,3 +1,4 @@
+using System.Reflection;
 using YAF.Persistence.EfCore;
 using YAF.Testing;
 
@@ -18,6 +19,16 @@ public sealed class SharedTableRulesTests
             $"{fixtures[0].FullName}: The list of countries is the same for every tenant.",
             $"{fixtures[1].FullName}: test fixture");
         shared.Should().NotContain(line => line.StartsWith(fixtures[2].FullName!, StringComparison.Ordinal));
+    }
+
+    // 05 §4, Q3 of plan 0019: an app's own architecture test calls SharedTables(), so the method is public.
+    [Fact]
+    public void SharedTables_IsPublic()
+    {
+        var method = typeof(YafArchitectureRuleSet).GetMethod(
+            nameof(YafArchitectureRuleSet.SharedTables), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+        method!.IsPublic.Should().BeTrue();
     }
 
     [SharedAcrossTenants("The list of countries is the same for every tenant.")]

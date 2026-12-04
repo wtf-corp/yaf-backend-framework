@@ -104,7 +104,7 @@ Clients match on error codes, so a changed code is a breaking change. <xref:YAF.
 
 ## Architecture rules
 
-<xref:YAF.Testing.YafArchitectureRules>`.For(assemblies)` returns a <xref:YAF.Testing.YafArchitectureRuleSet> over an app's assemblies: its layers and its test assemblies. `Check()` fails listing every violation, one per line; `Violations()` returns the same lines without failing. `For` with no assembly throws, so a check cannot pass without checking anything. The rules are built on ArchUnitNET.
+<xref:YAF.Testing.YafArchitectureRules>`.For(assemblies)` returns a <xref:YAF.Testing.YafArchitectureRuleSet> over an app's assemblies: its layers and its test assemblies. `Check()` fails listing every violation, one per line; `Violations()` returns the same lines without failing. `SharedTables()` lists the classes marked `[SharedAcrossTenants]`, whose tables have no tenant, one line per class as `{full name}: {reason}`, ordered by name; it fails nothing, and an app approves the list so that a new shared table is reviewed (see [Tables without a tenant](tenancy.md#tables-without-a-tenant)). `For` with no assembly throws, so a check cannot pass without checking anything. The rules are built on ArchUnitNET.
 
 - A layer is the last part of an assembly's name: `.Domain`, `.Application`, `.Infrastructure` or `.Api`, from the inside out. A layer references only inner layers, and nothing references an Api assembly.
 - A domain assembly references only `YAF.Core`, `YAF.Domain` and `System.*`.
