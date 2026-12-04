@@ -22,13 +22,15 @@ namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
 /// <remarks>
 /// Its context has the model, naming convention and provider options of the service's context and none of its interceptors: no tenant,
 /// stamping, versioning or transaction-scope interceptor sees a migration. The lock lives in the database, so it is taken once the database
-/// exists; a second migrator that finds the database created meanwhile goes on to the lock.
+/// exists; a second migrator that finds the database created meanwhile goes on to the lock. Outside Development it refuses, before any
+/// connection, a connection string that does not set <c>SSL Mode=VerifyFull</c> (05 §10; 09 §1; plan 0019, T6).
 /// </remarks>
 internal sealed class PostgresDatabaseMigrator<TContext>(
     IServiceScopeFactory scopes,
     IConfiguration configuration,
     TimeProvider timeProvider,
-    string connectionName) : IDatabaseMigrator<TContext>
+    string connectionName,
+    bool development) : IDatabaseMigrator<TContext>
     where TContext : YafDbContext
 {
     private const int CreateTries = 5;
@@ -44,6 +46,11 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
             // The session holds the advisory lock; closing an unpooled connection ends the session, which releases it also after a failure.
             Pooling = false,
         };
+        if (!development && connection.SslMode != SslMode.VerifyFull)
+        {
+            throw new InvalidOperationException($"{key} must set SSL Mode=VerifyFull outside Development.");
+        }
+
         var database = connection.Database ?? throw new InvalidOperationException($"{key} names no database.");
         var roleKey = $"Postgres:Roles:{connectionName}:Runtime";
         var runtimeRole = configuration[roleKey] is { Length: > 0 } role
