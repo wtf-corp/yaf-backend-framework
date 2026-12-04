@@ -50,3 +50,7 @@ YAF.Testing.Integration.Auth.YafHttpClientExtensions
 static YAF.Testing.Integration.Auth.YafHttpClientExtensions.As(this System.Net.Http.HttpClient! client, YAF.Core.Ids.UserId user) -> System.Net.Http.HttpClient!
 static YAF.Testing.Integration.Auth.YafHttpClientExtensions.As(this System.Net.Http.HttpClient! client, YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant, params string![]! authenticationMethods) -> System.Net.Http.HttpClient!
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Auth.get -> YAF.Testing.Integration.Auth.TestAuth!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.SecurityEvents.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Security.SecurityEvent!>!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.SeedAsync(YAF.Core.Ids.TenantId tenant, YAF.Application.Context.Principal! actor, System.Func<System.IServiceProvider!, System.Threading.Tasks.Task!>! seed) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.YafCollections
+const YAF.Testing.Integration.YafCollections.Global = "YAF.Global" -> string!
