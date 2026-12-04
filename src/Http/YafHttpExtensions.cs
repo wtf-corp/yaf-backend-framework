@@ -117,15 +117,17 @@ public static class YafHttpExtensions
     /// the generic detail for anything else, which is logged once, with the trace id, and by nothing else.
     /// </summary>
     /// <remarks>
-    /// Call <see cref="AddYafHttp(IHostApplicationBuilder)"/> first, and call this once, on the service's <c>WebApplication</c> (an <see cref="IApplicationBuilder"/>)
-    /// before mapping endpoints, so that it encloses them. A request the client cancelled closes with 499 and no error log.
+    /// Call <see cref="AddYafHttp(IHostApplicationBuilder, Action{YafHttpBuilder})"/> with <see cref="YafHttpBuilder.AddAuthentication"/> first,
+    /// register the app's <see cref="YAF.Application.Authorization.IPrivilegeSource"/>, and call this once, on the service's <c>WebApplication</c>
+    /// (an <see cref="IApplicationBuilder"/>) before mapping endpoints, so that it encloses them. A request the client cancelled closes with
+    /// 499 and no error log.
     /// <para>
-    /// When authentication was added (<see cref="YafHttpBuilder.AddAuthentication"/>), it then installs authentication, the request's
-    /// execution context and authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the
-    /// token's <c>amr</c> and <c>acr</c>, or a service), its tenant the one that <see cref="TenantResolutionOptions"/> names, its correlation
-    /// id new and its origin <c>http</c>. A token without a subject is answered with <c>401</c>, and a tenant that is malformed, differs from
-    /// the address or holds no grant of the caller with its problem document. These steps run after routing, which a
-    /// <c>WebApplication</c> puts first, so that the tenant is checked against the selected endpoint.
+    /// After the exception handler it installs authentication, the request's execution context and authorization, in this order. The
+    /// context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
+    /// the one that <see cref="TenantResolutionOptions"/> names, its correlation id new and its origin <c>http</c>. A token without a subject
+    /// is answered with <c>401</c>, and a tenant that is malformed, differs from the address or holds no grant of the caller with its problem
+    /// document. These steps run after routing, which a <c>WebApplication</c> puts first, so that the tenant is checked against the selected
+    /// endpoint.
     /// </para>
     /// <para>
     /// Authorization then denies by default: an endpoint with <see cref="Authorization.RequirePermissionAttribute"/> needs that permission
@@ -136,7 +138,8 @@ public static class YafHttpExtensions
     /// <example>
     /// <code language="csharp">
     /// var builder = WebApplication.CreateBuilder(args);
-    /// builder.AddYafHttp();
+    /// builder.AddYafHttp(http => http.AddAuthentication());
+    /// builder.Services.AddSingleton&lt;IPrivilegeSource, AppPrivilegeSource&gt;();
     /// var app = builder.Build();
     /// app.UseYafHttp();
     /// app.MapEndpoints&lt;Program&gt;();
@@ -145,19 +148,19 @@ public static class YafHttpExtensions
     /// </example>
     /// <param name="app">The application builder of the service.</param>
     /// <returns>The same builder, for chaining.</returns>
+    /// <exception cref="InvalidOperationException">Authentication was not added or no <see cref="YAF.Application.Authorization.IPrivilegeSource"/>
+    /// is registered (<c>09</c> §3); the message names each one that is missing, and the service does not start.</exception>
     public static IApplicationBuilder UseYafHttp(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
+        RequiredExtensionPoints.Check(app.ApplicationServices);
+
         // The middleware requires a fallback handler; YafExceptionHandler answers every exception, so the fallback never runs.
         app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
-        if (app.ApplicationServices.GetService<IServiceProviderIsService>()?.IsService(typeof(ExecutionContextMiddleware)) == true)
-        {
-            app.UseAuthentication();
-            app.UseMiddleware<ExecutionContextMiddleware>();
-            app.UseAuthorization();
-        }
-
+        app.UseAuthentication();
+        app.UseMiddleware<ExecutionContextMiddleware>();
+        app.UseAuthorization();
         return app;
     }
 
