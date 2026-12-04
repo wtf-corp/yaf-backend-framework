@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
@@ -123,15 +124,20 @@ public sealed class ErrorCatalogStartupTests
         return builder.Build();
     }
 
-    /// <summary>Collects up to ten times; an unloading context or a collectible assembly goes once nothing holds it.</summary>
+    /// <summary>Collects and pauses until the reference is dead or 10 s have passed; an unloading context goes once nothing holds it.</summary>
     private static bool IsCollected(WeakReference reference)
     {
-        for (var round = 0; round < 10 && reference.IsAlive; round++)
+        var start = Stopwatch.GetTimestamp();
+        while (true)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
-        }
+            if (!reference.IsAlive || Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(10))
+            {
+                return !reference.IsAlive;
+            }
 
-        return !reference.IsAlive;
+            Thread.Sleep(20);
+        }
     }
 }
