@@ -50,7 +50,7 @@ Access
 Tenancy
 
 7. **REQUIRED** Tenant comes from `IExecutionContext` only. Never accept a tenant id from a body or query and act on it.
-8. **REQUIRED** Cross-tenant access uses `await using (elevation.CrossTenant("reason"))`, as narrow as possible. Never `IgnoreQueryFilters`, never a "system" DB connection.
+8. **REQUIRED** Cross-tenant access uses `await using (await elevation.CrossTenantAsync("reason", ct))` on `ITenantElevation`, as narrow as possible. Only the system principal or an actor holding `yaf.cross-tenant` in its tenant may open one; any other gets `ElevationDeniedException` (`core.authorization.forbidden`). Elevations do not nest. Never `IgnoreQueryFilters`, never a "system" DB connection.
 9. **REQUIRED** Cache keys, object keys, notification channels and rate-limit partitions are built with `TenantKey.For(context, …)`.
 10. **REQUIRED** Asynchronous work (consumers, jobs, cron, process managers) runs as the service's system principal (`Actor`) and dispatches only `[SystemOnly]` requests. The user who started it is the `Initiator`: recorded for audit, never used for a permission decision, because it arrives through the broker or a stored row and may be stale. Application code never creates or replaces an execution context (YAF4004); `Principal.System("reason")` always has a reason.
 11. **REQUIRED** Row-level security guards against application bugs (a missing filter, a wrong context). It does not guard against arbitrary SQL run as the runtime role, which could set the session variables itself: injection stays a critical defect.

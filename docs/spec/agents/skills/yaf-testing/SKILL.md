@@ -45,10 +45,10 @@ Two test packages: `YAF.Testing` holds the pure helpers (memento and result asse
 5. **REQUIRED** Assert on error **codes** (`ResultAssert.ShouldFailWith(descriptor)`), never on messages.
 6. **REQUIRED** One container and one host per xUnit collection. Tests isolate with their own tenant (`factory.NewTenant()`), not by cleaning tables.
 7. **REQUIRED** No `Thread.Sleep` / `Task.Delay` waits. Use `factory.Messaging.WaitForIdleAsync()`, `factory.Jobs.RunDueAsync()`, `factory.Cron.TriggerAsync(name)`, `factory.Time.Advance(...)` or `Eventually.Async(assert, timeout)`.
-8. **REQUIRED** Time comes from the fake `TimeProvider`; ids from `TestIds`; personal data from the obviously fake generators (`attendee-0001@example.test`). Never real data, never an app's real ids. Test callers are authenticated with tokens signed by the test key (`factory.Auth`); no test relies on an unsigned token or on switching validation off.
+8. **REQUIRED** Time comes from the fake `TimeProvider`; ids from `TestIds`; personal data from the obviously fake generators (`attendee-0001@example.test`). Never real data, never an app's real ids. Test callers are authenticated with tokens signed by the test issuer: grant with `factory.Auth.User(user).InTenant(tenant).With(...)` (`TestAuth`), send with `client.As(user, tenant)`; a request without `As` has no token. Seed a test's own data with `factory.SeedAsync(tenant, actor, seed)` and read recorded security events from `factory.SecurityEvents`. No test relies on an unsigned token, on switching validation off or on setting an execution context directly.
 9. **REQUIRED** Approved files (`errors`, `fields`, `pipeline`, authorization inventory, contract schemas, OpenAPI, public API) change only on purpose: read the `received` diff, then replace. Never delete or regenerate blindly.
 10. **REQUIRED** Every new use case that writes has a rollback test; every new endpoint has a permission test and is covered by the cross-tenant suite; every new personal-data path has a log-leak assertion; every aggregate with children has a test in which two concurrent commands each change only a child and one gets `Conflict`; every read model with a protected column has a test that it returns the clear value.
-11. **REQUIRED** A test for a security or compliance control carries `[Control("…")]` (for example `[Control("C-AC-2")]`, `[Control("S1")]`).
+11. **REQUIRED** A test for a security or compliance control carries `[Control("…")]` (for example `[Control("C-AC-2")]`, `[Control("S1")]`): a plain attribute of `YAF.Testing` on a method or class, once per control, not an xUnit trait. Every service derives the security pack's suites (`TokenAttacks`, `AuthorizationInventory`, `PrivilegeRevocation`, `CrossTenantRequests`, `InputGuard` in `YAF.Testing.Integration.Security`) and runs `RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` against its app.
 12. **REQUIRED** Never skip, weaken or delete a failing test to get green. Fix the cause or stop and report.
 13. **REQUIRED** "Done" means you ran the commands in *Verify* and can quote the output.
 14. **RECOMMENDED** Names: `Method_Scenario_Expected` or `Should_Expected_When_Scenario`; one behaviour per test; Arrange / Act / Assert separated by blank lines; no logic (loops, ifs) in tests.
@@ -60,16 +60,17 @@ Two test packages: `YAF.Testing` holds the pure helpers (memento and result asse
 API integration test with the shared factory:
 
 ```csharp
-[Collection(CatalogApiCollection.Name)]
-public sealed class PublishSessionTests(CatalogApiFactory factory)
+[Collection<CatalogApiHost>]
+public sealed class PublishSessionTests(CatalogApiHost factory)
 {
     [Fact]
     [Control("C-AC-1")]
     public async Task Publish_WithoutPermission_IsForbidden()
     {
         var tenant = factory.NewTenant();
-        var viewer = factory.Auth.User(TestIds.User(1)).InTenant(tenant).With(Capabilities.Sessions, "view");
-        var sessionId = await factory.Seed.DraftSessionAsync(tenant);
+        var viewer = UserId.New();
+        factory.Auth.User(viewer).InTenant(tenant).With(Capabilities.Sessions["view"]);
+        var sessionId = await DraftSessionAsync(tenant);       // the test class's helper over factory.SeedAsync(tenant, actor, …)
 
         var response = await factory.CreateClient().As(viewer, tenant)
             .PostAsync($"/api/v1/sessions/{sessionId}/publish", null);
@@ -81,15 +82,16 @@ public sealed class PublishSessionTests(CatalogApiFactory factory)
     public async Task Publish_PublishesIntegrationEvent_AndConsumerSeesTenant()
     {
         var tenant = factory.NewTenant();
-        var manager = factory.Auth.User(TestIds.User(2)).InTenant(tenant).With(Capabilities.Sessions.All);
-        var sessionId = await factory.Seed.DraftSessionAsync(tenant);
+        var manager = UserId.New();
+        factory.Auth.User(manager).InTenant(tenant).With(Capabilities.Sessions.All);
+        var sessionId = await DraftSessionAsync(tenant);
 
         await factory.CreateClient().As(manager, tenant).PostAsync($"/api/v1/sessions/{sessionId}/publish", null);
         await factory.Messaging.WaitForIdleAsync();
 
         var published = factory.Messaging.Published<SessionPublishedV1>().Should().ContainSingle().Subject;
         published.Context.TenantId.Should().Be(tenant);
-        published.Context.Initiator!.Id.Should().Be(TestIds.User(2));       // the user is carried for audit only
+        published.Context.Initiator!.Id.Should().Be(manager);       // the user is carried for audit only
     }
 }
 ```
@@ -154,6 +156,6 @@ dotnet test --project samples/conference/tests/Catalog/Api.IntegrationTests   # 
 
 - `docs/articles/testing.md` — `YAF.Testing` helpers; `YAF.Testing.Integration` fixtures, test auth, security pack, conformance suites.
 - `adr/0018-testing-strategy.md` — levels, libraries, gates.
-- `samples/conference/tests/` — one example per level; `CatalogApiFactory`, `CatalogApiCollection`.
+- `samples/conference/tests/` — one example per level; `CatalogApiHost`, `TenantIsolationTests`, the security pack in `Catalog/Api.IntegrationTests/Security/`.
 - `tests/Conformance.*` — how an adapter derives from a conformance suite.
 - Skills: every other `yaf-*` skill's *Verify* section names the tests that concern it.
