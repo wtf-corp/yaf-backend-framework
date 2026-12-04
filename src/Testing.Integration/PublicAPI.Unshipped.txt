@@ -89,3 +89,10 @@ abstract YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbCo
 YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.PrivilegedRevokedIsRefusedOnTheNextRequest() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.OrdinaryRevokedIsRefusedAfterTheCacheLifetime() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.OrdinaryRevokedIsRefusedAtOnceAfterEvict() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.InputGuard(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+abstract YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.CommandWith(YAF.Application.IDispatcher! dispatcher, string! text, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.IResult!>
+abstract YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.ReadBack(YAF.Application.IDispatcher! dispatcher, YAF.Core.Results.IResult! stored, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result<string!>>
+YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.ControlCharacterIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.UnpairedSurrogateIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.AngleBracketsAndAmpersandComeBackUnchanged() -> System.Threading.Tasks.Task!
