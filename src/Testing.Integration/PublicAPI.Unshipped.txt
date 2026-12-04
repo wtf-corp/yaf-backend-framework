@@ -75,3 +75,8 @@ YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.No
 YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.MalformedTenantIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.ForeignTenantIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.CrossTenantRequests<TEntryPoint, TDbContext>.RouteTenantMismatchIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.AuthorizationInventory(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory, string! callerFilePath = "") -> void
+YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.InventoryMatchesTheApprovedFile() -> void
+YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.EveryEndpointDeclaresItsAccess() -> void
+YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.EveryEndpointMatchesItsRequestMarker() -> void
