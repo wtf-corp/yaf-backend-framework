@@ -97,7 +97,7 @@ internal sealed class CloseFinishedSessions(ISessionReadModel sessions, ITenantE
     public async ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct)
     {
         IReadOnlyList<TenantId> tenants;
-        await using (elevation.CrossTenant("cron: find tenants with finished sessions"))
+        await using (await elevation.CrossTenantAsync("cron: find tenants with finished sessions", ct))
             tenants = await sessions.TenantsWithFinishedSessionsAsync(time.GetUtcNow(), ct);
 
         await ctx.ForEachTenantAsync(tenants, scheduler => scheduler.Schedule(new CloseFinishedSessionsForTenant()));
