@@ -29,8 +29,14 @@ public static class YafDbContextServiceCollectionExtensions
     /// <paramref name="configure"/>.
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
-    /// <param name="services">The application's services. They must also hold an <see cref="IExecutionContextAccessor"/> and a
-    /// <see cref="TimeProvider"/>; resolving the context fails without them.</param>
+    /// <param name="services">
+    /// The application's services. Resolving the context needs an <see cref="IExecutionContextAccessor"/>: call
+    /// <see cref="YAF.Application.YafApplicationServiceCollectionExtensions.AddYafApplication"/> first, or, in a design-time factory only,
+    /// <see cref="YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions.AddYafDesignTimeContext"/>. Resolving the
+    /// <see cref="IUnitOfWork"/> also needs the aggregate tracker and the domain event publisher that <c>AddYafApplication</c> registers. The
+    /// unit of work and the security event recorder log and count, so the host must register logging and metrics, as every .NET host builder
+    /// does. A <see cref="TimeProvider"/> is added when none is registered.
+    /// </param>
     /// <param name="configure">Chooses the database provider and its options.</param>
     /// <returns><paramref name="services"/>.</returns>
     /// <remarks>
@@ -38,8 +44,8 @@ public static class YafDbContextServiceCollectionExtensions
     /// <c>OnModelCreating</c> does not call <see cref="YafModelBuilderExtensions.ApplyYafModel"/> or a <see langword="string"/> property has
     /// no maximum length; the message names the property. A save throws <see cref="MissingExecutionContextException"/> when the scope has no
     /// execution context. An added tenant-owned row without a tenant gets the context's tenant; a save throws
-    /// <see cref="InvalidOperationException"/>, naming the entity type, when an added or modified tenant-owned row belongs to another tenant
-    /// or the context has no tenant. An added or modified aggregate root row gets a new version, which it keeps for the later saves of the
+    /// <see cref="InvalidOperationException"/>, naming the entity type, when an added, modified or deleted tenant-owned row belongs to another
+    /// tenant or the context has no tenant. An added or modified aggregate root row gets a new version, which it keeps for the later saves of the
     /// same transaction; the update of a row is conditional on the version it was loaded with.
     /// <para>
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already

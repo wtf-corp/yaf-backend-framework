@@ -23,7 +23,7 @@ Services/Catalog/Infrastructure/
 └── InfrastructureModule.cs
 ```
 
-Tenant query filters, PostgreSQL row-level security, soft deletion, field protection and the audit trail are not there yet; later milestones add them.
+How the tenants are kept apart, by a query filter and by PostgreSQL row-level security, is described in [Tenancy](tenancy.md). Field protection and the audit trail are not there yet; later milestones add them.
 
 ## The data class
 
@@ -67,11 +67,17 @@ The entity configuration sets only what the conventions cannot know: the table n
 
 The model fails to build, with an `InvalidOperationException` that names the property at the context's first use, when `ApplyYafModel` was not called or a `string` property has no maximum length.
 
-Three interceptors run on every save of a context registered by YAF:
+Four interceptors run on every save of a context registered by YAF:
 
+- **Soft delete** turns the removal of a row whose data class implements `ISoftDeletableMemento` into an update of `DeletedAt` and `DeletedBy`, with the time and the principal that stamping records. The row stays in the store. The removal of any other row stays a delete.
 - **Stamping** sets `CreatedAt` and `CreatedBy` on an added row and `ModifiedAt` and `ModifiedBy` on an added or modified row, from the `TimeProvider` and the execution context: the initiator when there is one, else the acting user, else `Guid.Empty`. A save without an execution context throws `MissingExecutionContextException`.
-- **Tenant** gives an added tenant-owned row without a tenant the execution context's tenant. A save throws `InvalidOperationException`, naming the entity type, when an added or modified tenant-owned row belongs to another tenant or the context has no tenant.
+- **Tenant** gives an added tenant-owned row without a tenant the execution context's tenant. A save throws `InvalidOperationException`, naming the entity type, when an added, modified or deleted tenant-owned row belongs to another tenant or the context has no tenant (see [The first layer: the query filter](tenancy.md#the-first-layer-the-query-filter)).
 - **Versioning** gives every added or modified aggregate root row a new version, a UUID version 7, and keeps the version the row was loaded with as the original. The update is conditional on that original, so a row that changed meanwhile fails the save. A root keeps its new version for the later saves of the same transaction.
+
+`ApplyYafModel` also adds two named query filters, which every query of the context gets:
+
+- `tenant`, to every tenant-owned entity type and every child of one: a query returns only the rows of the execution context's tenant, and none without a tenant. [Tenancy](tenancy.md#the-first-layer-the-query-filter) describes it.
+- `softDelete`, to every entity type whose data class implements `ISoftDeletableMemento`: a query returns only the rows whose `DeletedAt` is not set. An aggregate is soft-deletable when its memento interface derives from `ISoftDeletableMemento` (see [Mementos](domain.md#mementos)); `RemoveAsync` then hides it from every later query instead of deleting it.
 
 ## Repositories
 
@@ -132,17 +138,22 @@ It reads the connection string `ConnectionStrings:<connectionName>` and configur
 - retry on transient failures and a command timeout of 30 seconds;
 - PostgreSQL's error detail only in the `Development` environment;
 - snake_case names for tables and columns, also the columns of complex types (`price_amount`);
-- the migration history table `__ef_migrations_history`, with no schema.
+- the migration history table `__ef_migrations_history`, with no schema;
+- an interceptor that sends the tenant settings of row-level security with the first command of every transaction (see [The settings of a transaction](tenancy.md#the-settings-of-a-transaction)).
 
-`AddYafPostgres` calls <xref:YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions>`.AddYafDbContext<TContext>(configure)`, which is independent of the database. It registers the context per scope with the conventions, the three interceptors and the model check, the unit of work, the query transaction and the paging options. The application's services must also hold an `IExecutionContextAccessor` and a `TimeProvider`. Register a context with one of the two methods only: either throws `InvalidOperationException`, naming the context, when the context is already registered some other way, such as by a plain `AddDbContext`. Calling the same method again for the same context registers nothing.
+It also registers the context's migrator (see [Migrations](#migrations)).
+
+`AddYafPostgres` calls <xref:YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions>`.AddYafDbContext<TContext>(configure)`, which is independent of the database. It registers the context per scope with the conventions, the four interceptors and the model check, the unit of work, the query transaction and the paging options. Call `AddYafApplication` first: the context needs its execution context accessor, and the unit of work its aggregate tracker and domain event publisher. The unit of work and the security event recorder log and count, so the host must register logging and metrics, as every .NET host builder does. A `TimeProvider` is added when none is registered. Register a context with one of the two methods only: either throws `InvalidOperationException`, naming the context, when the context is already registered some other way, such as by a plain `AddDbContext`. Calling the same method again for the same context registers nothing.
 
 ## Migrations
 
-The schema comes only from ordinary EF Core migrations, kept in the infrastructure project's `Persistence/Migrations/` and created with `dotnet ef migrations add <Name>`. `dotnet ef` builds the model through a design-time factory that registers the context exactly as the service does, so a migration sees the service's real model. Building the model opens no connection:
+The schema comes only from ordinary EF Core migrations, kept in the infrastructure project's `Persistence/Migrations/` and created with `dotnet ef migrations add <Name>`. `dotnet ef` builds the model through a design-time factory that registers the context exactly as the service does, so a migration sees the service's real model. Building the model opens no connection and reads no execution context, so the factory calls `AddYafDesignTimeContext()`, which registers an execution context accessor without a context: a query through such a context matches no tenant, and a save throws `MissingExecutionContextException`. Call it in a design-time factory only:
 
 [!code-csharp[](../../samples/conference/src/Services/Catalog/Infrastructure/Persistence/CatalogDbContextFactory.cs#design-time-factory)]
 
-`dotnet ef migrations has-pending-model-changes`, run in the infrastructure project, reports a model change that has no migration. Review the SQL of each migration before committing it. The migrator worker that applies migrations in a deployment is not there yet; until it is, tests apply them with `Database.MigrateAsync`.
+`dotnet ef migrations has-pending-model-changes`, run in the infrastructure project, reports a model change that has no migration. Review the SQL of each migration before committing it. A migration that creates a tenant-owned table also puts it under row-level security (see [The second layer: row-level security](tenancy.md#the-second-layer-row-level-security)).
+
+Migrations are applied by the service's migrator, a worker host of its own that runs <xref:YAF.Persistence.EfCore.Migrator.MigratorWorker%601>; the sample's is `Catalog.Migrator`. The worker runs once the <xref:YAF.Persistence.EfCore.Migrator.IDatabaseMigrator%601> that `AddYafPostgres` registers, then stops the host: the process exits with 0 when the database was migrated and with 1 when the migrator failed. The PostgreSQL migrator connects as the migrator role, migrates under an advisory lock, grants the runtime role its rights and checks the isolation of every tenant table; [Two roles](tenancy.md#two-roles) describes the roles and the checks. The service itself never migrates.
 
 ## Rules
 
@@ -166,7 +177,7 @@ The schema comes only from ordinary EF Core migrations, kept in the infrastructu
 | `ConnectionStrings:<name>` | none | The connection string `AddYafPostgres` reads. Startup fails, naming the key, when it is missing or, outside `Development`, does not set `SSL Mode=VerifyFull` |
 | `Paging:MaxLimit` | `200` | The largest page a list query returns. A value that is not a whole number of at least 1 fails startup, naming the key |
 
-Both are validated when the host starts, so a broken setting stops the service before the first request.
+Both are validated when the host starts, so a broken setting stops the service before the first request. The migrator reads two keys of its own, `ConnectionStrings:<name>-migrator` and `Postgres:Roles:<name>:Runtime`, listed under [Configuration](tenancy.md#configuration) in the tenancy article.
 
 ## Testing it
 
@@ -174,7 +185,7 @@ Both are validated when the host starts, so a broken setting stops the service b
 
 [!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/Persistence/SessionDataTests.cs#data-class-test)]
 
-- Test a repository against PostgreSQL, never against an in-memory provider, which is a banned API. `YafPostgreSqlFixture` of `YAF.Testing.Integration` starts one container for the tests that share it, and `CreateDatabaseAsync` gives each test a database of its own. Apply the service's migrations, store through one scope and read back through a new one. The test saves the context itself, as the unit of work would. Mark the test with the trait `Category=Docker`:
+- Test a repository against PostgreSQL, never against an in-memory provider, which is a banned API. The sample's test uses the app of its collection, whose database the app's migrator set up, and `SeedAsync(tenant, actor, seed)` of the factory, which runs the work in a scope of the app with that tenant, as the runtime role (see [Integration tests](testing.md#integration-tests)). It stores through one scope and reads back through a new one. The test saves the context itself, as the unit of work would. Mark the test with the trait `Category=Docker`:
 
 [!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/Persistence/SessionRepositoryTests.cs#repository-test)]
 

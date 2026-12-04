@@ -2,11 +2,11 @@
 
 `YAF.Testing` holds the helpers of tests that need no host: assertions on results, approval files, memento round trips, raised events, aggregate invariants and state machines, a clock the test moves by hand, fakes of the application ports, deterministic ids, synthetic personal data, the approval of an error catalogue and the architecture rules. A domain or application test project references `YAF.Testing` and, through it, `YAF.Application`, `YAF.Domain` and `YAF.Core`. It needs no host, no container and no database.
 
-`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container and a web application factory that runs the app in memory over a database of its own. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
+`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container, a web application factory that runs the app in memory over a database of its own, a test issuer whose tokens the app validates, and the security test pack. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
-The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake, and so do `[Control]` and `LogAssert`.
+The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake, and so does `LogAssert`.
 
 The snippets come from the tests of `YAF.Testing` itself, which use a small booking model: the aggregate `Booking` with the child entity `BookingLine`, and the data classes `BookingData` and `BookingLineData` that implement their memento interfaces.
 
@@ -83,7 +83,7 @@ Domain code takes time as a value; code outside the domain reads it from a `Time
 
 An application test runs a handler or a middleware with fakes of the ports it depends on, without a host:
 
-- <xref:YAF.Testing.FakeExecutionContext> is an execution context and its own accessor. `ForUser(user, tenant)` acts as a user, `ForSystem(reason, tenant, initiator)` as the system, and `WithCorrelation(id)` returns a copy with another correlation id. Its origin is `test`.
+- <xref:YAF.Testing.FakeExecutionContext> is an execution context and its own accessor. `ForUser(user, tenant)` acts as a user, `ForSystem(reason, tenant, initiator)` as the system, and `WithCorrelation(id)` returns a copy with another correlation id. `WithActor(actor)`, `WithoutTenant()` and `WithAdditionalTenants(tenants)` return copies with another actor, with no tenant, or with tenants it may also read. Its origin is `test`.
 - <xref:YAF.Testing.FakeUnitOfWork> runs the work and counts what a real unit of work would do: `Commits` for a success, `Rollbacks` for a failed result of the work or of a domain event handler. It has no transaction, so a rollback undoes nothing. An exception propagates and counts neither.
 - Given an `IAggregateTracker` and an `IDomainEventPublisher`, `FakeUnitOfWork` also runs the rounds of domain events before it counts the commit, and `Rounds` lists how many events each round published. Events still raised after the tenth round fail the work with `ApplicationErrors.DomainEventDepthExceeded`. The parameterless constructor publishes nothing.
 - <xref:YAF.Testing.InMemoryRepository%602> keeps aggregates in memory by id. Derive one per aggregate that also implements the application's repository interface. It tracks every aggregate it adds, finds, updates or removes, so a `FakeUnitOfWork` given the same tracker publishes their events. It keeps the instances themselves and checks no version; `Stored` lists them.
@@ -112,20 +112,42 @@ Clients match on error codes, so a changed code is a breaking change. <xref:YAF.
 - Aggregate roots have no public constructor and no public setter.
 - Domain events are records named with a past-tense verb that carry no aggregate type.
 - Handlers, validators, repositories and middleware are `internal sealed`. Middleware in one of YAF's own packages may be public, so that an app can name it when it orders its pipeline; an app assembly such as `YAF.Contoso` is checked like any other.
+- Every request type carries exactly one authorization marker: `[RequiresPermission]`, `[UserScoped]`, `[SystemOnly]` or `[AllowAnonymousRequest]` (see [Markers](authorization.md#markers)).
 
 Only the references that the compiled assembly records count: those whose types it uses. A class is recognised by the YAF contract it implements, a repository by a name ending in `Repository`; abstract classes are not checked.
 
 ## Integration tests
 
-<xref:YAF.Testing.Integration.YafPostgreSqlFixture> starts one PostgreSQL container, image `postgres:19`, for the tests that share it, usually an xUnit collection. `CreateDatabaseAsync(name)` creates a database of the caller's own and returns its connection string. The superuser's password is generated for each fixture. Docker must be running.
+<xref:YAF.Testing.Integration.YafPostgreSqlFixture> starts one PostgreSQL container, image `postgres:19`, for the tests that share it, usually an xUnit collection. `CreateDatabaseAsync(name)` creates a database of the caller's own and returns its connection string; `CreateDatabaseWithRolesAsync(name)` creates one with a migrator and a runtime login, as in production. The superuser's password is generated for each fixture. Docker must be running.
 
 <xref:YAF.Testing.Integration.YafWebApplicationFactory%602> starts the app in memory. `TEntryPoint` is a type in the app's assembly, usually its `Program`; `TDbContext` is the app's context, registered with `AddYafPostgres`. The constructor takes the name of the app's connection string: `new YafWebApplicationFactory<Program, CatalogDbContext>("catalog")`, or a derived class that passes it, used as an xUnit class fixture.
 
-- Before the first test, `InitializeAsync` starts a container, creates a database, sets `ConnectionStrings:<connectionName>` to it, starts the app and applies the context's migrations once with `MigrateAsync`.
+- Before the first test, `InitializeAsync` starts a container, creates a database with its two logins, gives the app the runtime login as `ConnectionStrings:<connectionName>`, starts the app and runs the app's migrator once, which migrates, grants the runtime role and checks row-level security (see [Testing it](tenancy.md#testing-it) in the tenancy article). A missing policy fails the start.
 - The app runs in the Development environment, with the directory of `TEntryPoint`'s assembly as its content root. Starting it in the Production environment throws.
 - The app reads the factory's `Clock`, a <xref:YAF.Testing.TestClock>, instead of its own `TimeProvider`.
 - `NewTenant()` returns a tenant no other call returned. Tests isolate their data by a tenant of their own, not by cleaning the database.
+- `Auth`, a <xref:YAF.Testing.Integration.Auth.TestAuth>, is the test issuer and the app's privilege source: `Auth.User(user).InTenant(tenant).With(...)` grants permissions, and `client.As(user, tenant)` makes every later request of the client carry a token of that user and name the tenant. A request without `As` has no token. There is no test scheme that skips token validation (see [Testing it](authentication.md#testing-it) in the authentication article).
+- `SeedAsync(tenant, actor, seed)` runs a test's own work in a scope of the app with that tenant and actor, as the runtime role.
+- `SecurityEvents` lists the security events the app recorded, in order.
 - A derived factory that overrides `ConfigureWebHost` calls the base method.
+
+## Control tags
+
+<xref:YAF.Testing.ControlAttribute> tags a test, or a class of tests, with the id of the control or security tenet it proves, such as `[Control("S1")]` or `[Control("C-AC-1")]`. A test that proves several controls carries the attribute once per control. It is a plain attribute, not a trait of a test framework, so it works with any of them. The sample's `CatalogTokenAttacks` carries `[Control("S1")]`.
+
+## The security test pack
+
+`YAF.Testing.Integration.Security` holds suites that every service runs against its own app. A test class inherits each suite, names the app's factory and fills in what the suite needs to know about the app; the inherited tests do the rest. The sample's are in `samples/conference/tests/Catalog/Api.IntegrationTests/Security/`.
+
+| Suite | Proves | Described in |
+|---|---|---|
+| <xref:YAF.Testing.Integration.Security.TokenAttacks%602> | Ten kinds of bad token are refused with `401` | [Authentication](authentication.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.AuthorizationInventory%602> | Every endpoint declares its access, as its request's marker says, and the list matches `authorization.approved.txt` | [Authorization](authorization.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.PrivilegeRevocation%602> | A revoked permission is refused at once when privileged, and once the cache's lifetime has passed when not | [Authorization](authorization.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.CrossTenantRequests%602> | A request that names the wrong tenant is refused and changes no row | [Tenancy](tenancy.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.InputGuard%602> | A command with a control character or an unpaired surrogate is refused with `core.input.invalid_characters`, and `<`, `>` and `&` come back unchanged | [The pipeline](application-pipeline.md#the-pipeline) |
+
+<xref:YAF.Testing.Integration.Security.RowLevelSecurityAssert>`.AllTenantTablesProtectedAsync(db)` fails unless every tenant-owned table of the context's model is under row-level security (see [Testing it](tenancy.md#testing-it) in the tenancy article).
 
 ## Rules
 
@@ -140,11 +162,12 @@ Only the references that the compiled assembly records count: those whose types 
 9. A domain test project references `YAF.Testing` and nothing from ASP.NET Core, EF Core or a container library. Only integration test projects reference `YAF.Testing.Integration`.
 10. Every service has an `ErrorCatalogAssert` test over its own assemblies and YAF's, and an architecture test with `YafArchitectureRules`.
 11. Every data class that `[MementoData]` generates has a `RoundTrips<TData>()` test.
-12. An integration test uses a tenant of its own from `NewTenant()`.
+12. An integration test uses a tenant of its own from `NewTenant()`, and sends its requests as a user with `client.As`.
+13. Every service runs the security test pack and `RowLevelSecurityAssert` against its app. A test that proves a control carries `[Control]`.
 
 ## Configuration
 
-`YAF.Testing` and `YAF.Testing.Integration` have no options and no configuration keys; the factory sets the app's connection string itself. The one setting is the MSBuild property `<DeterministicSourcePaths>false</DeterministicSourcePaths>` in a `PropertyGroup` of a test project that uses approval files, explained in [`DeterministicSourcePaths`](#deterministicsourcepaths).
+`YAF.Testing` and `YAF.Testing.Integration` have no options and no configuration keys; the factory sets the app's connection strings, the runtime role and the authority and audience of its test issuer itself. The one setting is the MSBuild property `<DeterministicSourcePaths>false</DeterministicSourcePaths>` in a `PropertyGroup` of a test project that uses approval files, explained in [`DeterministicSourcePaths`](#deterministicsourcepaths).
 
 ## Testing it
 
