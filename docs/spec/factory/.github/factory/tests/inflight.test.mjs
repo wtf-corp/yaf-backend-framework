@@ -124,6 +124,36 @@ test('nextAction_FlaggedPlanNotArmed_WaitsForApproval', () => {
   assert.deepEqual([a.action, a.reason], ['human', 'a flagged plan: waiting for a human maintainer\'s approval']);
 });
 
+/** As act, with a further check run (a job of the repository's own workflow, such as ci.yml's build-test). */
+const actWith = (run, checks, extra) => { const p = pr(checks, extra); return nextAction({ ...p, checks: [...p.checks, run] }, policy, now); };
+const buildTest = (check) => ({ name: 'build-test', status: 'completed', conclusion: 'success', title: '', ...check });
+
+test('nextAction_FailedCiJob_IsGateFailed', () => {
+  const a = actWith(buildTest(failed()));
+  assert.deepEqual([a.action, a.cause, a.reason], ['gate-failed', 'build-test', 'failed: build-test']);
+  assert.equal(actWith(buildTest(failed('', 'cancelled'))).action, 'gate-failed');
+  const both = actWith(buildTest(failed()), { 'factory/size': failed() });
+  assert.deepEqual([both.action, both.cause], ['gate-failed', 'factory/size, build-test']);
+  assert.equal(actWith(buildTest({})).reason, 'the checks are green: GitHub merges');
+  assert.equal(actWith(buildTest({ conclusion: 'skipped' })).reason, 'the checks are green: GitHub merges');
+});
+
+test('nextAction_RunningCiJob_Waits', () => {
+  assert.deepEqual(actWith(buildTest(running(2))), { action: 'wait', reason: 'not reported yet: build-test', round: null, cause: null });
+});
+
+test('nextAction_TierHighNotApproved_StillWaitsForApproval', () => {
+  const approval = { 'factory/human-approval': failed('tier high: waiting for an approving review') };
+  const a = actWith(buildTest({}), approval, { labels: ['factory', 'tier:high'] });
+  assert.deepEqual([a.action, a.reason], ['human', 'tier high: waiting for a human maintainer\'s approval of the head commit']);
+  assert.deepEqual(actWith(buildTest({}), approval, { approved: true }).reason, 'factory/human-approval failed');
+});
+
+test('nextAction_FlaggedPlan_StillWaitsForApproval', () => {
+  const a = actWith(buildTest({}), { 'factory/plan-gate': failed('flagged: needs a human maintainer\'s approving review') }, { kind: 'plan' });
+  assert.deepEqual([a.action, a.reason], ['human', 'a flagged plan: waiting for a human maintainer\'s approval']);
+});
+
 test('a references fix in the making is waited for', () => {
   for (const worktree of [{ locked: true, ahead: false }, { locked: false, ahead: true }]) {
     assert.equal(act({ references: failed() }, { referencesFixTried: true, worktree }).action, 'wait');
