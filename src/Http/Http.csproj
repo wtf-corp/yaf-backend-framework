@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Http.Tests" />
+    <InternalsVisibleTo Include="YAF.Testing.Integration" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />
