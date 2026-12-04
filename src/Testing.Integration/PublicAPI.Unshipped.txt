@@ -80,3 +80,12 @@ YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>
 YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.InventoryMatchesTheApprovedFile() -> void
 YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.EveryEndpointDeclaresItsAccess() -> void
 YAF.Testing.Integration.Security.AuthorizationInventory<TEntryPoint, TDbContext>.EveryEndpointMatchesItsRequestMarker() -> void
+YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.PrivilegeRevocation(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+abstract YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.PrivilegedPermission.get -> YAF.Application.Authorization.Permission!
+abstract YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.OrdinaryPermission.get -> YAF.Application.Authorization.Permission!
+abstract YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.PrivilegedRequest() -> System.Net.Http.HttpRequestMessage!
+abstract YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.OrdinaryRequest() -> System.Net.Http.HttpRequestMessage!
+YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.PrivilegedRevokedIsRefusedOnTheNextRequest() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.OrdinaryRevokedIsRefusedAfterTheCacheLifetime() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.PrivilegeRevocation<TEntryPoint, TDbContext>.OrdinaryRevokedIsRefusedAtOnceAfterEvict() -> System.Threading.Tasks.Task!
