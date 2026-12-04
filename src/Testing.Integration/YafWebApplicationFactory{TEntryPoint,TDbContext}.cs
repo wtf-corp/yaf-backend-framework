@@ -1,34 +1,42 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Xunit;
+using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.Migrator;
 
 namespace YAF.Testing.Integration;
 
 /// <summary>
-/// Starts the app of <typeparamref name="TEntryPoint"/> in memory over a PostgreSQL database of its own, with the migrations of
-/// <typeparamref name="TDbContext"/> applied, and a test clock in place of the app's <see cref="TimeProvider"/> (15 §3.2).
+/// Starts the app of <typeparamref name="TEntryPoint"/> in memory over a PostgreSQL database of its own, migrated by the service's migrator
+/// for <typeparamref name="TDbContext"/>, and a test clock in place of the app's <see cref="TimeProvider"/> (15 §3.2).
 /// </summary>
 /// <typeparam name="TEntryPoint">A type in the app's assembly, usually its <c>Program</c>; the app starts through that assembly's entry
 /// point.</typeparam>
 /// <typeparam name="TDbContext">The app's context, registered with <c>AddYafPostgres</c>; its migrations create the schema.</typeparam>
 /// <remarks>
-/// <see cref="InitializeAsync"/> starts a container through <see cref="YafPostgreSqlFixture"/>, creates a database, sets
-/// <c>ConnectionStrings:&lt;connectionName&gt;</c> to it, starts the app and applies the context's migrations once with
-/// <c>MigrateAsync</c>. Docker must be running. The app runs in the Development environment, with the directory of
+/// <see cref="InitializeAsync"/> starts a container through <see cref="YafPostgreSqlFixture"/> and creates a database with a migrator and a
+/// runtime login (<see cref="YafPostgreSqlFixture.CreateDatabaseWithRolesAsync"/>). The app gets the runtime login as
+/// <c>ConnectionStrings:&lt;connectionName&gt;</c>, the migrator login as <c>ConnectionStrings:&lt;connectionName&gt;-migrator</c> and the
+/// runtime role as <c>Postgres:Roles:&lt;connectionName&gt;:Runtime</c>; the factory then starts the app and runs its
+/// <see cref="IDatabaseMigrator{TContext}"/> once, which migrates, grants the runtime role and checks row-level security (05 §9). The app
+/// itself never connects as the migrator. Docker must be running. The app runs in the Development environment, with the directory of
 /// <typeparamref name="TEntryPoint"/>'s assembly as its content root. Tests isolate their data by a tenant of their own
-/// (<see cref="NewTenant"/>), not by cleaning the database.
+/// (<see cref="NewTenant"/>), not by cleaning the database; tests of what is not tenant-scoped run in the collection
+/// <see cref="YafCollections.Global"/>.
 /// <para>
 /// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. Unless the app registered its own,
 /// each scope gets an execution context accessor that starts with no context. An in-process request runs with the context that
-/// <see cref="ActAs"/> set; before any call it has none, so work that needs one fails closed.
+/// <see cref="ActAs"/> set; before any call it has none, so work that needs one fails closed. <see cref="SeedAsync"/> runs a test's own
+/// work under a tenant and actor. Every security event the app records is in <see cref="SecurityEvents"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -41,6 +49,10 @@ namespace YAF.Testing.Integration;
 ///     public async Task GetSession_Unknown_Is404Problem()
 ///     {
 ///         var tenant = app.NewTenant();
+///         await app.SeedAsync(tenant, Principal.User(UserId.New()), async services =>
+///         {
+///             // add the test's data through services.GetRequiredService&lt;CatalogDbContext&gt;() …
+///         });
 ///         using var client = app.CreateClient();
 ///         // …
 ///     }
@@ -53,28 +65,56 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
     where TDbContext : YafDbContext
 {
     private readonly YafPostgreSqlFixture _postgres = new();
-    private string? _connectionString;
+    private readonly RecordingSink _securityEvents = new();
+    private YafTestDatabase? _database;
 
     /// <summary>Gets the clock the app reads instead of its own <see cref="TimeProvider"/>; a test moves it by hand.</summary>
     public TestClock Clock { get; } = new();
+
+    /// <summary>Gets the security events the app recorded so far, in the order it recorded them (09 §8); a copy, taken at each read.</summary>
+    /// <remarks>The factory registers an <see cref="ISecurityEventSink"/> that collects them, so they reach it through the recorder of
+    /// <c>AddYafInfrastructure</c>, which <c>AddYafPostgres</c> registers.</remarks>
+    public IReadOnlyList<SecurityEvent> SecurityEvents => [.. _securityEvents.Events];
 
     /// <summary>Returns a tenant no other call returned, so that a test's data is its own.</summary>
     /// <returns>A new tenant id.</returns>
     public TenantId NewTenant() => TenantId.New();
 
-    /// <summary>Starts the container, creates the app's database, starts the app and applies the migrations of
-    /// <typeparamref name="TDbContext"/>. xUnit calls this once, before the first test that uses the factory.</summary>
-    /// <returns>A task that completes when the schema is in place.</returns>
-    /// <exception cref="InvalidOperationException">The app's environment is Production.</exception>
-    public async ValueTask InitializeAsync()
+    /// <summary>
+    /// Runs <paramref name="seed"/> in a new scope of the app whose execution context has <paramref name="tenant"/>, <paramref name="actor"/>,
+    /// origin <c>test</c> and a new correlation id, so that what it stores goes through the app's own services as the runtime role, under
+    /// that tenant's row-level security (15 §3.2).
+    /// </summary>
+    /// <param name="tenant">The tenant the work is for.</param>
+    /// <param name="actor">The principal the work acts as.</param>
+    /// <param name="seed">The work, given the scope's services; it saves what it stores itself.</param>
+    /// <returns>A task that completes when <paramref name="seed"/> has and the scope is disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="actor"/> or <paramref name="seed"/> is <see langword="null"/>.</exception>
+    public async Task SeedAsync(TenantId tenant, Principal actor, Func<IServiceProvider, Task> seed)
     {
-        await _postgres.InitializeAsync().ConfigureAwait(false);
-        _connectionString = await _postgres.CreateDatabaseAsync("app").ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(seed);
         var scope = Services.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
-            await scope.ServiceProvider.GetRequiredService<TDbContext>().Database.MigrateAsync().ConfigureAwait(false);
+            var context = new ExecutionContextSeed(tenant, actor, null, CorrelationId.New(), "test");
+            using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(context))
+            {
+                await seed(scope.ServiceProvider).ConfigureAwait(false);
+            }
         }
+    }
+
+    /// <summary>Starts the container, creates the app's database and its two logins, starts the app and runs its migrator for
+    /// <typeparamref name="TDbContext"/>. xUnit calls this once, before the first test that uses the factory.</summary>
+    /// <returns>A task that completes when the schema is in place.</returns>
+    /// <exception cref="InvalidOperationException">The app's environment is Production, or its migrator failed.</exception>
+    public async ValueTask InitializeAsync()
+    {
+        await _postgres.InitializeAsync().ConfigureAwait(false);
+        _database = await _postgres.CreateDatabaseWithRolesAsync("app").ConfigureAwait(false);
+        await Services.GetRequiredService<IDatabaseMigrator<TDbContext>>().MigrateAsync(TestContext.Current.CancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Stops the app and removes the container. xUnit calls this once, after the last test that uses the factory.</summary>
@@ -86,8 +126,8 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Points the app at the factory's database, clock and test issuer (<see cref="Auth"/>), sets its content root, and refuses
-    /// the Production environment. A derived factory that overrides this calls the base method.</summary>
+    /// <summary>Points the app at the factory's database, clock and test issuer (<see cref="Auth"/>), collects its security events, sets its
+    /// content root, and refuses the Production environment. A derived factory that overrides this calls the base method.</summary>
     /// <param name="builder">The app's web host builder.</param>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -96,7 +136,12 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         // Explicit, not WebApplicationFactory's search, which falls back to a *.sln file that a .slnx repository lacks (research §9).
         builder.UseContentRoot(Path.GetDirectoryName(typeof(TEntryPoint).Assembly.Location)!);
         builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
-            [KeyValuePair.Create($"ConnectionStrings:{connectionName}", _connectionString), .. AuthConfiguration()]));
+        [
+            KeyValuePair.Create($"ConnectionStrings:{connectionName}", _database?.RuntimeConnectionString),
+            KeyValuePair.Create($"ConnectionStrings:{connectionName}-migrator", _database?.MigratorConnectionString),
+            KeyValuePair.Create($"Postgres:Roles:{connectionName}:Runtime", _database?.RuntimeRole),
+            .. AuthConfiguration(),
+        ]));
         builder.ConfigureServices((context, _) =>
         {
             if (context.HostingEnvironment.IsProduction())
@@ -108,8 +153,17 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock.TimeProvider);
+            services.AddSingleton<ISecurityEventSink>(_securityEvents);
             AddRequestContext(services);
             AddTestAuth(services);
         });
+    }
+
+    // The sink behind SecurityEvents; requests write to it concurrently.
+    private sealed class RecordingSink : ISecurityEventSink
+    {
+        public ConcurrentQueue<SecurityEvent> Events { get; } = new();
+
+        public void Write(SecurityEvent securityEvent) => Events.Enqueue(securityEvent);
     }
 }
