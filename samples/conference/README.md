@@ -43,7 +43,17 @@ dotnet tool restore
 dotnet ef migrations has-pending-model-changes --project samples/conference/src/Services/Catalog/Infrastructure
 ```
 
-The API itself reads its database from the connection string `ConnectionStrings:catalog`. Until the AppHost exists, the integration tests are the way to run it.
+To run the catalog API on its own, in Development only:
+
+```bash
+cd samples/conference/src/Services/Catalog/Api
+dotnet user-jwts create --audience catalog                 # prints a token; the signing key goes to user secrets
+dotnet user-secrets set "ConnectionStrings:catalog" "<connection string>"
+dotnet user-secrets set "DevelopmentPrivileges:<user id>:<tenant id>:0" "sessions.view"
+dotnet run -e ASPNETCORE_ENVIRONMENT=Development
+```
+
+`dotnet user-jwts` adds a `UserSecretsId` to the project file and writes `appsettings.Development.json`; do not commit either. The API needs no `Auth:Jwt` section: in Development the key of `dotnet user-jwts` is enough, and the API then accepts only that tool's tokens. In any other environment that key stops the host at startup. The API reads its database from `ConnectionStrings:catalog` and never migrates it; the Migrator does. The grants under `DevelopmentPrivileges` are written as `feature.permission`, for example `sessions.view`, `sessions.manage` or `sessions.publish`.
 
 **The API starts only in Development until an app supplies an `IPrivilegeSource`.** `UseYafHttp` refuses to start a host that has no privilege source, and the sample registers its stand-in, `DevelopmentPrivilegeSource`, which reads grants from configuration, only under `IsDevelopment()`. A real deployment registers its own `IPrivilegeSource`. The integration tests run in Development. [Authorization](../../docs/articles/authorization.md) explains the extension point.
 
