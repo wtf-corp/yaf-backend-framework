@@ -12,8 +12,9 @@ namespace YAF.Http.Authentication;
 /// The issuer of <c>dotnet user-jwts</c>, trusted in Development only (<c>09</c> §3). The tool signs with HS256 and writes its keys to
 /// <c>Authentication:Schemes:Bearer:SigningKeys</c> (in user secrets) and its audiences to <c>Authentication:Schemes:Bearer:ValidAudiences</c>.
 /// When a key is configured, in Development a bearer scheme of its own validates the tokens of the issuer <c>dotnet-user-jwts</c> in full,
-/// with HS256 and the keys of that issuer; in any other environment the host does not start. Every other provider keeps the asymmetric
-/// algorithms of <see cref="JwtAuthOptions.Algorithms"/>.
+/// with HS256 and the keys of that issuer; in any other environment the host does not start. In Development <c>Auth:Jwt:Authority</c> and
+/// <c>Audiences</c> may then be left out, and the tokens of this issuer are the only ones accepted. Every other provider keeps the
+/// asymmetric algorithms of <see cref="JwtAuthOptions.Algorithms"/>.
 /// </summary>
 /// <remarks>Checked against <c>JwtBearerConfigureOptions</c> of JwtBearer 11.0.0: a key's <c>Value</c> is base64 and its <c>Issuer</c> names the issuer it signs for.</remarks>
 internal sealed class DevelopmentIssuer : IValidateOptions<JwtAuthOptions>

@@ -11,7 +11,8 @@ namespace YAF.Http.Authentication;
 /// Configures the JWT bearer schemes from <see cref="JwtAuthOptions"/>: the issuer and the keys come from the authority's metadata, and
 /// signature, issuer, audience, lifetime, algorithm and type are all required (<c>09</c> §3). Without providers the default scheme
 /// <c>Bearer</c> is the one bearer scheme; with providers it is a policy scheme that forwards to the scheme of the token's issuer
-/// (<see cref="ProviderSelection"/>), as it is when the key of <see cref="DevelopmentIssuer"/> is trusted. The metadata is read over HTTPS outside Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
+/// (<see cref="ProviderSelection"/>), as it is when the key of <see cref="DevelopmentIssuer"/> is trusted; that key may then be the only
+/// issuer, with no authority. The metadata is read over HTTPS outside Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
 /// </summary>
 internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHostEnvironment environment, DevelopmentIssuer? developmentIssuer = null)
     : IConfigureNamedOptions<JwtBearerOptions>
@@ -57,7 +58,8 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
                 JwtBearerDefaults.AuthenticationScheme,
                 displayName: null,
                 policy => policy.ForwardDefaultSelector = trusted ? DevelopmentIssuer.Select : ProviderSelection.Select);
-            if (providers.Count == 0 || section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
+            // Without providers the development issuer is trusted here, and the top level is a provider only when it is set.
+            if (section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
             {
                 authentication.AddJwtBearer(ProviderSelection.TopLevelScheme);
             }

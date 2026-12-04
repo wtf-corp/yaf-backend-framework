@@ -13,7 +13,8 @@ namespace YAF.Http.Authentication;
 /// <remarks>
 /// The issuer is read from the token before any validation, so it only routes: the chosen scheme validates the token in full, its issuer
 /// against the provider's metadata included. A token whose issuer is no provider's authority, or that cannot be read, goes to the first
-/// scheme, which refuses it, so that it is answered as every refused token is.
+/// scheme, which refuses it, so that it is answered as every refused token is. When the trusted <see cref="DevelopmentIssuer"/> is the
+/// only issuer, its scheme is that first scheme.
 /// </remarks>
 internal sealed class ProviderSelection
 {
@@ -26,21 +27,26 @@ internal sealed class ProviderSelection
     private readonly Dictionary<string, string> _schemeByIssuer;
     private readonly string _fallback;
 
-    // JwtAuthOptionsValidation has checked that every authority is set and that no two are alike.
-    public ProviderSelection(IOptions<JwtAuthOptions> authOptions)
+    // JwtAuthOptionsValidation has checked that every authority is set and that no two are alike, and that there is one unless the
+    // development issuer is trusted.
+    public ProviderSelection(IOptions<JwtAuthOptions> authOptions, DevelopmentIssuer? developmentIssuer = null)
     {
         var auth = authOptions.Value;
         var providers = auth.Providers.Select(provider => (Name: SectionOf(provider.Key), provider.Value.Authority));
-        var schemes = (HasTopLevel(auth) ? providers.Prepend((Name: TopLevelScheme, auth.Authority)) : providers).ToList();
+        var schemes = (HasTopLevel(auth, developmentIssuer) ? providers.Prepend((Name: TopLevelScheme, auth.Authority)) : providers).ToList();
         _schemeByIssuer = schemes.ToDictionary(scheme => Normalize(scheme.Authority!.AbsoluteUri), scheme => scheme.Name, StringComparer.Ordinal);
-        _fallback = schemes.First().Name;
+        _fallback = schemes.Count > 0 ? schemes[0].Name : DevelopmentIssuer.Issuer;
     }
 
     /// <summary>The section of a provider's settings, which is also the name of its bearer scheme.</summary>
     public static string SectionOf(string provider) => $"{TopLevelScheme}:Providers:{provider}";
 
-    /// <summary>Whether the top-level authority and audiences are a provider: always without providers, otherwise when either is set.</summary>
-    public static bool HasTopLevel(JwtAuthOptions auth) => auth.Providers.Count == 0 || auth.Authority is not null || auth.Audiences.Count > 0;
+    /// <summary>
+    /// Whether the top-level authority and audiences are a provider: when either is set, and otherwise when there are no providers and the
+    /// <paramref name="developmentIssuer"/> is not trusted.
+    /// </summary>
+    public static bool HasTopLevel(JwtAuthOptions auth, DevelopmentIssuer? developmentIssuer) =>
+        auth.Authority is not null || auth.Audiences.Count > 0 || (auth.Providers.Count == 0 && developmentIssuer is not { IsTrusted: true });
 
     /// <summary>An issuer or authority as the two are compared: <c>https://id.example/</c> and <c>https://id.example</c> are one.</summary>
     public static string Normalize(string issuer) => issuer.TrimEnd('/');

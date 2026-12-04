@@ -72,6 +72,40 @@ public sealed class DevelopmentIssuerTests : IAsyncDisposable
         failure.Should().Be("SecurityTokenSignatureKeyNotFoundException");
     }
 
+    // plan 0019 Q1 (a): in Development the tool's key is enough; Auth:Jwt may be left out, and only the tool's tokens are accepted.
+    [Fact]
+    public async Task Development_OnlyTheToolsKey_StartsAndAcceptsItsToken()
+    {
+        var host = await StartAsync(Environments.Development, withAuthority: false);
+
+        var (status, _) = await host.SendAsync(CreateToken(Issuer, Audience, Symmetric(_key)));
+
+        status.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    [Control("S2")]
+    public async Task Development_OnlyTheToolsKey_RefusesATokenOfAnotherIssuer()
+    {
+        var host = await StartAsync(Environments.Development, withAuthority: false);
+
+        var (status, failure) = await host.SendAsync(CreateToken(InProcessIssuer.Authority, Audience, Symmetric(_key)));
+
+        // Signed with the tool's key and for its audience, but not by its issuer: the tool's scheme validates it and refuses the issuer.
+        status.Should().Be(HttpStatusCode.Unauthorized);
+        failure.Should().Be("SecurityTokenInvalidIssuerException");
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task Production_NoAuthority_StillFailsStartup()
+    {
+        var start = () => StartAsync(Environments.Production, withAuthority: false);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should()
+            .Contain(failure => failure.StartsWith("Auth:Jwt:Authority must be set", StringComparison.Ordinal));
+    }
+
     private static SigningCredentials Symmetric(byte[] key) => new(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256);
 
     private static string CreateToken(string issuer, string audience, SigningCredentials? credentials)
@@ -89,8 +123,9 @@ public sealed class DevelopmentIssuerTests : IAsyncDisposable
         });
     }
 
-    // The in-process issuer as the top-level provider, and the key and audience as `dotnet user-jwts` writes them.
-    private async Task<BearerHost> StartAsync(string environment)
+    // The in-process issuer as the top-level provider unless `withAuthority` is false, and the key and audience as `dotnet user-jwts`
+    // writes them.
+    private async Task<BearerHost> StartAsync(string environment, bool withAuthority = true)
     {
         _host = new BearerHost(builder =>
         {
@@ -99,8 +134,6 @@ public sealed class DevelopmentIssuerTests : IAsyncDisposable
             builder.Services.AddSingleton<IHostEnvironment>(builder.Environment);
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Auth:Jwt:Authority"] = InProcessIssuer.Authority,
-                ["Auth:Jwt:Audiences:0"] = InProcessIssuer.Audience,
                 ["Authentication:Schemes:Bearer:ValidAudiences:0"] = Audience,
                 ["Authentication:Schemes:Bearer:ValidIssuer"] = Issuer,
                 ["Authentication:Schemes:Bearer:SigningKeys:0:Id"] = "0a1b2c3d",
@@ -108,6 +141,15 @@ public sealed class DevelopmentIssuerTests : IAsyncDisposable
                 ["Authentication:Schemes:Bearer:SigningKeys:0:Value"] = Convert.ToBase64String(_key),
                 ["Authentication:Schemes:Bearer:SigningKeys:0:Length"] = "32",
             });
+            if (withAuthority)
+            {
+                builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Auth:Jwt:Authority"] = InProcessIssuer.Authority,
+                    ["Auth:Jwt:Audiences:0"] = InProcessIssuer.Audience,
+                });
+            }
+
             builder.AddYafHttp(http => http.AddAuthentication());
 
             // With the development issuer the top level has a scheme of its own; options are built after the host is assigned.

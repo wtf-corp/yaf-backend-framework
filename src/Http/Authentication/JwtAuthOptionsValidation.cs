@@ -6,10 +6,10 @@ namespace YAF.Http.Authentication;
 /// <summary>
 /// Refuses bearer settings that are unsafe or incomplete when the host starts (<c>09</c> §1 S3, §3): no authority, an authority that is
 /// not HTTPS outside Development, no audience, an algorithm outside the asymmetric families, or two providers with one authority. The top
-/// level and each provider are checked alike; the top level may be left out when a provider is set. Every problem is reported, each naming
-/// its key.
+/// level and each provider are checked alike; the top level may be left out when a provider is set, or in Development when the key of
+/// <see cref="DevelopmentIssuer"/> is trusted. Every problem is reported, each naming its key.
 /// </summary>
-internal sealed class JwtAuthOptionsValidation(IHostEnvironment environment) : IValidateOptions<JwtAuthOptions>
+internal sealed class JwtAuthOptionsValidation(IHostEnvironment environment, DevelopmentIssuer? developmentIssuer = null) : IValidateOptions<JwtAuthOptions>
 {
     private const string Section = "Auth:Jwt";
 
@@ -20,7 +20,7 @@ internal sealed class JwtAuthOptionsValidation(IHostEnvironment environment) : I
     {
         List<string> failures = [];
         Dictionary<string, string> authorities = new(StringComparer.Ordinal);
-        if (ProviderSelection.HasTopLevel(options))
+        if (ProviderSelection.HasTopLevel(options, developmentIssuer))
         {
             CheckProvider(Section, options.Authority, options.Audiences, authorities, failures);
         }
