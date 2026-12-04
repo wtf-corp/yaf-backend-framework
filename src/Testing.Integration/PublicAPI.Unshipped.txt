@@ -56,3 +56,16 @@ YAF.Testing.Integration.YafCollections
 const YAF.Testing.Integration.YafCollections.Global = "YAF.Global" -> string!
 static YAF.Testing.Integration.Security.RowLevelSecurityAssert.AllTenantTablesProtectedAsync(Microsoft.EntityFrameworkCore.DbContext! db, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.RowLevelSecurityAssert
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.TokenAttacks(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+abstract YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.ProtectedPath.get -> string!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.NoTokenIs401Unauthenticated() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.AlgNoneIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.OtherKeyIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.HmacWithPublicKeyIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.WrongIssuerIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.WrongAudienceIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.ExpiredIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.NotYetValidIs401AuthnFailed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.MissingSubjectIs401Unauthenticated() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TokenAttacks<TEntryPoint, TDbContext>.OversizedIs401AuthnFailed() -> System.Threading.Tasks.Task!
