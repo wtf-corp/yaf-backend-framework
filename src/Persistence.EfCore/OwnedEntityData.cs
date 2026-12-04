@@ -4,7 +4,8 @@ namespace YAF.Persistence.EfCore;
 
 /// <summary>
 /// The base of the data class of a child entity: the members of <see cref="IOwnedEntityMemento"/> (id and stamps) as settable properties
-/// that EF Core maps. It has no tenant and no version; those of the aggregate root's row cover it.
+/// that EF Core maps. The memento declares no tenant member and no version: the row carries the aggregate's tenant, which persistence
+/// fills, and the aggregate's version covers it.
 /// </summary>
 /// <remarks>
 /// Do not derive from it by hand: declare a <see langword="partial"/> class marked <see cref="MementoDataAttribute"/> that implements the
