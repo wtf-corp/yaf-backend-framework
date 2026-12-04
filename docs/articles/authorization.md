@@ -84,7 +84,7 @@ The Catalog's publish endpoint names its request once, in `MapYafPost<PublishSes
 
 The permission is checked with the permission evaluator, for the actor and the tenant of the request's execution context. A caller who does not hold it, or a request without a tenant, is refused with `403`; an anonymous caller is challenged with `401`. Write `[RequirePermission(feature, permission)]`, or call `.RequirePermission(feature, permission)`, by hand only on an endpoint that dispatches no request, such as a file download.
 
-Nothing is open by default. `AddAuthentication()` sets the fallback policy: an endpoint that declares no authorization needs an authenticated caller and is then refused with `403`. A group made with `MapYafGroup` denies the same way unless its endpoint declares its own access.
+Nothing is open by default. Once `AddAuthentication()` has been called, `AddYafHttp(configure)` sets the fallback policy: an endpoint that declares no authorization needs an authenticated caller and is then refused with `403`. A group made with `MapYafGroup` denies the same way unless its endpoint declares its own access.
 
 **In the pipeline.** The default pipeline runs <xref:YAF.Application.Authorization.AuthorizationMiddleware%602> after the telemetry and the exception boundary and before the input guard and validation (see [The pipeline](application-pipeline.md#the-pipeline)). It reads the request type's marker once per type and decides, in this order:
 
@@ -135,6 +135,7 @@ Every refusal records the security event `authz.denied`, with the request's name
 
 - in the pipeline, by the authorization middleware; a request without a marker also records `authz.undeclared_request`;
 - at the edge, when ASP.NET Core authorization refuses with `403`, the refusal of the fallback policy included; the event names the request the endpoint dispatches, else the endpoint;
+- at the edge, by tenant resolution, when the caller holds no grant in the named tenant;
 - by the elevation, when the actor may not elevate.
 
 A challenge with `401` records no `authz.denied`. A privileged permission that passes records `authz.privileged_used`. Each decision of the pipeline also adds one to the counter `yaf.authz.decisions` of meter `YAF.Application`, with the tag `outcome`: `allowed`, or the last segment of the refusal's code, such as `forbidden`.
