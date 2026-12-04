@@ -59,6 +59,19 @@ This file orders the work for the software factory (ADR-0029) building the frame
 >
 > The engines of `YAF.Infrastructure` come with M5–M8; M3 creates the package empty. The sample grows with the milestones of the concepts it shows (`16` §3).
 
+> **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q6; deviation 1). Of the sections row M4 cites, and of what the amendment above gives M4, M4 does not build the following. Each needs a piece of a later milestone:
+>
+> - From `09` §3: the API key scheme, `IApiKeyStore` and the `ApiKeyAttacks` suite (M6: the pepper comes from the key ring of `09` §6); failed-credential throttling and `authn.throttled` (M9, with rate limiting); `IDownstreamTokenProvider` (M9).
+> - From `09` §5: `TenantKey.For` (M7, with the first cache and object keys); the tenant id on logs and traces and the log scope of `12` §1 rule 6 (M5, it needs the redaction policy).
+> - From `09` §8: the table `yaf_security_events` and `ISecurityEventsDbContext` (M6, with the partitions, the append-only grants and the maintenance role); the client address (M10, `Privacy:IpTruncation`); the `data` member (M5, redaction). M4 records to the log, the metric and the sinks.
+> - From `05` §4: the maintenance role (M6); row-level security of the framework tables and the standing elevation of relay and runner (M7, M8, with the tables); the option `RowLevelSecurity = false` (M5: a switch that weakens a control needs the `UnsafeOptionsRegistry` of `09` §9; until then row-level security is always on).
+> - From `05` §9: partitions and seeders in the migrator (M6; M13 with the template); the readiness check for pending migrations (M5, health).
+> - From `04` §7: `CronContext.ForEachTenantAsync` (M8); contexts built from envelopes and job rows, and the `AsyncIdentity` suite (M7, M8).
+> - From `04` §3: `IMarkupSanitizer` (M11, as the amendment of 2026-11-27 says). M4 declares `[Markup]` and refuses to start a service that has such a member, since nothing can sanitize it yet.
+> - From `08`: how a request asks for additional tenants (M9, with `ListSessionsAcrossMyTenants`; filters and policy honour `AdditionalTenants` from M4 on); the startup filter that checks the order of `UseYafHttp`, `YAF8001`–`YAF8003`, the OpenAPI security entry and `x-yaf-permission`, `GET /capabilities` (M9). Until `YAF8003` exists, a `[SystemOnly]` request on an endpoint is refused at startup.
+> - From `15` §5: `ApiKeyAttacks`, `AsyncIdentity`, `TransportSecurity`, `ErrorLeaks`, `LogLeaks`, `Limits`, `StartupGuards`, each with its milestone.
+> - The sample: `Registrations`, `DownloadSlides`, `ListSessionsAcrossMyTenants`, the `.http` files and the AppHost's development issuer (`16` §3, with their milestones).
+
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 
 Parallelism: within a milestone the orchestrator runs tickets in parallel worktrees when they do not depend on each other and their `touches` do not overlap. Independent packages (the two broker adapters, the two HTTP styles, the three optional adapters of M11) are the natural candidates, each against the conformance or parity suite, whose ticket comes first and blocks them. Tickets that touch a shared file (`Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder) run one after another.

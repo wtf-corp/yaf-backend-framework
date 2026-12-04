@@ -51,8 +51,14 @@ Two schemes, composed under one policy scheme:
 - `MapInboundClaims = false`. Claim names for subject, tenant(s), authentication methods are configurable.
 - Multiple providers: `Auth:Jwt:Providers:<name>`; the scheme is selected by issuer. The name is a configuration label only.
 - The principal's `UserId` is a name-based UUID over `(issuer, subject)`, so two providers can never collide and a GUID-looking subject from one provider cannot impersonate another's user. The configured provider name is not an input, so renaming it changes nothing.
+
+  > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q7; deviation 9): a name-based UUID version 5 is SHA-1, which `BannedSymbols.txt` bans. The user id is a UUID version 8 (RFC 9562) whose free bits are the start of SHA-256 over a fixed 16-byte namespace, the UTF-8 byte length of the issuer as a big-endian Int32, the UTF-8 issuer and the UTF-8 subject. Apps store these ids, so the derivation cannot change after the first release.
 - `IUserIdResolver` (optional, registered by the app) maps an external identity `(issuer, subject, claims)` to the app's own user id. It is the extension point for account linking and for moving users to another identity provider. Its result is cached like privileges (§4).
 - **There is no switch that accepts unsigned tokens.** Local runs use properly signed tokens from a development issuer: `dotnet user-jwts` for a service run on its own (its signing key is trusted only when the environment is Development), and the test signing key in `YAF.Testing.Integration` for tests. The validation code path is the same in every environment.
+
+  > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q2; deviation 5): `dotnet user-jwts` signs with HS256. Its tokens are trusted in Development only, through a provider of their own for the issuer `dotnet-user-jwts` that accepts HS256 with the keys of `Authentication:Schemes:Bearer:SigningKeys`. In any other environment a configured key of that tool fails startup and is named. Every other provider keeps the asymmetric allow-list.
+
+> **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q1; deviation 4; ADR-0035): bearer validation uses the platform's handler, `Microsoft.AspNetCore.Authentication.JwtBearer` 11.0.0, a dependency of `YAF.Http` that ADR-0035 adds to the allow-list of ADR-0003.
 
 **API key** — header `X-Api-Key` (`Auth:ApiKey:Enabled`, default off):
 
@@ -62,6 +68,8 @@ Two schemes, composed under one policy scheme:
 - Never logged; refusals log the key id only.
 
 **Service-to-service**: client-credentials tokens from the same or another OIDC provider map to `Principal.Service(name)`. Forwarding an end user's token to another service is not done by the framework; `IDownstreamTokenProvider` is the extension point (token exchange is the recommended implementation).
+
+> **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q7): no claim marks a client-credentials token in a standard way. A token is a service's when it carries the claim named by `Auth:Jwt:Claims:Service`, which has no default; it becomes `Principal.Service(value)`.
 
 **Step-up**: a permission flagged `privileged` can require authentication strength: `Auth:StepUp:RequiredAmr` / `RequiredAcr`. The evaluator denies with `core.authorization.step_up_required` (→ `401` with `WWW-Authenticate: Bearer error="insufficient_user_authentication"`) when the token's `amr`/`acr` does not satisfy it. MFA itself is the identity provider's.
 
@@ -111,6 +119,8 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 
 - Binding: strict JSON (`08-http.md` §3). Size, depth and collection-length limits (`[MaxItems]` validator rule; default cap 1 000 items per collection member).
 - Input guard: `InputGuardMiddleware` **never alters input**. It rejects control characters (other than tab, CR, LF) and invalid Unicode (unpaired surrogates) in any string of a command with validation error `Input.InvalidCharacters`. Consumed message and job payloads get the same check. Text such as `a < b` or a name with an ampersand is stored as typed.
+
+  > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log; deviation 15): `Input.InvalidCharacters` names the catalogue and its field, `InputErrors.InvalidCharacters`. The code follows the form `<service>.<catalogue>.<field>` of `03-results-and-errors.md` §2: `core.input.invalid_characters`.
 - Markup: a member that holds HTML is marked `[Markup]` and is passed through `IMarkupSanitizer` (port in `YAF.Application`) with an allow-list profile. The adapter package `YAF.Markup.HtmlSanitizer` wraps the sanitizer library; `YAF.Http` has no sanitizer dependency. A `[Markup]` member with no registered sanitizer fails startup. This happens once, at the application boundary, for every entry point; storage is not "re-sanitized".
 - Output: JSON only from framework endpoints; `nosniff`; a content security policy that allows nothing by default and is relaxed for the API documentation UI in Development only; no reflection of input into error `detail` except through declared template arguments. `Cache-Control: no-store` is the default; a response that carries an `ETag` for conditional GET sends `private, no-cache` instead. Rendering stored values safely is the client's job (§2).
 - Files: `IObjectStore` uploads take a declared content type and size limit, generate server-side keys (`tenants/{tenant}/{yyyy}/{mm}/{uuid}{ext}`), never trust client file names, and return time-limited URLs only for keys recorded for that tenant.

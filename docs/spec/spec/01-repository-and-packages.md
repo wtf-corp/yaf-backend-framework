@@ -108,6 +108,8 @@ Rules:
 
   > **Amended 2026-11-27**, by the owner's decisions of 2026-11-26 (`specs/0013-thin-slice/plan.md`, decision log Q2): the exception for the scope factory, so that the test host can begin a request's execution context until M4.
 
+  > **Amended 2026-12-04**, by `specs/0018-identity-tenancy/plan.md` (T11), to the note of 2026-11-27: `YAF.Http` is the first of YAF's own entry-point packages that sees the scope factory. From M4 on its execution-context middleware begins each request's scope (`04-application.md` §7).
+
 ## 3. Dependency graph
 
 ```

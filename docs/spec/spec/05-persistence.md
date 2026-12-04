@@ -110,12 +110,20 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
 ## 4. Tenant isolation: two layers
 
 1. **Query filters.** Every `ITenantOwnedMemento` entity gets `WHERE tenant_id = @current OR tenant_id = ANY(@additional)`. With no tenant in the context the filter matches nothing (fail closed). `IgnoreQueryFilters` is banned outside the framework.
+
+   > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q4; deviation 7): a child entity (`IOwnedEntityMemento`) carries `tenant_id` too, as a shadow property that the tenant interceptor fills on insert, with the same filter and the same policy as its aggregate. The domain and its mementos do not change.
 2. **PostgreSQL row-level security.** `AddYafPostgres(o => o.RowLevelSecurity = true)` (default `true`):
    - Migrations generated through `migrationBuilder.EnableYafRowLevelSecurity("table")` add `ALTER TABLE … ENABLE ROW LEVEL SECURITY; FORCE ROW LEVEL SECURITY;` and a policy `USING (tenant_id = ANY ((SELECT string_to_array(current_setting('yaf.tenant_ids', true), ',')::uuid[])) OR (SELECT current_setting('yaf.bypass_rls', true)) = 'on')` with the same `WITH CHECK`. The settings are read through scalar sub-selects so the planner evaluates them once per statement, not per row.
+
+     > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log; deviation 2, confirmed by the owner on 2026-12-01): PostgreSQL reads `= ANY ((SELECT …))` as a comparison with the rows of a sub-query and refuses the policy as written. A cast around the sub-select makes it an array: `USING (tenant_id = ANY ((SELECT string_to_array(current_setting('yaf.tenant_ids', true), ',')::uuid[])::uuid[]) OR (SELECT current_setting('yaf.bypass_rls', true)) = 'on')`. Same meaning, same sub-selects.
    - **`YafDbContext` never executes a command outside a transaction.** Commands run in the unit of work's transaction (§5); each query request runs in one `READ ONLY` transaction opened by `QueryTransactionMiddleware` (`04-application.md` §3), which enforces "queries do not write" in every environment; where neither is active (an asynchronous validation rule before the unit of work) `TransactionScopeInterceptor` opens a short `READ ONLY` transaction for that command.
    - `TransactionScopeInterceptor` sends `SELECT set_config('yaf.tenant_ids', @ids, true), set_config('yaf.bypass_rls', @bypass, true)` **in the same batch as the first command of every transaction**: the settings are transaction-local, so pooled connections cannot leak a tenant, and there is no extra round trip.
+
+     > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log; deviation 3, confirmed by the owner on 2026-12-01; ADR-0036): when the first command of a transaction is a `SaveChanges` batch, the settings are sent as a command of their own in that transaction before it, since the provider reads the rows affected by position and a statement in front breaks every save. Every other transaction, and every command outside one, has them in the first command's batch.
    - `yaf.bypass_rls` is set only inside a cross-tenant elevation (`04-application.md` §7).
    - A test helper (`RowLevelSecurityAssert.AllTenantTablesProtected(db)`) queries `pg_class`/`pg_policies` and fails for a tenant-owned table without the policy; the service template includes it.
+
+   > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q6): M4 builds no option `RowLevelSecurity`, so row-level security is always on. The switch `RowLevelSecurity = false` comes with M5, since a switch that weakens a control needs the unsafe-options registry of `09-security.md` §9.
 3. **Database roles**, created and granted by the template's migrator:
 
    | Role | Used by | Rights |
@@ -123,6 +131,8 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
    | **migrator** | The migrator worker | Owns the schema (DDL) |
    | **runtime** | The service | DML only; not the table owner; no `BYPASSRLS`; `INSERT` and `SELECT` only on the append-only tables (`yaf_audit`, `yaf_audit_seals`, `yaf_audit_checkpoints`, `yaf_security_events`, `yaf_business_events`) |
    | **maintenance** | The retention job only (§7, `11-privacy-and-compliance.md` §4) | Creates future partitions of the append-only tables and drops expired ones; no DML on business tables |
+
+   > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q3; deviation 6): the migrator creates no role, since creating a login needs a password. It grants to the runtime role named by `Postgres:Roles:<name>:Runtime` and refuses to finish when that role is missing, is a superuser, has `BYPASSRLS` or owns a table. The platform creates the logins: the test host now, the AppHost in M13. M4 builds the migrator and runtime roles; the maintenance role comes with M6.
 
 **Framework tables.** `yaf_outbox`, `yaf_inbox`, `yaf_jobs` and `yaf_idempotency` carry `tenant_id` and are under row-level security like any tenant table. The outbox relay and the job runner read them across tenants under the system principal with a standing elevation, recorded once when the worker starts (`elevation.started`, reason `outbox-relay` / `job-runner`), not per row. Outbox and job payloads that contain classified members are encrypted at rest with the key ring of purpose `messaging` and removed after their retention (`11` §4).
 
@@ -228,6 +238,8 @@ Integration tests on PostgreSQL (Testcontainers), each named after the rule it p
 
 - Data model: the generated data class implements every memento member; typed ids, enumerations and value objects round-trip; a specification over a typed member translates to SQL.
 - Tenant: filter hides other tenants; with no tenant nothing is returned; a raw SQL query through the runtime role without the setting returns nothing (RLS); insert with a foreign tenant id is refused; elevation widens and is audited; two concurrent requests on one pooled connection never see each other's tenant; framework tables are under RLS; the settings travel in the first command's batch (one round trip).
+
+  > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log; deviation 3; ADR-0036): the round-trip item reads as T35 tests it. A query in a transaction sends one command, with the settings in front; a transaction that starts with a save sends two, the settings first (§4).
 - Transactions: a write attempted in a query request fails in every environment; a database rule in a validator runs in a read-only transaction with the tenant set.
 - Concurrency: stale aggregate version → conflict; two concurrent commands that each change only a child of the same aggregate → one conflict.
 - Field protection: stored value is ciphertext with the key id, the clear property is not a column; associated-data mismatch fails; a table and column rename leaves values readable; a removed field id without a pin fails the approval test; rotation over three "deploys" keeps every value readable and ends at zero; `[Searchable]` lookup finds the row; a read model returns clear values through the helper; destroyed subject key yields erased values, also in an instance that had the key cached; a `[StoredInClear]` member is a plain column and is listed in the inventory.
