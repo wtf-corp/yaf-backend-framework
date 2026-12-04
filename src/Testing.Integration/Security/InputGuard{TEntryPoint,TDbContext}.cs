@@ -18,18 +18,51 @@ namespace YAF.Testing.Integration.Security;
 /// The suite sends through the app's <see cref="IDispatcher"/>, not over HTTP, in a
 /// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.SeedAsync"/> scope of a new user in a new tenant, so the app's own pipeline
 /// runs: JSON cannot carry an unpaired surrogate to it. The read-back runs in a scope of its own, after the command's has ended.
+/// The suite's user is new and holds no grant, and the pipeline checks the permission before the input: a command behind
+/// <c>[RequiresPermission]</c> needs a factory whose privilege source grants that user the command's and the query's permissions, as
+/// in the example.
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
 /// <example>
 /// <code>
-/// public sealed class CatalogInputGuard(CatalogApiHost host) : InputGuard&lt;Program, CatalogDbContext&gt;(host), IClassFixture&lt;CatalogApiHost&gt;
+/// public sealed class CatalogInputGuard
 /// {
-///     protected override async ValueTask&lt;IResult&gt; CommandWith(IDispatcher dispatcher, string text, CancellationToken ct) =>
-///         await dispatcher.SendAsync(new CreateSessionCommand(text, "Abstract"), ct);
+///     [Fact]
+///     public Task ControlCharacter_IsRefusedAsync() => RunAsync(suite => suite.ControlCharacterIsRefused());
 ///
-///     protected override async ValueTask&lt;Result&lt;string&gt;&gt; ReadBack(IDispatcher dispatcher, IResult stored, CancellationToken ct) =>
-///         (await dispatcher.SendAsync(new GetSessionQuery(((Result&lt;SessionId&gt;)stored).Value), ct)).Map(session => session.Title);
+///     // UnpairedSurrogateIsRefused and AngleBracketsAndAmpersandComeBackUnchanged likewise.
+///
+///     private static async Task RunAsync(Func&lt;Suite, Task&gt; check)
+///     {
+///         using var factory = new Factory();
+///         await factory.InitializeAsync();
+///         await check(new Suite(factory));
+///     }
+///
+///     private sealed class Factory() : YafWebApplicationFactory&lt;Program, CatalogDbContext&gt;("catalog")
+///     {
+///         protected override void ConfigureWebHost(IWebHostBuilder builder)
+///         {
+///             base.ConfigureWebHost(builder);
+///             builder.ConfigureTestServices(services => services.RemoveAll&lt;IPrivilegeSource&gt;().AddSingleton&lt;IPrivilegeSource&gt;(new Organisers()));
+///         }
+///     }
+///
+///     private sealed class Organisers : IPrivilegeSource
+///     {
+///         public ValueTask&lt;IReadOnlySet&lt;PermissionGrant&gt;&gt; GetPermissionsAsync(Principal principal, TenantId tenant, CancellationToken ct) =>
+///             ValueTask.FromResult&lt;IReadOnlySet&lt;PermissionGrant&gt;&gt;(new HashSet&lt;PermissionGrant&gt; { new("sessions", "manage"), new("sessions", "view") });
+///     }
+///
+///     private sealed class Suite(Factory factory) : InputGuard&lt;Program, CatalogDbContext&gt;(factory)
+///     {
+///         protected override async ValueTask&lt;IResult&gt; CommandWith(IDispatcher dispatcher, string text, CancellationToken ct) =>
+///             await dispatcher.SendAsync(new CreateSessionCommand(text, 12, "talk", 0m, "EUR"), ct);
+///
+///         protected override async ValueTask&lt;Result&lt;string&gt;&gt; ReadBack(IDispatcher dispatcher, IResult stored, CancellationToken ct) =>
+///             (await dispatcher.SendAsync(new GetSessionQuery(((Result&lt;CreateSessionResponse&gt;)stored).Value.Id), ct)).Map(session => session.Title);
+///     }
 /// }
 /// </code>
 /// </example>
