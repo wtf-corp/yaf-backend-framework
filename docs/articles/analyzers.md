@@ -1,10 +1,10 @@
 # Analyzers
 
-`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; and a request or handler that the dispatcher cannot run as declared.
+`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; and an execution context created outside YAF.
 
 Each diagnostic has the id `YAF`, the number of the specification file of its area and a three-digit sequence: `YAF2009` belongs to the domain, `YAF3001` to results and errors. A diagnostic of severity Error fails the build. A Warning fails it too where warnings are treated as errors, as in YAF itself.
 
-A diagnostic marks code to change. Fix the code as described below; do not silence the diagnostic. The one exception is a deliberate call that `YAF2011` reports, as its section says.
+A diagnostic marks code to change. Fix the code as described below; do not silence the diagnostic. The exceptions are a deliberate call that `YAF2011` reports and a test that must create an execution context, as their sections say.
 
 | Id | Category | Severity | Title |
 |---|---|---|---|
@@ -18,6 +18,8 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 | [`YAF3005`](#yaf3005) | `YAF.Errors` | Error | Error registry cannot list a catalogue field |
 | [`YAF4001`](#yaf4001) | `YAF.Application` | Error | Request result type is not a result |
 | [`YAF4002`](#yaf4002) | `YAF.Application` | Warning | Dispatcher used inside a handler |
+| [`YAF4003`](#yaf4003) | `YAF.Application` | Error | Permission declared in no capability catalogue |
+| [`YAF4004`](#yaf4004) | `YAF.Application` | Error | Execution context created outside YAF |
 | [`YAF4005`](#yaf4005) | `YAF.Application` | Error | Two handlers for one request |
 
 ## YAF2009
@@ -134,6 +136,28 @@ An analyzer sees one compilation only. The same code declared in two assemblies 
 **Example.** A request handler `RegisterAttendeeHandler` with a constructor parameter `IDispatcher dispatcher` is reported at `dispatcher`. A minimal API endpoint that takes `IDispatcher` is not.
 
 **How to fix it.** Compose the requests in the entry point, an endpoint, a consumer or a job, or raise a domain event.
+
+## YAF4003
+
+**Permission declared in no capability catalogue.** Error. Message: "No capability catalogue of this compilation declares the permission '{1}' of feature '{0}'", with the permission and the feature of the marker.
+
+**What it reports.** Each <xref:YAF.Application.Authorization.RequiresPermissionAttribute> whose feature and permission no capability catalogue of the same project declares, also in a project that has no catalogue. A catalogue is a type that implements <xref:YAF.Application.Authorization.ICapabilityCatalog>; its pairs are read from the constant arguments of `Feature.Define` and `Permission.Define` in the initialisers of its static fields. The pair `yaf`, `cross-tenant` is always known. A name the analyzer cannot read as a constant matches every name, so nothing is reported that the catalogue might declare. Generated code is not reported. Only reported in a project that references `YAF.Application`.
+
+**Example.** `[RequiresPermission("sessions", "archive")]` on a command is reported while the catalogue's feature `sessions` declares only `view`, `manage` and `publish`. Declaring `Permission.Define("archive")` in that feature clears it.
+
+**How to fix it.** Declare the permission in the service's capability catalogue, or correct the names in the marker. See [Capabilities](authorization.md#capabilities).
+
+An analyzer sees one compilation only. A request that names a permission of a catalogue in another project of the service is reported; declare the catalogue in the project of the requests that use it.
+
+## YAF4004
+
+**Execution context created outside YAF.** Error. Message: "'{0}' {1}; only YAF's entry points create an execution context", where the second part is "implements '…'" or "is created here".
+
+**What it reports.** A class or struct that implements `IExecutionContext`, `IExecutionContextAccessor` or `ITenantScope`, once for each of them, and each `new ExecutionContextSeed(…)`. Who acts, in which tenant, is set by YAF's entry points from the request or the message: an app that creates or replaces the execution context could act as anyone, in any tenant. YAF's own assemblies are exempt by their exact names (`YAF.Application`, `YAF.Http`, `YAF.Infrastructure`, `YAF.Persistence.EfCore`, `YAF.Testing`, `YAF.Testing.Integration`); an assembly whose name only starts with `YAF.` is not. Generated code is not reported.
+
+**Example.** A class `HeaderTenantScope : ITenantScope` in an infrastructure project is reported, and so is `new ExecutionContextSeed(…)` in a test.
+
+**How to fix it.** Read the execution context; never create one. Take `IExecutionContextAccessor` or `ITenantScope` from the container. A test of application code uses <xref:YAF.Testing.FakeExecutionContext>; an integration test acts through the factory's `client.As` or `SeedAsync` (see [Integration tests](testing.md#integration-tests)); a design-time context factory calls `AddYafDesignTimeContext()` (see [Migrations](persistence.md#migrations)). A test that must create a context, because no fake gives the one it needs, sets YAF4004's severity to `none` in an `.editorconfig` section for that one file, with a comment that says why.
 
 ## YAF4005
 

@@ -1,6 +1,6 @@
 # Application pipeline
 
-The application layer turns a call from outside, such as an HTTP request, a message or a job, into a use case. Each use case is a request: a command that changes state or a query that only reads. Exactly one handler handles each request. YAF's own dispatcher finds that handler and runs it inside an ordered pipeline of middleware: telemetry, the exception boundary, validation, and a unit of work for a command or a read-only transaction for a query.
+The application layer turns a call from outside, such as an HTTP request, a message or a job, into a use case. Each use case is a request: a command that changes state or a query that only reads. Exactly one handler handles each request. YAF's own dispatcher finds that handler and runs it inside an ordered pipeline of middleware: telemetry, the exception boundary, authorization, the input guard for a command, validation, and a unit of work for a command or a read-only transaction for a query.
 
 The types live in `YAF.Application`. YAF uses no third-party mediator. Handlers are registered from a registry that a source generator writes at build time, so nothing is scanned at runtime, and a missing or duplicate handler stops the build or the host before the first request.
 
@@ -65,7 +65,9 @@ The order is data. Middleware is registered explicitly with <xref:YAF.Applicatio
 | Step | Runs for | Does |
 |---|---|---|
 | `TelemetryMiddleware` | all requests | Runs the rest in the activity `yaf.request {RequestName}` of source `YAF.Application`, records `yaf.request.duration` with the request's name, kind and outcome, and logs the request's name and error codes, never values |
-| `ExceptionBoundaryMiddleware` | all requests | Turns `ConcurrencyConflictException` into `core.concurrency.conflict` and `DependencyUnavailableException` into `core.dependency.unavailable`. Cancellation and any other exception propagate unchanged, to be logged once by the entry point |
+| `ExceptionBoundaryMiddleware` | all requests | Turns `ConcurrencyConflictException` into `core.concurrency.conflict`, `DependencyUnavailableException` into `core.dependency.unavailable` and `ElevationDeniedException` into `core.authorization.forbidden`. Cancellation and any other exception propagate unchanged, to be logged once by the entry point |
+| `AuthorizationMiddleware` | all requests | Checks the request type's authorization marker against the actor and the tenant of the execution context, and returns the refusal without running the rest when it fails (see [The two checks](authorization.md#the-two-checks)) |
+| `InputGuardMiddleware` | commands | Returns `core.input.invalid_characters` without running the rest when a string of the command holds a control character other than tab, carriage return and line feed, or an unpaired surrogate. It never changes the command |
 | `ValidationMiddleware` | all requests | Runs every validator of the request, in registration order, and returns their combined errors without running the handler when any fails |
 | `UnitOfWorkMiddleware` | commands | Runs the rest inside the `IUnitOfWork` |
 | `QueryTransactionMiddleware` | queries | Runs the rest inside one read-only `IQueryTransaction` |
@@ -103,7 +105,7 @@ A query runs in one <xref:YAF.Application.UnitOfWork.IQueryTransaction>, a `READ
 
 ## Rules
 
-1. Every use case is a command or a query, an immutable record whose result is `Result` or `Result<T>` (`YAF4001`).
+1. Every use case is a command or a query, an immutable record whose result is `Result` or `Result<T>` (`YAF4001`). It carries exactly one authorization marker (see [Markers](authorization.md#markers)).
 2. Exactly one handler per request (`YAF4005`, and the startup check across assemblies).
 3. Handlers, validators and middleware are `internal sealed`. Middleware in a `YAF.*` assembly may be public, so that an app can name it as an anchor.
 4. Handlers return results for business outcomes and never dispatch other requests (`YAF4002`).
@@ -116,13 +118,13 @@ A query runs in one <xref:YAF.Application.UnitOfWork.IQueryTransaction>, a `READ
 
 ## Configuration
 
-`AddYafApplication` adds the application layer to the service collection. Its builder names the assemblies whose handlers are registered, with `AddHandlersFrom<TMarker>()`, where `TMarker` is any type of the assembly, and the pipeline, with `UsePipeline(…)`. It registers the dispatcher, the aggregate tracker and the domain event publisher per scope, the pipeline descriptor, the service's error catalogue, and the startup checks of the handlers and of duplicate error codes. It adds `TimeProvider.System` only when no `TimeProvider` is registered yet. A second call adds to the same configuration and registers nothing twice. An assembly without a generated registry makes `AddHandlersFrom` throw.
+`AddYafApplication` adds the application layer to the service collection. Its builder names the assemblies whose handlers are registered, with `AddHandlersFrom<TMarker>()`, where `TMarker` is any type of the assembly, and the pipeline, with `UsePipeline(…)`. It registers the dispatcher, the aggregate tracker and the domain event publisher per scope, the pipeline descriptor, the service's error catalogue, and the startup checks of the handlers and of duplicate error codes. It also registers the scope's execution context and tenant scope (see [The execution context's tenant](tenancy.md#the-execution-contexts-tenant)), the permission evaluator (see [The permission evaluator](authorization.md#the-permission-evaluator)) and a default security event recorder, which logs and counts, so the host must register logging and metrics, as every .NET host builder does. It adds `TimeProvider.System` only when no `TimeProvider` is registered yet. A second call adds to the same configuration and registers nothing twice. An assembly without a generated registry makes `AddHandlersFrom` throw.
 
 Each service wraps the call in one method of its application project. The sample's Catalog service calls `builder.AddCatalogApplication()`:
 
 [!code-csharp[](../../samples/conference/src/Services/Catalog/Application/ApplicationModule.cs#add-application)]
 
-`YAF.Application` has no options and no configuration keys.
+`AddYafApplication` binds the options of the privilege cache and of step-up authentication; their keys are listed under [Configuration](authorization.md#configuration) in the authorization article.
 
 ## Testing it
 
