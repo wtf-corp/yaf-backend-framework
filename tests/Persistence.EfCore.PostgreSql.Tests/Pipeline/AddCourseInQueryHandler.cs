@@ -1,5 +1,6 @@
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using YAF.Application;
+using YAF.Application.Authorization;
 using YAF.Core.Results;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Pipeline;
@@ -16,6 +17,8 @@ internal sealed class AddCourseInQueryHandler(ICourseRepository courses, CourseC
         return Result.Success();
     }
 
-    // The query whose handler writes.
+    // The query whose handler writes. User-scoped: UnitOfWorkHost sends it as a user, so that the store, not the authorization step, is
+    // what refuses the write.
+    [UserScoped]
     internal sealed record Query(CourseId Course) : IQuery<Result>;
 }
