@@ -2,7 +2,7 @@
 
 A conference organiser publishes sessions, and people register for them. The sample is built only on YAF packages and shows each pattern once, with a test. The documentation includes its code, so it shows the recommended way and takes no shortcuts. All data is synthetic.
 
-So far the sample has one bounded context, **Catalog**, with one aggregate, `Session`, which can be created and read over minimal APIs. The Registrations service, the cross-context flows and the Aspire AppHost come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
+So far the sample has one bounded context, **Catalog**, with one aggregate, `Session`, which can be created, read and published over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. The Registrations service, the cross-context flows and the Aspire AppHost come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
 
 ## Layout
 
@@ -13,7 +13,8 @@ samples/conference/
 ├── src/Services/Catalog/
 │   ├── Domain/            # Session, its rules, errors, events and memento
 │   ├── Application/       # CreateSession and GetSession: commands, queries, validators, handlers
-│   ├── Infrastructure/    # EF Core on PostgreSQL: data class, repository, read model, migrations
+│   ├── Infrastructure/    # EF Core on PostgreSQL: data class, repository, read model, migrations; the Development privilege source
+│   ├── Migrator/          # migrates the database and grants the runtime role; the API never migrates
 │   └── Api/               # minimal API endpoints and the host
 └── tests/Catalog/
     ├── Domain.Tests/          # YAF.Testing only
@@ -21,7 +22,7 @@ samples/conference/
     └── Api.IntegrationTests/  # YAF.Testing.Integration; PostgreSQL in a container
 ```
 
-References point inwards: `Api` → `Infrastructure` → `Application` → `Domain`. The sample references YAF by project references and builds in the main solution, `YAF.slnx`, too.
+References point inwards: `Api` and `Migrator` → `Infrastructure` → `Application` → `Domain`. The sample references YAF by project references and builds in the main solution, `YAF.slnx`, too.
 
 ## Run it
 
@@ -43,6 +44,8 @@ dotnet ef migrations has-pending-model-changes --project samples/conference/src/
 ```
 
 The API itself reads its database from the connection string `ConnectionStrings:catalog`. Until the AppHost exists, the integration tests are the way to run it.
+
+**The API starts only in Development until an app supplies an `IPrivilegeSource`.** `UseYafHttp` refuses to start a host that has no privilege source, and the sample registers its stand-in, `DevelopmentPrivilegeSource`, which reads grants from configuration, only under `IsDevelopment()`. A real deployment registers its own `IPrivilegeSource`. The integration tests run in Development. [Authorization](../../docs/articles/authorization.md) explains the extension point.
 
 ## Concept map
 
@@ -66,6 +69,19 @@ Every row names the file that shows the concept and the test that proves it. Pat
 | Read model with projections that track nothing | `src/Services/Catalog/Infrastructure/Persistence/ReadModels/SessionReadModel.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SessionEndpointsTests.cs` |
 | Model built by the design-time factory; migrations | `src/Services/Catalog/Infrastructure/Persistence/CatalogDbContextFactory.cs` | `tests/Catalog/Api.IntegrationTests/Persistence/CatalogModelTests.cs` |
 | Minimal API endpoints, results as responses or problem documents | `src/Services/Catalog/Api/Sessions/CreateSessionEndpoint.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SessionEndpointsTests.cs` |
+| Capability catalogue with a privileged permission (`sessions.publish`) | `src/Services/Catalog/Application/Authorization/Capabilities.cs` | `tests/Catalog/Application.Tests/Authorization/CapabilitiesTests.cs` |
+| Authorization markers: `[RequiresPermission]` on each request | `src/Services/Catalog/Application/Sessions/CreateSession/CreateSessionCommand.cs` | `tests/Catalog/Application.Tests/Authorization/RequestMarkerTests.cs` |
+| Privileged permission, its use recorded | `src/Services/Catalog/Application/Sessions/PublishSession/PublishSessionCommand.cs` | `tests/Catalog/Api.IntegrationTests/TenantIsolationTests.cs` |
+| Anonymous request (`[AllowAnonymousRequest]`): the public programme | `src/Services/Catalog/Application/Sessions/GetPublicProgramme/GetPublicProgrammeQuery.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/PublicProgrammeTests.cs` |
+| Bearer authentication; endpoints mapped with `MapYaf*`, their edge check derived from the request's marker | `src/Services/Catalog/Api/Program.cs`, `src/Services/Catalog/Api/Sessions/GetSessionEndpoint.cs` | `tests/Catalog/Api.IntegrationTests/Security/CatalogTokenAttacks.cs` |
+| Authorization inventory of every endpoint, approved file | `tests/Catalog/Api.IntegrationTests/Security/authorization.approved.txt` | `tests/Catalog/Api.IntegrationTests/Security/CatalogAuthorizationInventory.cs` |
+| Development-only privilege source (`DevelopmentPrivilegeSource`, registered under `IsDevelopment()`) | `src/Services/Catalog/Infrastructure/Authorization/DevelopmentPrivilegeSource.cs` | `tests/Catalog/Api.IntegrationTests/Authorization/DevelopmentPrivilegeSourceTests.cs` |
+| Revoked privileges take effect: the privileged one at once, an ordinary one once its cache entry expires | `src/Services/Catalog/Application/Authorization/Capabilities.cs` | `tests/Catalog/Api.IntegrationTests/Security/CatalogPrivilegeRevocation.cs` |
+| Input guard: control characters refused, markup returned unchanged | `src/Services/Catalog/Application/Sessions/CreateSession/CreateSessionCommand.cs` | `tests/Catalog/Api.IntegrationTests/Security/CatalogInputGuard.cs` |
+| Cross-tenant elevation (operator report), `[RequiresPermission("yaf", "cross-tenant")]` | `src/Services/Catalog/Application/Sessions/CountSessionsAcrossTenants/CountSessionsAcrossTenantsHandler.cs` | `tests/Catalog/Api.IntegrationTests/Elevation/ElevationTests.cs` |
+| Tenant isolation incl. row-level security on `sessions` | `src/Services/Catalog/Infrastructure/Persistence/Migrations/20261203215331_SessionsRowLevelSecurity.cs` | `tests/Catalog/Api.IntegrationTests/TenantIsolationTests.cs`, `tests/Catalog/Api.IntegrationTests/Security/CatalogCrossTenantRequests.cs` |
+| Security events on denial, elevation, privileged use | `src/Services/Catalog/Application/Sessions/CountSessionsAcrossTenants/CountSessionsAcrossTenantsHandler.cs` | `tests/Catalog/Api.IntegrationTests/TenantIsolationTests.cs` |
+| Migrator: migrates, grants the runtime role, checks isolation | `src/Services/Catalog/Migrator/Program.cs` | `tests/Catalog/Application.Tests/MigratorProjectTests.cs` |
 
 ## Read more
 
@@ -76,6 +92,9 @@ The articles explain these patterns with the sample's code:
 - [Application pipeline](../../docs/articles/application-pipeline.md)
 - [Persistence](../../docs/articles/persistence.md)
 - [Minimal APIs](../../docs/articles/http-minimal-apis.md)
+- [Authentication](../../docs/articles/authentication.md)
+- [Authorization](../../docs/articles/authorization.md)
+- [Tenancy](../../docs/articles/tenancy.md)
 - [Testing](../../docs/articles/testing.md)
 
 ## Rules for changing the sample
