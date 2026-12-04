@@ -19,4 +19,11 @@ public interface ISessionReadModel
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The number of sessions.</returns>
     ValueTask<int> CountAsync(CancellationToken ct);
+
+    /// <summary>Reads a page of the published sessions visible to the caller, ordered by title and then by id.</summary>
+    /// <param name="offset">How many sessions to skip; not negative.</param>
+    /// <param name="limit">How many sessions to return at most; at least one.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The sessions of the page, in order.</returns>
+    ValueTask<IReadOnlyList<GetSessionResponse>> ListPublishedAsync(int offset, int limit, CancellationToken ct);
 }

@@ -15,4 +15,8 @@ internal sealed class InMemorySessionReadModel : ISessionReadModel
         ValueTask.FromResult(_sessions.GetValueOrDefault(id));
 
     public ValueTask<int> CountAsync(CancellationToken ct) => ValueTask.FromResult(_sessions.Count);
+
+    // The responses carry no status, so no session here is published.
+    public ValueTask<IReadOnlyList<GetSessionResponse>> ListPublishedAsync(int offset, int limit, CancellationToken ct) =>
+        ValueTask.FromResult<IReadOnlyList<GetSessionResponse>>([]);
 }
