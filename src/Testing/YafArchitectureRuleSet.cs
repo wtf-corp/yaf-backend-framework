@@ -57,6 +57,16 @@ public sealed class YafArchitectureRuleSet
     ];
 
     /// <summary>Lists the classes marked <c>[SharedAcrossTenants]</c>, whose tables have no tenant, for review (05 §4).</summary>
+    /// <remarks>Create the set with <see cref="YafArchitectureRules.For"/> over the assemblies that declare the app's stored classes,
+    /// usually its Infrastructure assembly. The list is not a rule: nothing fails, and an app approves it, for example with
+    /// <see cref="Approvals.Verify"/>, so that a new shared table shows up in review.</remarks>
     /// <returns>One line per class, <c>{full name}: {reason}</c>, ordered by name; empty when no class is marked.</returns>
-    internal IReadOnlyList<string> SharedTables() => [.. SharedTableRules.SharedTables(_architecture)];
+    /// <example>
+    /// <code>
+    /// var shared = YafArchitectureRules.For(typeof(CatalogDbContext).Assembly).SharedTables();
+    ///
+    /// Approvals.Verify(string.Join('\n', shared), "shared-tables");
+    /// </code>
+    /// </example>
+    public IReadOnlyList<string> SharedTables() => [.. SharedTableRules.SharedTables(_architecture)];
 }

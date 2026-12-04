@@ -67,6 +67,7 @@ YAF.Testing.TestIds.NextGuid() -> System.Guid
 YAF.Testing.TestIds.TestIds(int seed = 1) -> void
 YAF.Testing.YafArchitectureRuleSet
 YAF.Testing.YafArchitectureRuleSet.Check() -> void
+YAF.Testing.YafArchitectureRuleSet.SharedTables() -> System.Collections.Generic.IReadOnlyList<string!>!
 YAF.Testing.YafArchitectureRuleSet.Violations() -> System.Collections.Generic.IReadOnlyList<string!>!
 YAF.Testing.YafArchitectureRules
 YAF.Testing.YafAssertionException
