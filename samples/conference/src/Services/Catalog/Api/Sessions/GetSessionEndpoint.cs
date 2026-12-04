@@ -11,7 +11,7 @@ namespace YAF.Samples.Conference.Catalog.Api.Sessions;
 internal sealed class GetSessionEndpoint : IEndpoint
 {
     /// <inheritdoc />
-    public static void Map(IEndpointRouteBuilder routes) => routes.MapGet("/api/v1/sessions/{id}", HandleAsync).WithName("GetSession");
+    public static void Map(IEndpointRouteBuilder routes) => routes.MapYafGet<GetSessionQuery>("/api/v1/sessions/{id}", HandleAsync).WithName("GetSession");
 
     /// <summary>Reads the session with the id. Answers <c>200 OK</c> with the session, or a <c>404</c> problem document.</summary>
     private static async Task<Results<Ok<GetSessionResponse>, ProblemHttpResult>> HandleAsync(

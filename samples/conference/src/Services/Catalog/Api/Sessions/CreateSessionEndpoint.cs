@@ -10,7 +10,7 @@ namespace YAF.Samples.Conference.Catalog.Api.Sessions;
 internal sealed class CreateSessionEndpoint : IEndpoint
 {
     /// <inheritdoc />
-    public static void Map(IEndpointRouteBuilder routes) => routes.MapPost("/api/v1/sessions", HandleAsync).WithName("CreateSession");
+    public static void Map(IEndpointRouteBuilder routes) => routes.MapYafPost<CreateSessionCommand>("/api/v1/sessions", HandleAsync).WithName("CreateSession");
 
     /// <summary>
     /// Creates a draft session from the body, which is the command itself (04 §2). Answers <c>201 Created</c> with the session's
