@@ -101,6 +101,7 @@ Posted as a comment on the ticket and repeated in the pull request description:
 - "Should work" is not evidence.
 - If something could not be run, say exactly what and why. Do not round it up to "passed".
 - A failure is reported as a failure, with its output.
+- Output kept as evidence (logs, scratch files, commit and comment message files) goes to a file outside the repository, such as the system's temporary directory, never next to the worktree: `.claude/worktrees/` holds worktrees only.
 
 ## When to stop — the ticket becomes `needs-human`
 

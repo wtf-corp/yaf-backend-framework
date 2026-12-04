@@ -112,6 +112,7 @@ A reviewer's brief names its role and skill, the artefacts, and the verdict form
 
 - One per ticket, given to the implementer by its tooling when it starts; the implementer creates the ticket branch in it from the base the brief names. It is found again by the branch it holds (`git worktree list`), and its path comes back in the report.
 - The orchestrator never creates a worktree and never enters one to write. It reads in it (rule 8) and pushes from it when a push is owed.
+- Output kept from a command (logs, scratch files, commit and comment message files) goes to a file outside the repository, such as the system's temporary directory, never next to a worktree: `.claude/worktrees/` holds worktrees only.
 - **A fix round** goes to the same writer when it can be resumed. Otherwise to a new implementer whose brief says to check out the pushed branch, after the earlier worktree is removed, which is allowed only when that worktree is clean and its head equals the pushed branch.
 - **After the merge** (state `remove`): unlock the worktree if a lock was left behind, remove it, and delete the ticket's local branch and the branch the tooling made.
 
