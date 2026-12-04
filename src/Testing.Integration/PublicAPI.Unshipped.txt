@@ -95,3 +95,5 @@ abstract YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.Re
 YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.ControlCharacterIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.UnpairedSurrogateIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.AngleBracketsAndAmpersandComeBackUnchanged() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Eventually
+static YAF.Testing.Integration.Eventually.Async(System.Func<System.Threading.Tasks.Task!>! assert, System.TimeSpan timeout, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
