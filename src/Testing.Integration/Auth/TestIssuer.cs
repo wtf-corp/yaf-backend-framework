@@ -31,26 +31,37 @@ internal static class TestIssuer
     private static readonly JsonWebTokenHandler s_handler = new();
 
     /// <summary>Creates a token of <paramref name="user"/>, valid for an hour, that lists <paramref name="authenticationMethods"/> as <c>amr</c>.</summary>
-    public static string CreateToken(UserId user, IReadOnlyList<string> authenticationMethods)
+    public static string CreateToken(UserId user, IReadOnlyList<string> authenticationMethods) => CreateToken(user, token =>
     {
-        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
-        var claims = new Dictionary<string, object> { ["sub"] = user.Value.ToString() };
         if (authenticationMethods.Count > 0)
         {
-            claims["amr"] = authenticationMethods.ToArray();
+            token.Claims["amr"] = authenticationMethods.ToArray();
         }
+    });
 
-        return s_handler.CreateToken(new SecurityTokenDescriptor
+    /// <summary>
+    /// Creates a token of <paramref name="user"/>, valid for an hour, after <paramref name="edit"/> has changed its claims, header or
+    /// signing credentials; unless it replaced them, the token is signed with the issuer's key (plan 0018, T50).
+    /// </summary>
+    internal static string CreateToken(UserId user, Action<SecurityTokenDescriptor> edit)
+    {
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        var token = new SecurityTokenDescriptor
         {
             Issuer = Issuer,
             Audience = Audience,
-            Claims = claims,
+            Claims = new Dictionary<string, object> { ["sub"] = user.Value.ToString() },
             IssuedAt = now,
             NotBefore = now,
             Expires = now.AddHours(1),
             SigningCredentials = new SigningCredentials(new ECDsaSecurityKey(s_key) { KeyId = s_keyId }, SecurityAlgorithms.EcdsaSha256),
-        });
+        };
+        edit(token);
+        return s_handler.CreateToken(token);
     }
+
+    /// <summary>Gets the issuer's public key as PEM; anyone can build it from the key set.</summary>
+    internal static string PublicKeyPem => s_key.ExportSubjectPublicKeyInfoPem();
 
     /// <summary>Serves the metadata document at <c>/.well-known/openid-configuration</c> and the public key at <c>/keys</c>.</summary>
     internal sealed class MetadataHandler : HttpMessageHandler
