@@ -19,7 +19,8 @@ using YAF.Testing.Integration;
 namespace Persistence.EfCore.PostgreSql.Tests.Migrator;
 
 // After migrating, the migrator grants the role of Postgres:Roles:<name>:Runtime reading and writing the rows of the model's tables, now
-// and for the tables it creates later, and nothing else (05 §4 item 3, §9; 09 §1 S5; plan 0018, T34).
+// and for the tables it creates later, only reading the migration history, and nothing else (05 §4 item 3, §9; 09 §1 S5; plan 0018,
+// T34; plan 0019, T7).
 [Trait("Category", "Docker")]
 [Control("S5")]
 public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
@@ -34,10 +35,28 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
         var database = await postgres.CreateDatabaseWithRolesAsync($"grants_{Guid.CreateVersion7():N}");
         await using var services = MigratedDatabase.Services(database, database.RuntimeRole);
 
+        var history = HistoryTable(services);
+
         await services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct);
 
         (await QueryAsync(database.RuntimeConnectionString, connection => new(TablePrivileges, connection))).Should().NotBeEmpty()
-            .And.OnlyContain(table => table.EndsWith($":{Dml}", StringComparison.Ordinal));
+            .And.OnlyContain(table => table == $"{history}:SELECT"
+                || (!table.StartsWith($"{history}:", StringComparison.Ordinal) && table.EndsWith($":{Dml}", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task RuntimeRole_MayOnlyReadTheMigrationHistory()
+    {
+        var database = await postgres.CreateDatabaseWithRolesAsync($"grants_{Guid.CreateVersion7():N}");
+        await using var services = MigratedDatabase.Services(database, database.RuntimeRole);
+        var history = HistoryTable(services);
+
+        await services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct);
+
+        (await QueryAsync(
+                database.RuntimeConnectionString,
+                connection => new(HistoryPrivileges, connection) { Parameters = { new() { Value = history } } }))
+            .Should().Equal("SELECT:true", "INSERT:false", "UPDATE:false", "DELETE:false");
     }
 
     [Fact]
@@ -117,6 +136,18 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
         WHERE t.schemaname = 'public'
         GROUP BY t.tablename
         """;
+
+    // As the login, whether it holds each of SELECT, INSERT, UPDATE and DELETE on the table named by $1, as "PRIVILEGE:true|false".
+    private const string HistoryPrivileges =
+        """
+        SELECT u.privilege || ':' || has_table_privilege(current_user, $1, u.privilege)::text
+        FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) WITH ORDINALITY AS u(privilege, position)
+        ORDER BY u.position
+        """;
+
+    // The migration history table the course context's options name.
+    private static string HistoryTable(ServiceProvider services)
+        => RelationalOptionsExtension.Extract(services.GetRequiredService<DbContextOptions<CourseContext>>()).MigrationsHistoryTableName!;
 
     // Runs the command it creates as the login, outside any context so that no interceptor changes it; returns the first column of its
     // rows.

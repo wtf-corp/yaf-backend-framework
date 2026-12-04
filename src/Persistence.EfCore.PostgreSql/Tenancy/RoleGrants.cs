@@ -7,11 +7,14 @@ namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
 /// <summary>
 /// Grants the runtime role what it needs and nothing more (05 §4 item 3; 09 §1 S5; plan 0018, T34): <c>USAGE</c> on each schema of the
 /// model, <c>SELECT, INSERT, UPDATE, DELETE</c> on the tables in it, and the same as default privileges for the tables the migrator's role
-/// creates there later. The migrator runs it after migrating, as the role that owns the schema.
+/// creates there later; on the migration history table only <c>SELECT</c> (plan 0019, T7). The migrator runs it after migrating, as the
+/// role that owns the schema.
 /// </summary>
 /// <remarks>
 /// <c>GRANT</c> takes no parameter, so the command texts are constants: the role and the schema go in as parameters of transaction-local
 /// settings, and <c>format</c> quotes them as identifiers. A table without a schema of its own is in the connection's current schema.
+/// The history table is <c>__ef_migrations_history</c> under <c>AddYafPostgres</c> (05 §9), without a schema, so it is found as EF Core
+/// finds it: by the search path of the migrator's connection. Its rights are revoked after each grant, which gave them again.
 /// </remarks>
 internal static class RoleGrants
 {
@@ -29,6 +32,9 @@ internal static class RoleGrants
             EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', target_schema, runtime_role);
             EXECUTE format(
                 'ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', target_schema, runtime_role);
+            IF to_regclass('__ef_migrations_history') IS NOT NULL THEN
+                EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON TABLE __ef_migrations_history FROM %I', runtime_role);
+            END IF;
         END $$
         """;
 
