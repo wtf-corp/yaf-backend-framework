@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Core.Ids;
@@ -58,7 +59,56 @@ public sealed class DevelopmentPrivilegeSourceTests
         builder.Services.Any(service => service.ServiceType == typeof(IPrivilegeSource)).Should().Be(registered);
     }
 
-    private DevelopmentPrivilegeSource Source(params (string Index, string Grant)[] grants) => new(new ConfigurationBuilder()
-        .AddInMemoryCollection(grants.Select(grant => KeyValuePair.Create<string, string?>($"DevelopmentPrivileges:{_user}:{_tenant}:{grant.Index}", grant.Grant)))
-        .Build());
+    private DevelopmentPrivilegeSource Source(params (string Index, string Grant)[] grants)
+    {
+        var options = new DevelopmentPrivilegesOptions();
+        options[_user.ToString()] = new() { [_tenant.ToString()] = [.. grants.Select(grant => grant.Grant)] };
+        return new(Options.Create(options));
+    }
+}
+
+// The grants are bound from the section DevelopmentPrivileges, as before, and a malformed one stops the start (10 §1 rules 1, 2).
+public sealed class DevelopmentPrivilegesOptionsTests
+{
+    private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
+    private readonly UserId _user = UserId.New();
+    private readonly TenantId _tenant = TenantId.New();
+
+    [Fact]
+    public async Task AddCatalogInfrastructure_GrantsInTheSection_SourceReturnsThemAsync()
+    {
+        using var provider = Services("sessions.view");
+
+        var granted = await provider.GetRequiredService<IPrivilegeSource>().GetPermissionsAsync(Principal.User(_user), _tenant, _ct).ConfigureAwait(true);
+
+        granted.Should().BeEquivalentTo([new PermissionGrant("sessions", "view")]);
+    }
+
+    [Fact]
+    public void AddCatalogInfrastructure_MalformedGrant_FailsValidation()
+    {
+        using var provider = Services("sessions");
+
+        var resolve = () => provider.GetRequiredService<IOptions<DevelopmentPrivilegesOptions>>().Value;
+
+        resolve.Should().Throw<OptionsValidationException>().Which.OptionsType.Should().Be<DevelopmentPrivilegesOptions>();
+    }
+
+    [Fact]
+    public void Validate_WellFormedGrants_Succeeds()
+    {
+        var options = new DevelopmentPrivilegesOptions { [_user.ToString()] = new() { [_tenant.ToString()] = ["sessions.view", "sessions.manage"] } };
+
+        var result = new DevelopmentPrivilegesOptionsValidator().Validate(name: null, options);
+
+        result.Succeeded.Should().BeTrue();
+    }
+
+    private ServiceProvider Services(string grant)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>($"DevelopmentPrivileges:{_user}:{_tenant}:0", grant)]);
+        builder.AddCatalogInfrastructure();
+        return builder.Services.BuildServiceProvider();
+    }
 }
