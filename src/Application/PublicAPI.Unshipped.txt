@@ -379,3 +379,5 @@ YAF.Application.Configuration.StartupCheckResult
 YAF.Application.Configuration.StartupCheckResult.ConfigurationKey.get -> string?
 YAF.Application.Configuration.StartupCheckResult.IsSuccess.get -> bool
 YAF.Application.Configuration.StartupCheckResult.Message.get -> string?
+static YAF.Application.Configuration.YafCheckHostExtensions.RunYafChecksAndExitAsync(this Microsoft.Extensions.Hosting.IHost! host, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+YAF.Application.Configuration.YafCheckHostExtensions
