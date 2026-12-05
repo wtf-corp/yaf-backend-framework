@@ -53,7 +53,7 @@ YAF.Application.Pipeline.QueryTransactionMiddleware<TRequest, TResult>.QueryTran
 YAF.Application.Pipeline.RequestDelegate<TResult>
 YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>
 YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
-YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>.TelemetryMiddleware(Microsoft.Extensions.Logging.ILogger<YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>!>! logger, System.Diagnostics.Metrics.IMeterFactory! meterFactory) -> void
+YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>.TelemetryMiddleware(Microsoft.Extensions.Logging.ILogger<YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>!>! logger, System.Diagnostics.Metrics.IMeterFactory! meterFactory, YAF.Application.Telemetry.YafActivity! yafActivity, YAF.Application.Context.IExecutionContextAccessor! accessor) -> void
 YAF.Application.Pipeline.UnitOfWorkMiddleware<TRequest, TResult>
 YAF.Application.Pipeline.UnitOfWorkMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 YAF.Application.Pipeline.UnitOfWorkMiddleware<TRequest, TResult>.UnitOfWorkMiddleware(YAF.Application.UnitOfWork.IUnitOfWork! unitOfWork) -> void
