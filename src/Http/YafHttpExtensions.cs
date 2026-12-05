@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
@@ -51,14 +52,10 @@ public static class YafHttpExtensions
         }
 
         builder.Services.AddSingleton(new Registered());
-        builder.Services.AddOptions<HttpOptions>()
-            .Bind(builder.Configuration.GetSection(HttpSection))
-            .Validate(options => options.ValidationStatusCode is 400 or 422, $"{HttpSection}:ValidationStatusCode must be 400 or 422.")
-            .ValidateOnStart();
-        builder.Services.AddOptions<ProblemDetailsOptions>()
-            .Bind(builder.Configuration.GetSection(ProblemDetailsSection))
-            .Validate(options => options.TypeBaseUri is { IsAbsoluteUri: true }, $"{ProblemDetailsSection}:TypeBaseUri must be an absolute URI.")
-            .ValidateOnStart();
+        builder.Services.AddYafOptions<HttpOptions>(HttpSection)
+            .Validate(options => options.ValidationStatusCode is 400 or 422, $"{HttpSection}:ValidationStatusCode must be 400 or 422.");
+        builder.Services.AddYafOptions<ProblemDetailsOptions>(ProblemDetailsSection)
+            .Validate(options => options.TypeBaseUri is { IsAbsoluteUri: true }, $"{ProblemDetailsSection}:TypeBaseUri must be an absolute URI.");
         builder.Services.TryAddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
         builder.Services.AddExceptionHandler<YafExceptionHandler>();
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);

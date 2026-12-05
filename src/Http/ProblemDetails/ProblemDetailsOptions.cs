@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace YAF.Http;
 
 /// <summary>
@@ -11,5 +13,6 @@ public sealed class ProblemDetailsOptions
     /// (key <c>Http:ProblemDetails:TypeBaseUri</c>). The default is <c>urn:yaf:error:</c>; with <c>https://errors.example.com/</c> the
     /// error <c>catalog.session.full</c> has the type <c>https://errors.example.com/catalog.session.full</c>. A relative URI fails startup.
     /// </summary>
+    [Required]
     public Uri TypeBaseUri { get; set; } = new("urn:yaf:error:");
 }
