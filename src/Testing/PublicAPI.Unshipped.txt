@@ -5,6 +5,7 @@ static YAF.Testing.DomainEventAssert.Raised<TEvent>(YAF.Domain.IAggregateRoot! a
 static YAF.Testing.ErrorCatalogAssert.MatchesApproved(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, string! name = "errors", string! callerFilePath = "") -> void
 static YAF.Testing.FakeExecutionContext.ForSystem(string! reason, YAF.Core.Ids.TenantId tenant, YAF.Core.Ids.UserId? initiator = null) -> YAF.Testing.FakeExecutionContext!
 static YAF.Testing.FakeExecutionContext.ForUser(YAF.Core.Ids.UserId user, YAF.Core.Ids.TenantId tenant) -> YAF.Testing.FakeExecutionContext!
+static YAF.Testing.LogAssert.ContainsNo(Microsoft.Extensions.Logging.Testing.FakeLogCollector! logs, string! value) -> void
 static YAF.Testing.MementoAssert.RoundTrips<TData>() -> void
 static YAF.Testing.MementoAssert.RoundTrips<TId, TEntity, TMemento>(YAF.Domain.Entity<TId, TEntity!, TMemento>! entity, System.Func<TMemento>! mementoFactory) -> void
 static YAF.Testing.ResultAssert.ShouldFailWith(this YAF.Core.Results.Result result, YAF.Core.Results.ErrorDescriptor! expected) -> void
@@ -50,6 +51,7 @@ YAF.Testing.InMemoryRepository<TAggregate, TId>.InMemoryRepository(YAF.Applicati
 YAF.Testing.InMemoryRepository<TAggregate, TId>.RemoveAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Testing.InMemoryRepository<TAggregate, TId>.Stored.get -> System.Collections.Generic.IReadOnlyCollection<TAggregate!>!
 YAF.Testing.InMemoryRepository<TAggregate, TId>.UpdateAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Testing.LogAssert
 YAF.Testing.MementoAssert
 YAF.Testing.ResultAssert
 YAF.Testing.StateMachineAssert

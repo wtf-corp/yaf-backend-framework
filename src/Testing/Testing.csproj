@@ -18,6 +18,11 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
+  <!-- LogAssert reads the records of FakeLogCollector (15 §3.1), which tests and the test host create (ADR-0003 row YAF.Testing). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+  </ItemGroup>
+
   <!-- YafArchitectureRules is built on ArchUnitNET (15 §3, ADR-0033); no ArchUnitNET type appears in a public signature. -->
   <ItemGroup>
     <PackageReference Include="TngTech.ArchUnitNET" />
