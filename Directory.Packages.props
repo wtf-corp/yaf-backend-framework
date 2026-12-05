@@ -51,6 +51,27 @@
          0013, Q3). Licence Apache-2.0 (nuspec). Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="TngTech.ArchUnitNET" Version="0.13.5" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
+    <!-- BindConfiguration in YAF.Application's AddYafOptions (ADR-0003 row YAF.Application, Microsoft.Extensions.*). Licence MIT (nuspec).
+         Latest stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.0" />
+    <!-- Redactors in YAF.Infrastructure (ADR-0003 row YAF.Infrastructure, Microsoft.Extensions.Compliance.*). Licence MIT (nuspec).
+         Latest stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.Extensions.Compliance.Redaction" Version="11.0.1" />
+    <!-- Log redaction, enrichment and sampling in YAF.Infrastructure (ADR-0003 row YAF.Infrastructure, Microsoft.Extensions.*). Licence MIT
+         (nuspec). Latest stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.Extensions.Telemetry" Version="11.0.1" />
+    <!-- Log enrichers in YAF.Application (ADR-0003 row YAF.Application, Microsoft.Extensions.Telemetry.Abstractions). Licence MIT
+         (nuspec). Latest stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.Extensions.Telemetry.Abstractions" Version="11.0.1" />
+    <!-- FakeLogCollector and MetricCollector in YAF.Testing (15 §3; ADR-0003 row YAF.Testing). Licence MIT (nuspec). Latest stable on
+         nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.0.1" />
+    <!-- Health checks in YAF.Infrastructure (ADR-0003 row YAF.Infrastructure, Microsoft.Extensions.*). Licence MIT (nuspec). Latest
+         stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.0" />
+    <!-- HTTP logging redaction and per-request log buffering in YAF.Http (ADR-0003 row YAF.Http, amended by ADR-0037). Licence MIT
+         (nuspec). Latest stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
+    <PackageVersion Include="Microsoft.AspNetCore.Diagnostics.Middleware" Version="11.0.1" />
   </ItemGroup>
 
 </Project>
