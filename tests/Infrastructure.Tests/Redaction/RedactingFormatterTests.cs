@@ -73,6 +73,30 @@ public sealed class RedactingFormatterTests
     }
 
     [Fact]
+    public void Format_UnclassifiedMemberUnderInternalMember_IsErased()
+    {
+        var message = new Message(new Body(Email, 3), 1);
+
+        var text = Formatter().Format(message);
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Body").GetProperty("Text").GetString().Should().BeEmpty();
+        json.GetProperty("Body").GetProperty("Lines").GetInt32().Should().Be(3);
+        text.Should().NotContain(Email);
+    }
+
+    [Fact]
+    public void Format_PublicMemberOfPersonalType_IsNotWrittenInClear()
+    {
+        var contact = new Contact(new EmailAddress(Email));
+
+        var text = Formatter().Format(contact);
+
+        JsonElement.Parse(text).GetProperty("Email").GetProperty("Value").GetString().Should().NotBe(Email);
+        text.Should().NotContain(Email);
+    }
+
+    [Fact]
     public void Format_Null_IsNull()
         => Formatter().Format(null!).Should().Be("null");
 
@@ -99,6 +123,15 @@ public sealed class RedactingFormatterTests
     private sealed record ContactCard(string Email, string Phone);
 
     private sealed record Note(string Text);
+
+    private sealed record Body(string Text, int Lines);
+
+    private sealed record Message([property: InternalData] Body Body, int Priority);
+
+    [PersonalData(PersonalDataCategory.Contact)]
+    private sealed record EmailAddress(string Value);
+
+    private sealed record Contact([property: PublicData] EmailAddress Email);
 
     private sealed record Registration(
         [property: PublicData] Attendee Attendee,

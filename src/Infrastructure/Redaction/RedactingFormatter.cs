@@ -10,9 +10,10 @@ using YAF.Core.Ids;
 
 namespace YAF.Infrastructure.Redaction;
 
-// Serializes an object to JSON and passes each value through the redactor of its classification: the member's, else its type's, else the
-// one of the object or collection it sits in (11 §2, §3). Without any, a number, boolean, date, enum or typed id is Internal and kept, and
-// any other value is erased; so is anything deeper than MaxDepth.
+// Serializes an object to JSON and passes each value through the redactor of its classification (11 §2, §3): the member's, its type's and
+// that of the object it sits in, combined, so that a combination is erased; a collection's applies to its elements. An enclosing
+// classification only tightens: a Public or Internal one is not passed to the members below it. Without any, a number, boolean, date,
+// enum or typed id is Internal and kept, and any other value is erased; so is anything deeper than MaxDepth.
 internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedactingFormatter
 {
     private const int MaxDepth = 16;
@@ -28,7 +29,7 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    // own: the classification of the member that holds the value; outer: the one of the object or collection it sits in.
+    // own: the classification of the member or collection that holds the value; outer: the one of the object it sits in, if it redacts.
     private void Write(Utf8JsonWriter writer, object? value, DataClassificationSet? own, DataClassificationSet? outer, int depth)
     {
         if (value is null)
@@ -38,7 +39,7 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
         }
 
         var type = value.GetType();
-        var classification = own ?? ClassificationOf(type) ?? outer;
+        var classification = Combine(Combine(own, ClassificationOf(type)), outer);
         if (IsScalar(value))
         {
             WriteScalar(writer, value, classification);
@@ -52,7 +53,7 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
             writer.WriteStartArray();
             foreach (var item in items)
             {
-                Write(writer, item, own: null, classification, depth + 1);
+                Write(writer, item, own: classification, outer: null, depth + 1);
             }
 
             writer.WriteEndArray();
@@ -65,7 +66,7 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
                 if (property.CanRead && property.GetIndexParameters().Length == 0)
                 {
                     writer.WritePropertyName(property.Name);
-                    Write(writer, property.GetValue(value), ClassificationOf(property), classification, depth + 1);
+                    Write(writer, property.GetValue(value), ClassificationOf(property), Tightening(classification), depth + 1);
                 }
             }
 
@@ -138,6 +139,12 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
     private static bool IsInternalByDefault(object value)
         => value is bool or byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal or Enum
             or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or ITypedId;
+
+    private DataClassificationSet? Tightening(DataClassificationSet? classification)
+        => classification is null || redactors.GetRedactor(classification) is NullRedactor ? null : classification;
+
+    private static DataClassificationSet? Combine(DataClassificationSet? first, DataClassificationSet? second)
+        => first is null ? second : second is null ? first : first.Union(second);
 
     private static DataClassificationSet? ClassificationOf(MemberInfo member)
     {
