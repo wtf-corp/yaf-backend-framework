@@ -85,6 +85,54 @@ public sealed class StartupDiagnosticsTests
         second.Should().NotBe(first);
     }
 
+    [Fact]
+    public async Task Fingerprint_UnclassifiedStringChange_ChangesIt()
+    {
+        var first = Fingerprint(await StartAsync(_apiKey));
+
+        var second = Fingerprint(await StartAsync(_apiKey, hall: "east"));
+
+        second.Should().NotBe(first);
+    }
+
+    [Fact]
+    public async Task Fingerprint_RedactionKeyChange_DoesNotChangeIt()
+    {
+        var first = Fingerprint(await StartAsync(_apiKey));
+
+        var second = Fingerprint(await StartAsync(_apiKey, redactionKey: Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
+
+        second.Should().Be(first);
+    }
+
+    [Fact]
+    public async Task Fingerprint_PersonalOption_IsHashedWithoutTheRedactionKey()
+    {
+        var contact = $"venue-{Guid.NewGuid():N}@example.test";
+        var first = await StartAsync(_apiKey, contact: contact);
+
+        var second = await StartAsync(_apiKey, contact: contact, redactionKey: Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        var other = await StartAsync(_apiKey, contact: $"venue-{Guid.NewGuid():N}@example.test");
+
+        Fingerprint(second).Should().Be(Fingerprint(first));
+        Fingerprint(other).Should().NotBe(Fingerprint(first));
+        LogAssert.ContainsNo(first, contact);
+        LogAssert.ContainsNo(second, contact);
+    }
+
+    [Fact]
+    public async Task Start_TwoClassesOnOneSection_AreBothInTheDump()
+    {
+        var logs = await StartAsync(_apiKey, configure: services => services.AddYafOptions<VenueLimitsOptions>("Venue"));
+
+        var record = logs.GetSnapshot().Single(record => record.Id.Id == TelemetryCatalog.EffectiveOptions);
+        var options = JsonElement.Parse(record.GetStructuredStateValue("Options")!);
+        options.EnumerateObject().Select(property => property.Name).Should().HaveCount(3).And.OnlyHaveUniqueItems();
+        options.EnumerateObject().Count(property => property.Value.TryGetProperty("Seats", out var seats) && seats.GetInt32() == 120)
+            .Should().Be(2);
+        new VenueLimitsOptionsValidator().Validate(null, new VenueLimitsOptions { Seats = 120 }).Succeeded.Should().BeTrue();
+    }
+
     private static JsonElement Venue(FakeLogCollector logs)
     {
         var record = logs.GetSnapshot().Single(record => record.Id.Id == TelemetryCatalog.EffectiveOptions);
@@ -94,20 +142,28 @@ public sealed class StartupDiagnosticsTests
     private static string Fingerprint(FakeLogCollector logs)
         => logs.GetSnapshot().Single(record => record.Id.Id == TelemetryCatalog.ConfigurationFingerprint).GetStructuredStateValue("Fingerprint")!;
 
-    private async Task<FakeLogCollector> StartAsync(string apiKey, string name = "Main hall")
+    private async Task<FakeLogCollector> StartAsync(
+        string apiKey,
+        string name = "Main hall",
+        string hall = "west",
+        string contact = Contact,
+        string? redactionKey = null,
+        Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection([
-            KeyValuePair.Create("Redaction:Hmac:Key", (string?)_redactionKey),
+            KeyValuePair.Create("Redaction:Hmac:Key", (string?)(redactionKey ?? _redactionKey)),
             KeyValuePair.Create("Redaction:Hmac:KeyId", (string?)"7"),
             KeyValuePair.Create("Venue:ApiKey", (string?)apiKey),
-            KeyValuePair.Create("Venue:Contact", (string?)Contact),
+            KeyValuePair.Create("Venue:Contact", (string?)contact),
+            KeyValuePair.Create("Venue:Hall", (string?)hall),
             KeyValuePair.Create("Venue:Name", (string?)name),
             KeyValuePair.Create("Venue:Seats", (string?)"120"),
         ]);
         builder.Logging.AddFakeLogging();
         builder.Services.AddYafInfrastructure();
         builder.Services.AddYafOptions<VenueOptions>("Venue");
+        configure?.Invoke(builder.Services);
         using var host = builder.Build();
 
         await host.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -128,9 +184,20 @@ internal sealed class VenueOptions
     [PublicData]
     public string? Name { get; set; }
 
+    public string? Hall { get; set; }
+
     [Range(1, 10_000)]
     public int Seats { get; set; } = 1;
 }
+
+internal sealed class VenueLimitsOptions
+{
+    [Range(1, 10_000)]
+    public int Seats { get; set; } = 1;
+}
+
+[OptionsValidator]
+internal sealed partial class VenueLimitsOptionsValidator : IValidateOptions<VenueLimitsOptions>;
 
 [OptionsValidator]
 internal sealed partial class VenueOptionsValidator : IValidateOptions<VenueOptions>;
