@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using YAF.Application.Configuration;
 
 namespace YAF.Http.Authentication;
 
@@ -32,10 +33,8 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         }
 
         var section = builder.Configuration.GetSection(Section);
-        services.AddOptions<JwtAuthOptions>()
-            .Bind(section)
-            .Configure(auth => ReplaceAlgorithms(auth, section.GetSection(nameof(JwtAuthOptions.Algorithms))))
-            .ValidateOnStart();
+        services.AddYafOptions<JwtAuthOptions>(Section)
+            .Configure(auth => ReplaceAlgorithms(auth, section.GetSection(nameof(JwtAuthOptions.Algorithms))));
         services.AddSingleton<IValidateOptions<JwtAuthOptions>, JwtAuthOptionsValidation>();
         var developmentIssuer = DevelopmentIssuer.Read(builder.Configuration, builder.Environment);
         if (developmentIssuer is not null)

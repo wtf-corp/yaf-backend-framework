@@ -207,6 +207,19 @@ public sealed class BearerStartupTests : IAsyncDisposable
         await start.Should().NotThrowAsync();
     }
 
+    // 08 §3: the tenant resolution settings are validated with the bearer settings, and their failures are reported in one exception.
+    [Fact]
+    public async Task BearerAndTenantResolutionFailures_FailStartupTogether()
+    {
+        var host = NewHost(builder => AddYafAuthentication(builder, new() { ["Auth:Jwt:Authority"] = null, ["TenantResolution:Header"] = " " }));
+
+        var start = () => host.StartAsync().AsTask();
+
+        var failures = (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.ToList();
+        failures.Should().HaveCount(2).And.Contain("TenantResolution:Header must not be empty.")
+            .And.ContainSingle(failure => failure.StartsWith("Auth:Jwt:Authority ", StringComparison.Ordinal));
+    }
+
     private async Task TwoEntries_FailStartup(string topLevel, string provider)
     {
         var settings = Provider(provider);

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace YAF.Http.Authentication;
 
 /// <summary>
@@ -30,6 +32,7 @@ public sealed class JwtAuthOptions
     /// Gets the signature algorithms a token may use (key <c>Auth:Jwt:Algorithms</c>). The default is <c>RS256</c>, <c>ES256</c> and
     /// <c>PS256</c>; a configured list replaces it. An unsigned token (<c>none</c>) is never accepted.
     /// </summary>
+    [MinLength(1)]
     public IList<string> Algorithms { get; } = ["RS256", "ES256", "PS256"];
 
     /// <summary>Gets the names of the claims YAF reads from a token (section <c>Auth:Jwt:Claims</c>).</summary>

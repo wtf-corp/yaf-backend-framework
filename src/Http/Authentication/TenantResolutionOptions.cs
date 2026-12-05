@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace YAF.Http.Authentication;
 
 /// <summary>
@@ -13,6 +15,7 @@ namespace YAF.Http.Authentication;
 public sealed class TenantResolutionOptions
 {
     /// <summary>Gets or sets where the tenant is read from (key <c>TenantResolution:Source</c>). The default is <see cref="TenantSource.Header"/>.</summary>
+    [EnumDataType(typeof(TenantSource))]
     public TenantSource Source { get; set; } = TenantSource.Header;
 
     /// <summary>Gets or sets the header that holds the tenant id (key <c>TenantResolution:Header</c>). The default is <c>X-Tenant-Id</c>.</summary>
