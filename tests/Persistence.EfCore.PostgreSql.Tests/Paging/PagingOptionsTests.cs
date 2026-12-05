@@ -11,9 +11,19 @@ using YAF.Testing;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Paging;
 
-// AddYafDbContext reads Paging:MaxLimit and checks it at startup (05 §3); the hosts are built over a connection string that is never opened.
+// AddYafDbContext binds the section Paging through AddYafOptions and checks it at startup (05 §3, 10 §1 rule 2); the hosts are built over a connection string that is never opened.
 public sealed class PagingOptionsTests
 {
+    [Fact]
+    public void Defaults_AreValid()
+    {
+        using var host = Build(maxLimit: null);
+        var validators = host.Services.GetServices<IValidateOptions<PagingOptions>>().ToList();
+
+        validators.Should().NotBeEmpty();
+        validators.Should().AllSatisfy(validator => validator.Validate(Options.DefaultName, new PagingOptions()).Succeeded.Should().BeTrue());
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-3")]
@@ -46,11 +56,13 @@ public sealed class PagingOptionsTests
     private static IHost Build(string? maxLimit)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
-        builder.Configuration.AddInMemoryCollection(
-        [
-            KeyValuePair.Create<string, string?>("ConnectionStrings:courses", "Host=localhost;Database=unused"),
-            KeyValuePair.Create("Paging:MaxLimit", maxLimit),
-        ]);
+        builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:courses", "Host=localhost;Database=unused")]);
+        if (maxLimit is not null)
+        {
+            // An unset key is absent: the binder turns a present key without a value into 0.
+            builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("Paging:MaxLimit", maxLimit)]);
+        }
+
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
         builder.AddYafPostgres<CourseContext>("courses");
