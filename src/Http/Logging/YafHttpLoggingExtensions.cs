@@ -1,0 +1,75 @@
+using Microsoft.AspNetCore.Diagnostics.Logging;
+using Microsoft.AspNetCore.HttpLogging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http.Diagnostics;
+
+namespace YAF.Http.Logging;
+
+/// <summary>Turns on YAF's HTTP logging, which is off by default (<c>12</c> §2 rule 9).</summary>
+public static class YafHttpLoggingExtensions
+{
+    private const HttpLoggingFields NeverLogged = HttpLoggingFields.RequestBody | HttpLoggingFields.ResponseBody | HttpLoggingFields.RequestQuery;
+
+    /// <summary>
+    /// Logs one record per request, after its response, with the method, the path, the status code, the duration and the allow-listed
+    /// headers. <c>UseYafHttp</c> installs the middleware, before its other steps, so that a request it refuses is logged too.
+    /// </summary>
+    /// <remarks>
+    /// What may reach the record is fixed, whatever the app configures in <see cref="HttpLoggingOptions"/> or
+    /// <see cref="LoggingRedactionOptions"/>:
+    /// <list type="bullet">
+    /// <item>Request and response bodies are never logged, and the query string is dropped.</item>
+    /// <item>
+    /// Route parameters are redacted per <see cref="HttpRouteParameterRedactionMode.Strict"/>: each value goes through the redactor of its
+    /// classification, and a parameter that is not classified is redacted as unknown. A parameter is classified in
+    /// <see cref="LoggingRedactionOptions.RouteParameterDataClasses"/>, or with a classification attribute on a controller action's
+    /// parameter; classify it <see cref="YAF.Core.Classification.YafTaxonomy.Public"/> to log it in clear. A request that matched no
+    /// route is logged without its path.
+    /// </item>
+    /// <item>
+    /// A header is logged only when it is allow-listed in <see cref="LoggingRedactionOptions.RequestHeadersDataClasses"/> or
+    /// <see cref="LoggingRedactionOptions.ResponseHeadersDataClasses"/>, through the redactor of its classification. Both lists are empty
+    /// by default.
+    /// </item>
+    /// </list>
+    /// The redactors come from the host's <see cref="Microsoft.Extensions.Compliance.Redaction.IRedactorProvider"/>, YAF's redaction policy
+    /// (<c>11</c> §3). Calling this again changes nothing.
+    /// </remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// var builder = WebApplication.CreateBuilder(args);
+    /// builder.AddYafHttp(http => http.AddAuthentication());
+    /// builder.AddYafHttpLogging();
+    /// builder.Services.Configure&lt;LoggingRedactionOptions&gt;(options =>
+    ///     options.RouteParameterDataClasses["sessionId"] = YafTaxonomy.Public);
+    /// </code>
+    /// </example>
+    /// <param name="builder">The host builder of the service.</param>
+    /// <returns>The same builder, for chaining.</returns>
+    public static IHostApplicationBuilder AddYafHttpLogging(this IHostApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        if (IsAdded(builder.Services))
+        {
+            return builder;
+        }
+
+        builder.Services.AddSingleton(new Added());
+        builder.Services.AddHttpLoggingRedaction(static _ => { });
+        builder.Services.PostConfigure<HttpLoggingOptions>(static options => options.LoggingFields &= ~NeverLogged);
+        builder.Services.PostConfigure<LoggingRedactionOptions>(static options =>
+        {
+            options.RequestPathParameterRedactionMode = HttpRouteParameterRedactionMode.Strict;
+            options.IncludeUnmatchedRoutes = false;
+        });
+        return builder;
+    }
+
+    internal static bool IsAdded(IServiceCollection services) => services.Any(static service => service.ServiceType == typeof(Added));
+
+    internal static bool IsAdded(IServiceProvider services) => services.GetService(typeof(Added)) is not null;
+
+    // Records that AddYafHttpLogging has run, so that a second call changes nothing and UseYafHttp installs the middleware.
+    private sealed class Added;
+}

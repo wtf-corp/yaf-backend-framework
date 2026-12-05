@@ -11,6 +11,7 @@ using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
+using YAF.Http.Logging;
 
 namespace YAF.Http;
 
@@ -119,6 +120,7 @@ public static class YafHttpExtensions
     /// (an <see cref="IApplicationBuilder"/>) before mapping endpoints, so that it encloses them. A request the client cancelled closes with
     /// 499 and no error log.
     /// <para>
+    /// When <see cref="YafHttpLoggingExtensions.AddYafHttpLogging"/> has run, HTTP logging comes first, so that every response is logged.
     /// After the exception handler it installs authentication, the request's execution context and authorization, in this order. The
     /// context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
     /// the one that <see cref="TenantResolutionOptions"/> names, its correlation id new and its origin <c>http</c>. A token without a subject
@@ -152,6 +154,11 @@ public static class YafHttpExtensions
         ArgumentNullException.ThrowIfNull(app);
 
         RequiredExtensionPoints.Check(app.ApplicationServices);
+
+        if (YafHttpLoggingExtensions.IsAdded(app.ApplicationServices))
+        {
+            app.UseHttpLogging();
+        }
 
         // The middleware requires a fallback handler; YafExceptionHandler answers every exception, so the fallback never runs.
         app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });

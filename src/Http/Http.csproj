@@ -5,6 +5,9 @@
        IsAotCompatible or IsTrimmable: YAF.Http makes no AOT or trimming claim (01 §4). -->
   <PropertyGroup>
     <YafServiceCode>core</YafServiceCode>
+    <!-- EXTEXP0013: AddHttpLoggingRedaction/LoggingRedactionOptions of Microsoft.AspNetCore.Diagnostics.Middleware 11.0.1 are experimental;
+         allowed by the owner on 2026-12-05 (ADR-0037). -->
+    <NoWarn>$(NoWarn);EXTEXP0013</NoWarn>
   </PropertyGroup>
 
   <!-- The ASP.NET Core shared framework and the JWT bearer handler with the Microsoft.IdentityModel packages it brings, as ADR-0003's row
@@ -13,6 +16,11 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+
+  <!-- HTTP logging with redaction (12 §2 rule 9), as ADR-0037 allows; off until the app calls AddYafHttpLogging. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Diagnostics.Middleware" />
   </ItemGroup>
 
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named

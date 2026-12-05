@@ -4,6 +4,9 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <YafServiceCode>tests</YafServiceCode>
+    <!-- EXTEXP0013: AddHttpLoggingRedaction/LoggingRedactionOptions of Microsoft.AspNetCore.Diagnostics.Middleware 11.0.1 are experimental;
+         allowed by the owner on 2026-12-05 (ADR-0037). -->
+    <NoWarn>$(NoWarn);EXTEXP0013</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

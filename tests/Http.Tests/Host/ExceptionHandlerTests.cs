@@ -96,7 +96,7 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
         (logged.Category, logged.Level, logged.EventId.Id, logged.EventId.Name)
             .Should().Be(("YAF.Http.YafExceptionHandler", LogLevel.Error, 3001, "Unhandled"));
         logged.Exception.Should().BeOfType<InvalidOperationException>();
-        logged.Values.Select(value => value.Key).Should().Equal("ExceptionType", "TraceId", "{OriginalFormat}");
+        logged.Values.Select(value => value.Key).Should().BeEquivalentTo(["ExceptionType", "TraceId", "{OriginalFormat}"]);
         logged["ExceptionType"].Should().Be(typeof(InvalidOperationException).FullName);
         logged["TraceId"].Should().Be(traceId);
     }

@@ -24,7 +24,8 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            entries.Enqueue(new LogEntry(category, logLevel, eventId, exception, state as IReadOnlyList<KeyValuePair<string, object?>> ?? []));
+            // Copied here: the generated state of a log method is emptied once the call returns (ADR-0039).
+            entries.Enqueue(new LogEntry(category, logLevel, eventId, exception, [.. state as IReadOnlyList<KeyValuePair<string, object?>> ?? []]));
     }
 }
 
