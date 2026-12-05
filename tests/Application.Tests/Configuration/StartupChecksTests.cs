@@ -106,8 +106,27 @@ public sealed class StartupChecksTests
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
 
         (await start.Should().ThrowExactlyAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
-            .Which.Should().StartWith("Ports: ").And.NotContain(BadValue);
-        capture.Records.Should().ContainSingle().Which.Should().Match<(string? Key, string Text)>(record => record.Key == "Ports" && !record.Text.Contains(BadValue));
+            .Which.Should().StartWith("Ports:Port: ").And.NotContain(BadValue);
+        capture.Records.Should().ContainSingle().Which.Should().Match<(string? Key, string Text)>(record => record.Key == "Ports:Port" && !record.Text.Contains(BadValue));
+    }
+
+    // The key is found by converting each value of the section to the type of its member, nested objects included (owner's decision on #993).
+    [Fact]
+    public async Task Start_NestedValueTheBinderCannotConvert_NamesTheFullKeyWithoutTheValue()
+    {
+        using var capture = new LogCapture();
+        var builder = NewBuilder(("Server:Name", "venue"), ("Server:Limits:Port", BadValue));
+        builder.Logging.AddProvider(capture);
+        builder.Services.AddYafOptions<ServerOptions>("Server");
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowExactlyAsync<OptionsValidationException>()).Which.Failures.Should()
+            .Equal("Server:Limits:Port: the value does not convert to Int32.");
+        capture.Records.Should().ContainSingle().Which.Should()
+            .Match<(string? Key, string Text)>(record => record.Key == "Server:Limits:Port" && !record.Text.Contains(BadValue));
+        new ServerOptionsValidator().Validate(null, new ServerOptions()).Succeeded.Should().BeTrue();
     }
 
     [Fact]
@@ -209,3 +228,15 @@ internal sealed class NameOptions
 
 [OptionsValidator]
 internal sealed partial class NameOptionsValidator : IValidateOptions<NameOptions>;
+
+internal sealed class ServerOptions
+{
+    [Required]
+    public string? Name { get; set; } = "venue";
+
+    [ValidateObjectMembers]
+    public PortOptions Limits { get; set; } = new();
+}
+
+[OptionsValidator]
+internal sealed partial class ServerOptionsValidator : IValidateOptions<ServerOptions>;
