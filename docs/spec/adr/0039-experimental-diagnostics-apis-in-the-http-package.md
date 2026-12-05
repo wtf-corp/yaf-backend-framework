@@ -11,7 +11,7 @@ ADR-0037 adds `Microsoft.AspNetCore.Diagnostics.Middleware` 11.0.1 to `YAF.Http`
 
 In 11.0.1, `AddHttpLoggingRedaction` and `LoggingRedactionOptions` carry `[Experimental("EXTEXP0013")]` (`specs/0020-configuration-observability/research.md` §5). In this repository a diagnostic of that kind fails the build, and ADR-0037 forbids its suppression without the owner. The redaction options are also what an app uses to allow-list a header (`RequestHeadersDataClasses`) or classify a route parameter (`RouteParameterDataClasses`), so an app that configures them sees the same diagnostic.
 
-A second id is expected for T37. `specs/0020-configuration-observability/research.md` §5 finds `EXTEXP0003` mentioned in the `Microsoft.Extensions.Telemetry` assembly, at an API it does not name. Whether the buffering API T37 calls carries it, in which assembly the attribute sits, and which other APIs the id covers is unverified until T37 builds.
+A second id is expected for T37. `specs/0020-configuration-observability/research.md` §5 finds `EXTEXP0003` mentioned in the `Microsoft.Extensions.Telemetry` assembly, at an API it does not name. In `Microsoft.AspNetCore.Diagnostics.Middleware` 11.0.1 it sits on one member only, the property `PerRequestLogBufferingOptions.IncludeScopes` (research §5). Whether T37 uses that property shows when T37 builds.
 
 On 2026-12-05 the owner allowed the suppression of `EXTEXP0013` in `YAF.Http` and its tests, with `EXTEXP0003` to follow for T37, and asked for this record (plan 0020, T36; recorded on issue #1002). The logging generator that the same package brings is a separate decision, ADR-0040.
 

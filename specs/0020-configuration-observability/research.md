@@ -61,6 +61,7 @@ From the XML documentation of the 11.0.1 packages:
 Checked in the 11.0.1 packages in the local NuGet cache, for ADR-0039 and ADR-0040:
 
 - `Microsoft.AspNetCore.Diagnostics.Middleware` 11.0.1, `lib/net11.0/Microsoft.AspNetCore.Diagnostics.Middleware.dll`: both overloads of `HttpLoggingServiceCollectionExtensions.AddHttpLoggingRedaction` and the type `LoggingRedactionOptions` carry `[Experimental("EXTEXP0013")]`. Read from the assembly's metadata with `System.Reflection.Metadata`; the XML documentation does not mention it.
+- Same assembly, same check (the assembly, its types, methods, properties, fields and events): `[Experimental("EXTEXP0003")]` is on the property `PerRequestLogBufferingOptions.IncludeScopes`, and on no other member of the assembly.
 - `Microsoft.Extensions.Telemetry.Abstractions` 11.0.1, `buildTransitive/net8.0/Microsoft.Extensions.Telemetry.Abstractions.props` (the same in `net6.0`): sets `DisableMicrosoftExtensionsLoggingSourceGenerator` to `true`.
 - Same package, `buildTransitive/net8.0/Microsoft.Extensions.Telemetry.Abstractions.targets` (the same in `net6.0`; `net462` has a targets file only): when that property is `true`, a target running after `ResolveReferences` removes every analyzer whose assembly is `Microsoft.Extensions.Logging.Generators` or whose package is `Microsoft.Extensions.Logging.Abstractions`.
 - Same file: its comment says that when the runtime's generator is not removed, the build fails with error CS0757.
