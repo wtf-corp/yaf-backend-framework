@@ -1,0 +1,90 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
+
+namespace YAF.Application.Configuration;
+
+// The monitor of an options class registered with reloadable: true (10 §1 rule 6). It builds the value when it is created, which the startup
+// checks have validated, and builds it again each time the configuration reloads. A reload that fails validation, or that the binder cannot
+// convert, is logged with the section and rejected; the previous value stays. The failure's text can quote the value, so it is not logged.
+internal sealed partial class LastValidOptionsMonitor<TOptions> : IOptionsMonitor<TOptions>, IDisposable
+    where TOptions : class
+{
+    private readonly IOptionsFactory<TOptions> _factory;
+    private readonly string _section;
+    private readonly ILogger _logger;
+    private readonly IDisposable? _reloads;
+    private readonly Lock _lock = new();
+    private TOptions _current;
+    private Action<TOptions, string?>? _listeners;
+
+    public LastValidOptionsMonitor(IOptionsFactory<TOptions> factory, IConfiguration? configuration, string section, ILoggerFactory? loggerFactory)
+    {
+        _factory = factory;
+        _section = section;
+        _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger("YAF.Application.Configuration.LastValidOptionsMonitor");
+        _current = factory.Create(Options.DefaultName);
+        _reloads = configuration is null ? null : ChangeToken.OnChange(() => configuration.GetReloadToken(), Reload);
+    }
+
+    public TOptions CurrentValue => Volatile.Read(ref _current);
+
+    // Only the default name is bound by AddYafOptions; any other name gets the same value.
+    public TOptions Get(string? name) => CurrentValue;
+
+    public IDisposable OnChange(Action<TOptions, string?> listener)
+    {
+        lock (_lock)
+        {
+            _listeners += listener;
+        }
+
+        return new Subscription(this, listener);
+    }
+
+    public void Dispose() => _reloads?.Dispose();
+
+    private void Reload()
+    {
+        TOptions options;
+        try
+        {
+            options = _factory.Create(Options.DefaultName);
+        }
+        catch (Exception exception) when (exception is OptionsValidationException or InvalidOperationException)
+        {
+            Log.ReloadRejected(_logger, typeof(TOptions).FullName, _section);
+            return;
+        }
+
+        Volatile.Write(ref _current, options);
+        Action<TOptions, string?>? listeners;
+        lock (_lock)
+        {
+            listeners = _listeners;
+        }
+
+        listeners?.Invoke(options, Options.DefaultName);
+    }
+
+    private sealed class Subscription(LastValidOptionsMonitor<TOptions> monitor, Action<TOptions, string?> listener) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (monitor._lock)
+            {
+                monitor._listeners -= listener;
+            }
+        }
+    }
+
+    // Event id 1006 of YAF.Application's range, allocated to this event by plan 0020; TelemetryCatalog lists it once it exists (T11).
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = 1006, EventName = "OptionsReloadRejected", Level = LogLevel.Error,
+            Message = "Reload of options {OptionsType} was rejected at {ConfigurationKey}; the previous value stays")]
+        public static partial void ReloadRejected(ILogger logger, string? optionsType, string configurationKey);
+    }
+}
