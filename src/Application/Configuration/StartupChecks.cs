@@ -64,8 +64,7 @@ internal sealed partial class StartupChecks(
         }
         catch (InvalidOperationException)
         {
-            var configuration = services.GetService<IConfiguration>();
-            var unconvertible = configuration is null ? null : FindUnconvertible(configuration.GetSection(section.Section), typeof(TOptions));
+            var unconvertible = TryFindUnconvertible(services.GetService<IConfiguration>(), section.Section, typeof(TOptions));
             failures.Add(unconvertible is var (key, type)
                 ? $"{key}: the value does not convert to {type.Name}."
                 : $"{section.Section}: a value of this section does not convert to the type of its member.");
@@ -85,9 +84,22 @@ internal sealed partial class StartupChecks(
         }
     }
 
+    // Any exception of the lookup (a converter's own, an ambiguous member name) names the section only; its message may quote the value.
+    private static (string Key, Type Type)? TryFindUnconvertible(IConfiguration? configuration, string section, Type optionsType)
+    {
+        try
+        {
+            return configuration is null ? null : FindUnconvertible(configuration.GetSection(section), optionsType);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
     // The first key of the section whose value does not convert to the type of its member, converted as the binder converts it: with the
-    // type's converter, in the invariant culture. Nested objects are walked; collections and dictionaries are not, so their failure names the
-    // section only.
+    // type's converter, in the invariant culture; an empty value is null for a nullable member and converted for any other. Nested objects are
+    // walked; collections and dictionaries are not, so their failure names the section only.
     private static (string Key, Type Type)? FindUnconvertible(IConfigurationSection section, Type optionsType)
     {
         foreach (var child in section.GetChildren())
@@ -102,7 +114,7 @@ internal sealed partial class StartupChecks(
             var converter = TypeDescriptor.GetConverter(memberType);
             if (converter.CanConvertFrom(typeof(string)))
             {
-                if (child.Value is { Length: > 0 } value && !Converts(converter, value))
+                if (child.Value is { } value && (value.Length > 0 || memberType == property!.PropertyType) && !Converts(converter, value))
                 {
                     return (child.Path, memberType);
                 }

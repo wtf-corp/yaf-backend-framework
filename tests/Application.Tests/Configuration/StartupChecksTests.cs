@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
@@ -129,6 +130,39 @@ public sealed class StartupChecksTests
         new ServerOptionsValidator().Validate(null, new ServerOptions()).Succeeded.Should().BeTrue();
     }
 
+    // The binder fails on an empty value for a member that cannot be empty; its key is named as well.
+    [Fact]
+    public async Task Start_EmptyValueTheBinderCannotConvert_NamesTheKey()
+    {
+        var builder = NewBuilder(("Ports:Port", ""));
+        builder.Services.AddYafOptions<PortOptions>("Ports");
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowExactlyAsync<OptionsValidationException>()).Which.Failures.Should()
+            .Equal("Ports:Port: the value does not convert to Int32.");
+    }
+
+    // A converter that throws an exception of its own, whose message quotes the value: the failure names the section only, without the value.
+    [Fact]
+    public async Task Start_ConverterThrowsAnUnusualException_NamesTheSectionWithoutTheValue()
+    {
+        using var capture = new LogCapture();
+        var builder = NewBuilder(("Odd:Value", BadValue));
+        builder.Logging.AddProvider(capture);
+        builder.Services.AddYafOptions<OddOptions>("Odd");
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowExactlyAsync<OptionsValidationException>()).Which.Failures.Should()
+            .Equal("Odd: a value of this section does not convert to the type of its member.");
+        capture.Records.Should().ContainSingle().Which.Should().Match<(string? Key, string Text)>(record => record.Key == "Odd" && !record.Text.Contains(BadValue));
+        new OddOptionsValidator().Validate(null, new OddOptions { Value = new OddValue() }).Succeeded.Should().BeTrue();
+        new OddValueConverter().CanConvertFrom(typeof(string)).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Start_OneInvalidOption_ThrowsOneOptionsValidationExceptionWithOneFailure()
     {
@@ -240,3 +274,25 @@ internal sealed class ServerOptions
 
 [OptionsValidator]
 internal sealed partial class ServerOptionsValidator : IValidateOptions<ServerOptions>;
+
+internal sealed class OddOptions
+{
+    [Required]
+    public string? Name { get; set; } = "odd";
+
+    public OddValue? Value { get; set; }
+}
+
+[OptionsValidator]
+internal sealed partial class OddOptionsValidator : IValidateOptions<OddOptions>;
+
+[TypeConverter(typeof(OddValueConverter))]
+internal sealed class OddValue;
+
+internal sealed class OddValueConverter : TypeConverter
+{
+    public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) => sourceType == typeof(string);
+
+    public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) =>
+        throw new KeyNotFoundException($"No odd value '{value}'.");
+}
