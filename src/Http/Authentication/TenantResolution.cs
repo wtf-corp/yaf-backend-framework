@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using YAF.Application.Authorization;
+using YAF.Application.Configuration;
 using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Core.Ids;
@@ -42,12 +42,10 @@ internal sealed class TenantResolution(
             return;
         }
 
-        services.AddOptions<TenantResolutionOptions>()
-            .Bind(builder.Configuration.GetSection(Section))
+        services.AddYafOptions<TenantResolutionOptions>(Section)
             .Validate(resolution => Enum.IsDefined(resolution.Source), $"{Section}:Source must be Header, RouteSegment or Claim.")
             .Validate(resolution => !string.IsNullOrWhiteSpace(resolution.Header), $"{Section}:Header must not be empty.")
-            .Validate(resolution => !string.IsNullOrWhiteSpace(resolution.RouteParameter), $"{Section}:RouteParameter must not be empty.")
-            .ValidateOnStart();
+            .Validate(resolution => !string.IsNullOrWhiteSpace(resolution.RouteParameter), $"{Section}:RouteParameter must not be empty.");
         services.AddScoped<TenantResolution>();
     }
 
