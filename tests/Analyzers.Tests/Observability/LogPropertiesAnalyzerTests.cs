@@ -35,7 +35,7 @@ public sealed class LogPropertiesAnalyzerTests
 
                 public string Note { get; init; } = "";
 
-                public int Lines { get; init; }
+                public byte[] Data { get; init; } = [];
             }
             """;
 
@@ -43,7 +43,34 @@ public sealed class LogPropertiesAnalyzerTests
 
         result.Diagnostics.Select(Describe).Should().Equal(
             "YAF12001 YAF.Observability order: The type 'Probe.Order' is logged with [LogProperties] and has unclassified properties: "
-            + "'Lines', 'Note'");
+            + "'Data', 'Note'");
+    }
+
+    [Fact]
+    public async Task LogProperties_OnlyMembersThatDefaultToInternal_NoDiagnostic()
+    {
+        const string source = Usings + Log + """
+            public enum OrderState { Open, Closed }
+
+            public sealed class Order
+            {
+                public int Lines { get; init; }
+
+                public decimal Total { get; init; }
+
+                public bool Paid { get; init; }
+
+                public System.DateTimeOffset? PlacedAt { get; init; }
+
+                public OrderState State { get; init; }
+
+                public YAF.Core.Ids.TenantId Tenant { get; init; }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
     }
 
     [Fact]
