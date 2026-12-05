@@ -19,7 +19,7 @@ services.AddYafOptions<OutboxOptions>("Outbox");
 7. **Pluggable providers use keyed services.** `Messaging:Transport`, `Storage:Provider`, `Encryption:KeyProvider` name a key; each adapter registers itself under its key; a missing registration is a startup failure naming the package to reference.
 8. **Configuration binding and options validation are source generated** (`EnableConfigurationBindingGenerator`): no reflection at startup, and binding errors surface at build time.
 
-   > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q4): the binding generator cannot intercept a call inside the generic `AddYafOptions<T>`, so the call shape `AddYafOptions<T>("Section")` stays and binds with the configuration binder at run time, once at startup; a value that does not convert fails startup naming its key. Validation stays source generated (`[OptionsValidator]`). ADR-0017 decision 2 is amended the same way.
+   > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q4): the binding generator cannot intercept a call inside the generic `AddYafOptions<T>`, so the call shape `AddYafOptions<T>("Section")` stays and binds with the configuration binder at run time, once at startup; a value that does not convert fails startup naming its key. Validation stays source generated (`[OptionsValidator]`). ADR-0038 supersedes the binding sentence of ADR-0017 decision 2 the same way.
 9. **No option weakens authentication.** There is no setting that accepts unsigned tokens or skips token validation; local runs use signed development tokens (`09-security.md` §3).
 
 ## 2. Configuration sections
@@ -49,7 +49,7 @@ Sections of packages planned for a later release (`Messaging:AzureServiceBus`, `
 
 > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q5) and the plan approved by the owner on 2026-12-04 (deviations 1, 5 and 6):
 >
-> - The generated reference is `docs/reference/configuration-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5).
+> - The generated reference is `docs/reference/configuration-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5). The owner treats a file path as not a decision: ADR-0017 decision 8 is not superseded, and its path reads as `docs/reference/configuration-reference.md` from now on.
 > - Row `Persistence`: the switch is `DisableRowLevelSecurity` (`Persistence:DisableRowLevelSecurity`), `false` by default, an unsafe option (`09-security.md` §9). What it changes is in `05-persistence.md` §4.
 > - Row `Security`: `SecurityOptions` is in `YAF.Application`, beside the unsafe-options check, which must also run in a host with `YAF.Http` and no `YAF.Infrastructure`.
 > - Row `Telemetry`: `Telemetry:LogBuffering` is bound by `YAF.Http` (`LogBufferingOptions`), since per-request buffering is HTTP's; `TelemetryOptions` in `YAF.Infrastructure` holds `Sampling`.

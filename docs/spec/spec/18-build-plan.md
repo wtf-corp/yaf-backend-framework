@@ -78,6 +78,7 @@ This file orders the work for the software factory (ADR-0029) building the frame
 > - From `12` §6: readiness degraded by parked or lagging outbox and jobs (M7, M8), by unsealed audit rows and pending re-encryption (M6); "transport reachable" and "topology validated" (M7); readiness degraded by an optional dependency that is down or an open circuit (M9, with resilience).
 > - Feature flags (`10` §4) and resilience for outbound calls (`12` §7) go to M9.
 > - The heartbeat registry (`IHeartbeatRegistry`, `07` §4) and the liveness check move from M8 to M5; the hosted loops of M7 and M8 register with it.
+> - The switch that the amendment of 2026-12-04 calls `RowLevelSecurity = false` is `Persistence:DisableRowLevelSecurity` (decision log Q5; `05-persistence.md` §4).
 
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 

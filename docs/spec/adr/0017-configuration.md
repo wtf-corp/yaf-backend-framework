@@ -1,6 +1,6 @@
 # ADR-0017 — Configuration
 
-> **Status** Accepted; decision 2 amended 2026-12-05 · **Date** 2026-11 · **Deciders** maintainers
+> **Status** Accepted; decision 2 superseded by ADR-0038 · **Date** 2026-11 · **Deciders** maintainers
 
 ## Context
 
@@ -37,8 +37,6 @@ Misconfiguration is an availability and a security problem: a missing key, a wil
 10. **Diagnostics.** A startup dump of effective options with secrets masked and personal values redacted, a configuration fingerprint, and `--yaf-check` to run all checks and exit without listening.
 11. **Feature flags** go through `IFeatureFlags`; a disabled feature answers `404`.
 12. **Connection strings by role.** `ConnectionStrings:<name>` is the runtime role's; `<name>-maintenance` is the maintenance role's and is used only by the retention job; `<name>-direct` is an optional session-mode connection for the relay, the job runner and singleton workers when `<name>` goes through a transaction-mode pooler (ADR-0010). The migrator worker has its own.
-
-> **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q4): in decision 2, binding uses the configuration binder at run time, once at startup, not the configuration binding generator, which cannot intercept the call inside the generic `AddYafOptions<T>`. The call shape `AddYafOptions<T>("Section")` stays, a value that does not convert fails startup naming its key, and validators stay source generated (`[OptionsValidator]`). The rest of the decision of this ADR is unchanged.
 
 ## Consequences
 

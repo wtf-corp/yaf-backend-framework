@@ -82,7 +82,7 @@ One `Meter` per package created through `IMeterFactory`. Names are lower-case do
 
 `docs/articles/telemetry-reference.md` lists every span, metric and log event id; it is generated from a registry (`TelemetryCatalog`) that the code uses for the names, so documentation cannot drift.
 
-> **Amended 2026-12-05**, by the plan approved by the owner on 2026-12-04 (`specs/0020-configuration-observability/plan.md`, deviation 1): the generated reference is `docs/reference/telemetry-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5).
+> **Amended 2026-12-05**, by the plan approved by the owner on 2026-12-04 (`specs/0020-configuration-observability/plan.md`, deviation 1): the generated reference is `docs/reference/telemetry-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5). The owner treats a file path as not a decision: ADR-0016 decision 9 is not superseded, and its path reads as `docs/reference/telemetry-reference.md` from now on.
 
 ## 6. Health
 
