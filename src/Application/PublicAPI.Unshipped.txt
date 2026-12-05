@@ -427,3 +427,8 @@ YAF.Application.Telemetry.TelemetryCatalogEntry.Kind.get -> string!
 YAF.Application.Telemetry.TelemetryCatalogEntry.Name.get -> string!
 YAF.Application.Telemetry.TelemetryCatalogEntry.Owner.get -> string!
 YAF.Application.Telemetry.TelemetryCatalogEntry.Unit.get -> string?
+YAF.Application.Telemetry.IRedactingFormatter
+YAF.Application.Telemetry.IRedactingFormatter.Format(object! value) -> string!
+YAF.Application.Telemetry.YafActivity
+YAF.Application.Telemetry.YafActivity.SetTag(string! name, object? value, Microsoft.Extensions.Compliance.Classification.DataClassification classification) -> void
+YAF.Application.Telemetry.YafActivity.YafActivity(Microsoft.Extensions.Compliance.Redaction.IRedactorProvider! redactors) -> void
