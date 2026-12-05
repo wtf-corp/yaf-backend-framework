@@ -196,6 +196,30 @@ public sealed class DependencyTests
         names.Should().OnlyContain(name => IsAllowedForTestingIntegration(name));
     }
 
+    // ADR-0037: the diagnostics middleware package by exact name, and the Microsoft.Extensions packages it brings.
+    [Fact]
+    public void HttpDependencies_DiagnosticsMiddleware_IsAllowed()
+    {
+        string[] names =
+        [
+            "Microsoft.AspNetCore.Diagnostics.Middleware", "Microsoft.Extensions.Telemetry", "Microsoft.Extensions.Telemetry.Abstractions",
+            "Microsoft.Extensions.Compliance.Redaction", "Microsoft.Extensions.AmbientMetadata.Application",
+            "Microsoft.Extensions.DependencyInjection.AutoActivation",
+        ];
+
+        names.Should().OnlyContain(name => IsAllowedForHttp(name));
+    }
+
+    // ADR-0003's row for YAF.Testing (ADR-0033): nothing beyond YAF.Application's row, which holds the Microsoft.Extensions assemblies.
+    [Fact]
+    public void TestingDependencies_DiagnosticsTesting_IsAllowed()
+    {
+        string[] names =
+            ["Microsoft.Extensions.Diagnostics.Testing", "Microsoft.Extensions.Logging.Abstractions", "Microsoft.Extensions.Telemetry.Abstractions"];
+
+        names.Should().OnlyContain(name => IsAllowedForTesting(name));
+    }
+
     [Theory]
     [MemberData(nameof(ThinSlicePackages))]
     public void ThinSlicePackage_HasNoPublicTypeInInternalNamespace(string assemblyName)
@@ -248,11 +272,13 @@ public sealed class DependencyTests
         IsAllowedForPersistenceEfCore(name) || name is "YAF.Persistence.EfCore" or "Npgsql"
         || name.StartsWith("Npgsql.", StringComparison.Ordinal);
 
-    // ADR-0003's row for YAF.Http, extended by ADR-0035: the ASP.NET Core shared framework, Microsoft.AspNetCore.OpenApi, and
-    // Microsoft.AspNetCore.Authentication.JwtBearer with the IdentityModel assemblies it brings, each by exact name; no HTML
-    // sanitizer and no Asp.Versioning. Any other Microsoft.AspNetCore.* or Microsoft.IdentityModel.* NuGet package is a new dependency.
+    // ADR-0003's row for YAF.Http, extended by ADR-0035 and ADR-0037: the ASP.NET Core shared framework, Microsoft.AspNetCore.OpenApi,
+    // Microsoft.AspNetCore.Authentication.JwtBearer with the IdentityModel assemblies it brings, and Microsoft.AspNetCore.Diagnostics.Middleware
+    // (its Microsoft.Extensions packages come with YAF.Application's row), each by exact name; no HTML sanitizer and no Asp.Versioning.
+    // Any other Microsoft.AspNetCore.* or Microsoft.IdentityModel.* NuGet package is a new dependency.
     private static bool IsAllowedForHttp(string name) =>
         IsAllowedForApplication(name) || name is "YAF.Application" or "Microsoft.AspNetCore.OpenApi" || IsAspNetCoreSharedFramework(name)
+        || name is "Microsoft.AspNetCore.Diagnostics.Middleware"
         || name is "Microsoft.AspNetCore.Authentication.JwtBearer" or "Microsoft.IdentityModel.Protocols.OpenIdConnect"
         or "Microsoft.IdentityModel.Protocols" or "Microsoft.IdentityModel.Tokens" or "Microsoft.IdentityModel.JsonWebTokens"
         or "Microsoft.IdentityModel.Logging" or "Microsoft.IdentityModel.Abstractions";
@@ -272,10 +298,9 @@ public sealed class DependencyTests
         || name.StartsWith("Testcontainers.", StringComparison.Ordinal) || name.StartsWith("xunit.", StringComparison.Ordinal);
 
     // Pure helpers with no test framework, ASP.NET Core, EF Core or Testcontainers (15 §3, §8 item 3); the test clock wraps FakeTimeProvider.
-    // YAF.Testing may reference YAF.Application (01 §3, §6 item 2; ADR-0003's row for YAF.Testing).
-    private static bool IsAllowedForTesting(string name) =>
-        name.StartsWith("System.", StringComparison.Ordinal)
-        || name is "YAF.Core" or "YAF.Domain" or "YAF.Application" or "Microsoft.Extensions.TimeProvider.Testing";
+    // YAF.Testing may reference YAF.Application and nothing beyond its row, which holds the Microsoft.Extensions assemblies
+    // (01 §3, §6 item 2; ADR-0003's row for YAF.Testing, ADR-0033).
+    private static bool IsAllowedForTesting(string name) => IsAllowedForApplication(name) || name == "YAF.Application";
 
     // netstandard (the target), Roslyn, and System.Collections.Immutable, which Roslyn's API exposes (specs/0006-core/plan.md, decision log).
     private static bool IsAllowedForAnalyzers(string name) =>
