@@ -106,18 +106,31 @@ public sealed class StartupDiagnosticsTests
     }
 
     [Fact]
-    public async Task Fingerprint_PersonalOption_IsHashedWithoutTheRedactionKey()
+    public async Task Fingerprint_PersonalOptionChange_DoesNotChangeIt()
     {
         var contact = $"venue-{Guid.NewGuid():N}@example.test";
+        var other = $"venue-{Guid.NewGuid():N}@example.test";
         var first = await StartAsync(_apiKey, contact: contact);
 
-        var second = await StartAsync(_apiKey, contact: contact, redactionKey: Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
-        var other = await StartAsync(_apiKey, contact: $"venue-{Guid.NewGuid():N}@example.test");
+        var second = await StartAsync(_apiKey, contact: other);
 
         Fingerprint(second).Should().Be(Fingerprint(first));
-        Fingerprint(other).Should().NotBe(Fingerprint(first));
         LogAssert.ContainsNo(first, contact);
-        LogAssert.ContainsNo(second, contact);
+        LogAssert.ContainsNo(second, other);
+    }
+
+    [Fact]
+    public async Task Fingerprint_SensitivePersonalOptionChange_DoesNotChangeIt()
+    {
+        var needs = Guid.NewGuid().ToString("N");
+        var other = Guid.NewGuid().ToString("N");
+        var first = await StartAsync(_apiKey, accessNeeds: needs);
+
+        var second = await StartAsync(_apiKey, accessNeeds: other);
+
+        Fingerprint(second).Should().Be(Fingerprint(first));
+        LogAssert.ContainsNo(first, needs);
+        LogAssert.ContainsNo(second, other);
     }
 
     [Fact]
@@ -147,6 +160,7 @@ public sealed class StartupDiagnosticsTests
         string name = "Main hall",
         string hall = "west",
         string contact = Contact,
+        string accessNeeds = "none",
         string? redactionKey = null,
         Action<IServiceCollection>? configure = null)
     {
@@ -154,6 +168,7 @@ public sealed class StartupDiagnosticsTests
         builder.Configuration.AddInMemoryCollection([
             KeyValuePair.Create("Redaction:Hmac:Key", (string?)(redactionKey ?? _redactionKey)),
             KeyValuePair.Create("Redaction:Hmac:KeyId", (string?)"7"),
+            KeyValuePair.Create("Venue:AccessNeeds", (string?)accessNeeds),
             KeyValuePair.Create("Venue:ApiKey", (string?)apiKey),
             KeyValuePair.Create("Venue:Contact", (string?)contact),
             KeyValuePair.Create("Venue:Hall", (string?)hall),
@@ -180,6 +195,9 @@ internal sealed class VenueOptions
 
     [PersonalData(PersonalDataCategory.Contact)]
     public string? Contact { get; set; }
+
+    [SensitivePersonalData(PersonalDataCategory.Health)]
+    public string? AccessNeeds { get; set; }
 
     [PublicData]
     public string? Name { get; set; }

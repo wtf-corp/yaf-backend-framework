@@ -19,7 +19,8 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// started outside Development needs <c>Redaction:Hmac:Key</c>. When the host starts, after its startup checks, it logs once at Information
     /// the configuration fingerprint (event <c>ConfigurationFingerprint</c>) and the effective options of every section registered through
     /// <c>AddYafOptions</c> (event <c>EffectiveOptions</c>), written by the redacting formatter: a <c>[SecretData]</c> member masked, a
-    /// personal one redacted, an unclassified string erased. Changing a secret does not change the fingerprint. Calling it again registers
+    /// personal one redacted, an unclassified string erased. The fingerprint is a hash of the effective options in which secret and personal
+    /// values are masked, so changing one of them does not change it. Calling it again registers
     /// nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>

@@ -18,9 +18,12 @@ namespace YAF.Infrastructure.Configuration;
 
 // Logs once, at Information, when the host starts (10 §3; 09 §9): the effective options of every section registered through AddYafOptions,
 // each written by the redacting formatter (a [SecretData] member masked, a personal one redacted, an unclassified string erased), and the
-// configuration fingerprint. The fingerprint is the SHA-256 of the versions of the YAF assemblies that define the options and of the
-// effective values themselves, in which only a [SecretData] value (of the member or its type) is masked. No key enters it, so it changes
-// with every non-secret value and not with a secret or the redaction key; a personal value goes into that one hash and is never written out.
+// configuration fingerprint. The fingerprint is a hash of the effective options in which secret and personal values are masked: the SHA-256
+// of the versions of the YAF assemblies that define the options and of the effective values, where every value classified other than
+// [PublicData] or [InternalData] (secret, personal, sensitive personal, another taxonomy's, or several at once; on the member or on its type)
+// is written as one constant, so the fingerprint carries no derivative of it (11 §2). It fails closed. No key enters it, so it changes with
+// every public, internal or unclassified value and not with a masked one or the redaction key. Unclassified scalars such as strings and Uris,
+// which 11 §2 does not count as Internal, are hashed as they are: they are framework configuration, not data about people.
 // A section bound by more than one class is keyed by the class as well. The host's startup validation runs before any hosted service, so the
 // options read here are valid. Features are not hashed yet: feature flags come with M9 (plan 0020, Q1).
 internal sealed partial class StartupDiagnostics(
@@ -79,7 +82,7 @@ internal sealed partial class StartupDiagnostics(
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    // The effective values as they are, with only secrets masked: hashed, never logged.
+    // The effective values as they are, with secret and personal values masked: hashed, never logged.
     private static string Canonical(object value)
     {
         using var stream = new MemoryStream();
@@ -93,7 +96,7 @@ internal sealed partial class StartupDiagnostics(
 
     private static void WriteCanonical(Utf8JsonWriter writer, object? value, bool secret, int depth)
     {
-        if (secret || (value is not null && IsSecret(value.GetType())))
+        if (secret || (value is not null && IsMasked(value.GetType())))
         {
             writer.WriteStringValue("***");
         }
@@ -134,7 +137,7 @@ internal sealed partial class StartupDiagnostics(
                 if (property.CanRead && property.GetIndexParameters().Length == 0)
                 {
                     writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.GetValue(value), IsSecret(property), depth + 1);
+                    WriteCanonical(writer, property.GetValue(value), IsMasked(property), depth + 1);
                 }
             }
 
@@ -142,8 +145,10 @@ internal sealed partial class StartupDiagnostics(
         }
     }
 
-    private static bool IsSecret(MemberInfo member)
-        => member.GetCustomAttributes<DataClassificationAttribute>(inherit: true).Any(attribute => attribute.Classification == YafTaxonomy.Secret);
+    // Anything classified other than Public or Internal, so a union holding a secret or personal classification is masked too.
+    private static bool IsMasked(MemberInfo member)
+        => member.GetCustomAttributes<DataClassificationAttribute>(inherit: true)
+            .Any(attribute => attribute.Classification != YafTaxonomy.Public && attribute.Classification != YafTaxonomy.Internal);
 
     private static string Fingerprint(IEnumerable<YafOptionsSection> ordered, string values)
     {
