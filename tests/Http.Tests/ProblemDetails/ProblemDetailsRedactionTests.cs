@@ -18,8 +18,6 @@ public sealed class ProblemDetailsRedactionTests
 {
     private const string PersonalMarker = "<personal>";
 
-    private const string SecretValue = "s3cr3t-api-key";
-
     [Fact]
     public async Task ArgumentOfAPersonalType_IsRedacted()
     {
@@ -43,9 +41,11 @@ public sealed class ProblemDetailsRedactionTests
     [Fact]
     public async Task ArgumentOfASecretType_IsMasked()
     {
-        var (body, arguments) = await ProblemAsync(RedactionErrors.Refused.With(("Key", new ApiKey(SecretValue))), AddTestRedactors);
+        var secretValue = Guid.NewGuid().ToString("N");
 
-        body.Should().NotContain(SecretValue);
+        var (body, arguments) = await ProblemAsync(RedactionErrors.Refused.With(("Key", new ApiKey(secretValue))), AddTestRedactors);
+
+        body.Should().NotContain(secretValue);
         arguments.GetProperty("Key").GetString().Should().Be("***");
     }
 
