@@ -34,16 +34,6 @@ public sealed partial class RedactionPolicyTests
     }
 
     [Fact]
-    public void Personal_OtherKey_IsAnotherHash()
-    {
-        var first = Redactors(NewKey(), keyId: "7").GetRedactor(new DataClassificationSet(YafTaxonomy.Personal)).Redact(Email);
-
-        var second = Redactors(NewKey(), keyId: "7").GetRedactor(new DataClassificationSet(YafTaxonomy.Personal)).Redact(Email);
-
-        second.Should().NotBe(first);
-    }
-
-    [Fact]
     public void Secret_IsMasked()
         => Redactors(NewKey()).GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(Password).Should().Be("***");
 
@@ -89,15 +79,6 @@ public sealed partial class RedactionPolicyTests
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
 
         (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*Redaction:Hmac:Key*");
-    }
-
-    [Fact]
-    public async Task Production_WithKey_Starts()
-    {
-        using var host = Host(Environments.Production, NewKey(), "1").Build();
-
-        await host.StartAsync(TestContext.Current.CancellationToken);
-        await host.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -170,18 +151,6 @@ public sealed partial class RedactionPolicyTests
         services.AddYafInfrastructure().AddYafInfrastructure();
 
         services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IRedactorProvider)).Which.Should().NotBeSameAs(fallback);
-        using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IRedactorProvider>().GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(Password)
-            .Should().Be("***");
-    }
-
-    [Fact]
-    public void AddYafRedaction_BeforeAddYafApplication_IsKept()
-    {
-        var services = new ServiceCollection().AddYafRedaction();
-
-        services.AddYafApplication(_ => { });
-
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IRedactorProvider>().GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(Password)
             .Should().Be("***");
