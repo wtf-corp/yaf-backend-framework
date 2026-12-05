@@ -19,7 +19,7 @@ namespace Infrastructure.Tests.Redaction;
 public sealed partial class RedactionPolicyTests
 {
     private const string Email = "ada.lovelace@example.org";
-    private const string Password = "correct-horse-battery-0001";
+    private static readonly string s_password = Guid.NewGuid().ToString("N");
 
     [Fact]
     public void Personal_IsAKeyedHashWithTheKeyId()
@@ -35,7 +35,7 @@ public sealed partial class RedactionPolicyTests
 
     [Fact]
     public void Secret_IsMasked()
-        => Redactors(NewKey()).GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(Password).Should().Be("***");
+        => Redactors(NewKey()).GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(s_password).Should().Be("***");
 
     [Fact]
     public void SensitivePersonal_IsErased()
@@ -68,7 +68,7 @@ public sealed partial class RedactionPolicyTests
         var redactors = provider.GetRequiredService<IRedactorProvider>();
 
         redactors.GetRedactor(new DataClassificationSet(YafTaxonomy.Personal)).Redact(Email).Should().BeEmpty();
-        redactors.GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(Password).Should().Be("***");
+        redactors.GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(s_password).Should().Be("***");
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed partial class RedactionPolicyTests
         await host.StartAsync(TestContext.Current.CancellationToken);
         var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Infrastructure.Tests.Redaction");
 
-        SignedIn(logger, Email, Password, "session-0001");
+        SignedIn(logger, Email, s_password, "session-0001");
 
         var logs = host.Services.GetFakeLogCollector();
         var record = logs.GetSnapshot().Should().ContainSingle(record => record.Id.Name == nameof(SignedIn)).Subject;
@@ -138,7 +138,7 @@ public sealed partial class RedactionPolicyTests
         record.GetStructuredStateValue("password").Should().Be("***");
         record.GetStructuredStateValue("session").Should().Be("session-0001");
         LogAssert.ContainsNo(logs, Email);
-        LogAssert.ContainsNo(logs, Password);
+        LogAssert.ContainsNo(logs, s_password);
         await host.StopAsync(TestContext.Current.CancellationToken);
     }
 
@@ -152,7 +152,7 @@ public sealed partial class RedactionPolicyTests
 
         services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IRedactorProvider)).Which.Should().NotBeSameAs(fallback);
         using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IRedactorProvider>().GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(Password)
+        provider.GetRequiredService<IRedactorProvider>().GetRedactor(new DataClassificationSet(YafTaxonomy.Secret)).Redact(s_password)
             .Should().Be("***");
     }
 
