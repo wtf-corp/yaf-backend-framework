@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -17,11 +16,8 @@ namespace YAF.Application;
 /// <summary>Adds the YAF application layer to a service collection.</summary>
 public static class YafApplicationServiceCollectionExtensions
 {
-    private const string LifetimeKey = "Authorization:PrivilegeCache:Lifetime";
-    private const string StaleOnErrorKey = "Authorization:PrivilegeCache:StaleOnError";
-    private const string MaxEntriesKey = "Authorization:PrivilegeCache:MaxEntries";
-    private const string RequiredAmrKey = "Auth:StepUp:RequiredAmr";
-    private const string RequiredAcrKey = "Auth:StepUp:RequiredAcr";
+    private const string PrivilegeCacheSection = "Authorization:PrivilegeCache";
+    private const string StepUpSection = "Auth:StepUp";
 
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
@@ -48,13 +44,15 @@ public static class YafApplicationServiceCollectionExtensions
     /// source is registered, and the <see cref="IPrivilegeCacheInvalidator"/> of its cache.
     /// </para>
     /// <para>
-    /// It registers <see cref="PrivilegeCacheOptions"/>, read from the keys <c>Authorization:PrivilegeCache:Lifetime</c>, <c>:StaleOnError</c> and
-    /// <c>:MaxEntries</c> of the host's configuration when they are set; without an <see cref="IConfiguration"/>
-    /// the defaults stand. A value that does not parse or is out of range fails startup with a message that names the key.
+    /// It registers <see cref="PrivilegeCacheOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the
+    /// section <c>Authorization:PrivilegeCache</c> (keys <c>:Lifetime</c>, <c>:StaleOnError</c> and <c>:MaxEntries</c>) of the host's configuration;
+    /// without an <see cref="IConfiguration"/> the defaults stand. A value that does not convert or is out of range fails startup with a message
+    /// that names the key.
     /// </para>
     /// <para>
-    /// It registers <see cref="StepUpOptions"/>, whose lists are the values of the children of the keys <c>Auth:StepUp:RequiredAmr</c> and
-    /// <c>Auth:StepUp:RequiredAcr</c>; without them, or without an <see cref="IConfiguration"/>, no step-up is required.
+    /// It registers <see cref="StepUpOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the section
+    /// <c>Auth:StepUp</c>: its lists are the values of the children of the keys <c>Auth:StepUp:RequiredAmr</c> and <c>Auth:StepUp:RequiredAcr</c>;
+    /// without them, or without an <see cref="IConfiguration"/>, no step-up is required.
     /// </para>
     /// </remarks>
     /// <param name="services">The application's services.</param>
@@ -113,62 +111,15 @@ public static class YafApplicationServiceCollectionExtensions
         return services;
     }
 
-    // Each key is read through the configuration's indexer, as the binder is not in the shared framework (plan 0018, T86). A value that
-    // does not parse becomes one out of range, which the checks report with its key.
+    // The keys and messages of plan 0018 (T86) stay; a value that the binder cannot convert fails startup naming its key (plan 0020, T10).
     private static void AddPrivilegeCacheOptions(IServiceCollection services) =>
-        services.AddOptions<PrivilegeCacheOptions>()
-            .Configure<IServiceProvider>(static (options, provider) =>
-            {
-                if (provider.GetService<IConfiguration>() is not { } configuration)
-                {
-                    return;
-                }
-
-                if (configuration[LifetimeKey] is { } lifetime)
-                {
-                    options.Lifetime = ParseTimeSpan(lifetime);
-                }
-
-                if (configuration[StaleOnErrorKey] is { } staleOnError)
-                {
-                    options.StaleOnError = ParseTimeSpan(staleOnError);
-                }
-
-                if (configuration[MaxEntriesKey] is { } maxEntries)
-                {
-                    options.MaxEntries = int.TryParse(maxEntries, NumberStyles.Integer, CultureInfo.InvariantCulture, out var entries) ? entries : 0;
-                }
-            })
-            .Validate(static options => options.Lifetime > TimeSpan.Zero, $"{LifetimeKey} must be a positive time span, such as 00:01:00.")
-            .Validate(static options => options.StaleOnError >= TimeSpan.Zero, $"{StaleOnErrorKey} must be a time span of zero or more, such as 00:00:30.")
-            .Validate(static options => options.MaxEntries >= 1, $"{MaxEntriesKey} must be a whole number of at least 1.")
-            .ValidateOnStart();
+        services.AddYafOptions<PrivilegeCacheOptions>(PrivilegeCacheSection)
+            .Validate(static options => options.Lifetime > TimeSpan.Zero,
+                $"{PrivilegeCacheSection}:Lifetime must be a positive time span, such as 00:01:00.")
+            .Validate(static options => options.StaleOnError >= TimeSpan.Zero,
+                $"{PrivilegeCacheSection}:StaleOnError must be a time span of zero or more, such as 00:00:30.")
+            .Validate(static options => options.MaxEntries >= 1, $"{PrivilegeCacheSection}:MaxEntries must be a whole number of at least 1.");
 
     // The two lists are the values of their sections' children, such as Auth:StepUp:RequiredAmr:0 (plan 0018, T86 and T13).
-    private static void AddStepUpOptions(IServiceCollection services) =>
-        services.AddOptions<StepUpOptions>()
-            .Configure<IServiceProvider>(static (options, provider) =>
-            {
-                if (provider.GetService<IConfiguration>() is not { } configuration)
-                {
-                    return;
-                }
-
-                AddChildren(configuration.GetSection(RequiredAmrKey), options.RequiredAmr);
-                AddChildren(configuration.GetSection(RequiredAcrKey), options.RequiredAcr);
-            });
-
-    private static void AddChildren(IConfigurationSection section, IList<string> values)
-    {
-        foreach (var child in section.GetChildren())
-        {
-            if (child.Value is { } value)
-            {
-                values.Add(value);
-            }
-        }
-    }
-
-    private static TimeSpan ParseTimeSpan(string value) =>
-        TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var parsed) ? parsed : TimeSpan.MinValue;
+    private static void AddStepUpOptions(IServiceCollection services) => services.AddYafOptions<StepUpOptions>(StepUpSection);
 }
