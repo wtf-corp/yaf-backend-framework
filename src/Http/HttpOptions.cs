@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace YAF.Http;
 
 /// <summary>
@@ -9,5 +11,6 @@ public sealed class HttpOptions
     /// Gets or sets the status of a problem document whose errors are all <see cref="YAF.Core.Results.ErrorKind.Validation"/>
     /// (key <c>Http:ValidationStatusCode</c>). The default is 400; 422 is the one other value allowed, any other value fails startup.
     /// </summary>
+    [Range(100, 599)]
     public int ValidationStatusCode { get; set; } = 400;
 }
