@@ -1,3 +1,11 @@
 #nullable enable
 static YAF.Infrastructure.YafInfrastructureServiceCollectionExtensions.AddYafInfrastructure(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 YAF.Infrastructure.YafInfrastructureServiceCollectionExtensions
+static YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions.AddYafRedaction(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+YAF.Infrastructure.Redaction.RedactionOptions
+YAF.Infrastructure.Redaction.RedactionOptions.Key.get -> string?
+YAF.Infrastructure.Redaction.RedactionOptions.Key.set -> void
+YAF.Infrastructure.Redaction.RedactionOptions.KeyId.get -> int?
+YAF.Infrastructure.Redaction.RedactionOptions.KeyId.set -> void
+YAF.Infrastructure.Redaction.RedactionOptions.RedactionOptions() -> void
+YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions
