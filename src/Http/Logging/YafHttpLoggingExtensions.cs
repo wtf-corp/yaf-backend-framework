@@ -9,7 +9,7 @@ namespace YAF.Http.Logging;
 /// <summary>Turns on YAF's HTTP logging, which is off by default (<c>12</c> §2 rule 9).</summary>
 public static class YafHttpLoggingExtensions
 {
-    private const HttpLoggingFields NeverLogged = HttpLoggingFields.RequestBody | HttpLoggingFields.ResponseBody | HttpLoggingFields.RequestQuery;
+    internal const HttpLoggingFields NeverLogged = HttpLoggingFields.RequestBody | HttpLoggingFields.ResponseBody | HttpLoggingFields.RequestQuery;
 
     /// <summary>
     /// Logs one record per request, after its response, with the method, the path, the status code, the duration and the allow-listed
@@ -19,7 +19,10 @@ public static class YafHttpLoggingExtensions
     /// What may reach the record is fixed, whatever the app configures in <see cref="HttpLoggingOptions"/> or
     /// <see cref="LoggingRedactionOptions"/>:
     /// <list type="bullet">
-    /// <item>Request and response bodies are never logged, and the query string is dropped.</item>
+    /// <item>
+    /// Request and response bodies are never logged, and the query string is dropped, also for an endpoint whose metadata
+    /// (<see cref="HttpLoggingAttribute"/>) asks for them.
+    /// </item>
     /// <item>
     /// Route parameters are redacted per <see cref="HttpRouteParameterRedactionMode.Strict"/>: each value goes through the redactor of its
     /// classification, and a parameter that is not classified is redacted as unknown. A parameter is classified in
@@ -58,6 +61,7 @@ public static class YafHttpLoggingExtensions
         builder.Services.AddSingleton(new Added());
         builder.Services.AddHttpLoggingRedaction(static _ => { });
         builder.Services.PostConfigure<HttpLoggingOptions>(static options => options.LoggingFields &= ~NeverLogged);
+        builder.Services.AddHttpLoggingInterceptor<NeverLoggedFieldsInterceptor>();
         builder.Services.PostConfigure<LoggingRedactionOptions>(static options =>
         {
             options.RequestPathParameterRedactionMode = HttpRouteParameterRedactionMode.Strict;

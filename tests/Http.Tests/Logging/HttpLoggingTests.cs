@@ -90,6 +90,22 @@ public sealed class HttpLoggingTests
     }
 
     [Fact]
+    public async Task Enabled_EndpointMetadataAsksForBodyAndQuery_NeitherIsLogged()
+    {
+        // The endpoint asks for every field with WithHttpLogging, which overrides HttpLoggingOptions; YAF takes the bodies and the query
+        // string out again.
+        var records = await SendAsync(
+            enabled: true,
+            static _ => { },
+            HttpMethod.Post,
+            $"/sessions/search?email={Email}",
+            static request => request.Content = new StringContent($"{{\"email\":\"{Email}\"}}", Encoding.UTF8, "application/json"));
+
+        records.Should().NotBeEmpty();
+        records.Should().NotContain(record => record.Contains(Email, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Enabled_RouteParameterOfAPublicMember_IsKept()
     {
         var records = await SendAsync(
@@ -102,7 +118,7 @@ public sealed class HttpLoggingTests
         records.Should().Contain(record => record.Contains("sessions/s-0042", StringComparison.Ordinal));
     }
 
-    // Sends one request to a host with three anonymous endpoints, and returns each record of HTTP logging as its message and its values.
+    // Sends one request to a host with four anonymous endpoints, and returns each record of HTTP logging as its message and its values.
     private static async Task<IReadOnlyList<string>> SendAsync(
         bool enabled, Action<IServiceCollection> services, HttpMethod method, string uri, Action<HttpRequestMessage>? prepare = null)
     {
@@ -112,6 +128,9 @@ public sealed class HttpLoggingTests
                 app.MapGet("/attendees/{email}", static (string email) => HttpResults.NoContent()).AllowAnonymous();
                 app.MapGet("/sessions/{sessionCode}", static (string sessionCode) => HttpResults.NoContent()).AllowAnonymous();
                 app.MapPost("/sessions", static (JsonElement session) => HttpResults.Ok(session)).AllowAnonymous();
+                app.MapPost("/sessions/search", static (JsonElement session) => HttpResults.Ok(session))
+                    .WithHttpLogging(HttpLoggingFields.All)
+                    .AllowAnonymous();
             },
             services: collection =>
             {
