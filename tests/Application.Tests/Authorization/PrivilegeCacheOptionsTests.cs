@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Authorization;
+using YAF.Application.Configuration;
 
 namespace Application.Tests.Authorization;
 
@@ -28,6 +29,24 @@ public sealed class PrivilegeCacheOptionsTests
         var options = Options(configuration: null);
 
         (options.Lifetime, options.StaleOnError, options.MaxEntries).Should().Be((TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(30), 10_000));
+    }
+
+    [Fact]
+    public async Task Defaults_AreValid()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(settings: null);
+        builder.Services.AddYafApplication(_ => { });
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        await start.Should().NotThrowAsync();
+        host.Services.GetServices<YafOptionsSection>().Should().Contain(
+        [
+            new YafOptionsSection(typeof(PrivilegeCacheOptions), "Authorization:PrivilegeCache", Reloadable: false),
+            new YafOptionsSection(typeof(StepUpOptions), "Auth:StepUp", Reloadable: false),
+        ]);
+        await host.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]

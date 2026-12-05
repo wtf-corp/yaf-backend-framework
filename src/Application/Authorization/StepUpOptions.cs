@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace YAF.Application.Authorization;
 
 /// <summary>
@@ -11,11 +13,13 @@ public sealed class StepUpOptions
     /// <see cref="Context.Principal.AuthenticationMethods"/> must contain at least one, read from the children of key
     /// <c>Auth:StepUp:RequiredAmr</c>. When empty, the methods are not checked.
     /// </summary>
+    [Required]
     public IList<string> RequiredAmr { get; } = [];
 
     /// <summary>
     /// Gets the authentication context classes (the token's <c>acr</c>) of which the actor's <see cref="Context.Principal.AuthenticationContext"/>
     /// must be one, read from the children of key <c>Auth:StepUp:RequiredAcr</c>. When empty, the class is not checked.
     /// </summary>
+    [Required]
     public IList<string> RequiredAcr { get; } = [];
 }
