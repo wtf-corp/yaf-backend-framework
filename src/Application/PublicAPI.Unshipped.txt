@@ -370,3 +370,12 @@ YAF.Application.Configuration.YafOptionsSection.Section.get -> string!
 YAF.Application.Configuration.YafOptionsSection.Section.init -> void
 YAF.Application.Configuration.YafOptionsSection.YafOptionsSection(System.Type! OptionsType, string! Section, bool Reloadable) -> void
 YAF.Application.Configuration.YafOptionsServiceCollectionExtensions
+static YAF.Application.Configuration.StartupCheckResult.Failed(string! message, string? configurationKey = null) -> YAF.Application.Configuration.StartupCheckResult!
+static YAF.Application.Configuration.StartupCheckResult.Ok() -> YAF.Application.Configuration.StartupCheckResult!
+YAF.Application.Configuration.IStartupCheck
+YAF.Application.Configuration.IStartupCheck.Name.get -> string!
+YAF.Application.Configuration.IStartupCheck.RunAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Application.Configuration.StartupCheckResult!>
+YAF.Application.Configuration.StartupCheckResult
+YAF.Application.Configuration.StartupCheckResult.ConfigurationKey.get -> string?
+YAF.Application.Configuration.StartupCheckResult.IsSuccess.get -> bool
+YAF.Application.Configuration.StartupCheckResult.Message.get -> string?
