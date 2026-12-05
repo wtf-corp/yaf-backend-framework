@@ -1,7 +1,8 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application;
+using YAF.Application.Configuration;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Core.Results;
@@ -104,29 +105,29 @@ public sealed class RegistrationTests
     [Fact]
     public async Task Startup_RequestHandledTwice_FailsNamingIt()
     {
-        var check = StartupCheck(new HandBuiltRegistry([], [typeof(PingQuery)]), new HandBuiltRegistry([], [typeof(PingQuery)]));
+        var services = Services(new HandBuiltRegistry([], [typeof(PingQuery)]), new HandBuiltRegistry([], [typeof(PingQuery)]));
 
-        var act = () => check.StartingAsync(TestContext.Current.CancellationToken);
+        var act = () => StartingAsync(services);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*{typeof(PingQuery).FullName}*more than one*");
+        (await act.Should().ThrowAsync<OptionsValidationException>()).WithMessage($"*{typeof(PingQuery).FullName}*more than one*");
     }
 
     [Fact]
     public async Task Startup_DeclaredRequestWithoutHandler_FailsNamingIt()
     {
-        var check = StartupCheck(new HandBuiltRegistry([typeof(PingQuery), typeof(PongQuery)], [typeof(PingQuery)]));
+        var services = Services(new HandBuiltRegistry([typeof(PingQuery), typeof(PongQuery)], [typeof(PingQuery)]));
 
-        var act = () => check.StartingAsync(TestContext.Current.CancellationToken);
+        var act = () => StartingAsync(services);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*{typeof(PongQuery).FullName}*no handler*");
+        (await act.Should().ThrowAsync<OptionsValidationException>()).WithMessage($"*{typeof(PongQuery).FullName}*no handler*");
     }
 
     [Fact]
     public async Task Startup_EachRequestHandledOnce_Starts()
     {
-        var check = StartupCheck(new HandBuiltRegistry([typeof(PingQuery)], []), new HandBuiltRegistry([], [typeof(PingQuery)]));
+        var services = Services(new HandBuiltRegistry([typeof(PingQuery)], []), new HandBuiltRegistry([], [typeof(PingQuery)]));
 
-        var act = () => check.StartingAsync(TestContext.Current.CancellationToken);
+        var act = () => StartingAsync(services);
 
         await act.Should().NotThrowAsync();
     }
@@ -134,24 +135,33 @@ public sealed class RegistrationTests
     [Fact]
     public async Task Startup_StartAsyncAlone_DoesNotCheck()
     {
-        var check = StartupCheck(new HandBuiltRegistry([], [typeof(PingQuery)]), new HandBuiltRegistry([], [typeof(PingQuery)]));
+        var services = Services(new HandBuiltRegistry([], [typeof(PingQuery)]), new HandBuiltRegistry([], [typeof(PingQuery)]));
 
-        var start = () => check.StartAsync(TestContext.Current.CancellationToken);
-        var starting = () => check.StartingAsync(TestContext.Current.CancellationToken);
+        var starting = () => StartingAsync(services);
 
-        await start.Should().NotThrowAsync();
-        await starting.Should().ThrowAsync<InvalidOperationException>();
+        services.Should().ContainSingle(descriptor => descriptor.ImplementationInstance is HandlerStartupCheck)
+            .Which.ServiceType.Should().Be<IStartupCheck>();
+        await starting.Should().ThrowAsync<OptionsValidationException>();
     }
 
     private static Assembly ThisAssembly => typeof(RegistrationTests).Assembly;
 
-    /// <summary>The handler startup check <c>AddYafApplication</c> registers, over the given registries (one assembly has only one registry).</summary>
-    private static IHostedLifecycleService StartupCheck(params IHandlerRegistry[] registries)
+    /// <summary>The services <c>AddYafApplication</c> registers, over the given registries (one assembly has only one registry).</summary>
+    private static IServiceCollection Services(params IHandlerRegistry[] registries)
     {
-        var services = new ServiceCollection().AddYafApplication(_ => { });
+        var services = new ServiceCollection().AddLogging().AddMetrics().AddYafApplication(_ => { });
         Array.ForEach(registries, ((ApplicationRegistrations)Instance(services, typeof(ApplicationRegistrations))).Add);
-        return (IHostedLifecycleService)services.Single(descriptor => descriptor.ServiceType == typeof(IHostedService)
-            && descriptor.ImplementationInstance is HandlerStartupCheck).ImplementationInstance!;
+        return services;
+    }
+
+    /// <summary>Runs every startup validator, as a host does before it starts any hosted service.</summary>
+    private static async Task StartingAsync(IServiceCollection services)
+    {
+        using var provider = services.BuildServiceProvider();
+        foreach (var validator in provider.GetServices<IAsyncStartupValidator>())
+        {
+            await validator.ValidateAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>A registry type that has a public parameterless constructor, as the constraint shows.</summary>

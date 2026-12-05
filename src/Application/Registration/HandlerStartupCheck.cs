@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Hosting;
+using YAF.Application.Configuration;
 
 namespace YAF.Application.Registration;
 
@@ -7,22 +7,16 @@ namespace YAF.Application.Registration;
 /// item 1). Reports every such request together.
 /// </summary>
 /// <remarks>
-/// It checks in <see cref="StartingAsync"/>, which the host calls on every lifecycle service before it starts any hosted service, so that the
-/// host fails before a hosted service registered earlier starts.
+/// It runs with every other <see cref="IStartupCheck"/> before any hosted service starts, so that the host fails before a hosted service
+/// registered earlier starts and reports every failed check together (<c>10</c> §1 rule 3).
 /// </remarks>
-internal sealed class HandlerStartupCheck(ApplicationRegistrations registrations) : IHostedLifecycleService
+internal sealed class HandlerStartupCheck(ApplicationRegistrations registrations) : IStartupCheck
 {
-    public Task StartingAsync(CancellationToken cancellationToken) => Check();
+    public string Name => "handlers";
 
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(Check());
 
-    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private Task Check()
+    private StartupCheckResult Check()
     {
         var handledBy = registrations.Registries
             .SelectMany(registry => registry.HandledRequests.Distinct().Select(request => (Request: request, Registry: registry)))
@@ -42,9 +36,7 @@ internal sealed class HandlerStartupCheck(ApplicationRegistrations registrations
 
         var problems = duplicates.Concat(missing).Order(StringComparer.Ordinal).ToList();
         return problems.Count == 0
-            ? Task.CompletedTask
-            : throw new InvalidOperationException(string.Join(Environment.NewLine, problems));
+            ? StartupCheckResult.Ok()
+            : StartupCheckResult.Failed(string.Join(Environment.NewLine, problems));
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
