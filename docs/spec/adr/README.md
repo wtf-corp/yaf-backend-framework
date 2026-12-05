@@ -14,7 +14,6 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0033](0033-architecture-rules-in-the-testing-package.md) | ArchUnitNET as a dependency of `YAF.Testing`, for the architecture rule set; supersedes the row `YAF.Testing` of 0003 (Proposed) |
 | [0035](0035-jwt-bearer-in-the-http-package.md) | `Microsoft.AspNetCore.Authentication.JwtBearer` as a dependency of `YAF.Http`, for bearer authentication; extends the row `YAF.Http` of 0003 (Proposed) |
 | [0037](0037-diagnostics-middleware-in-the-http-package.md) | `Microsoft.AspNetCore.Diagnostics.Middleware` as a dependency of `YAF.Http`, for HTTP logging redaction and per-request log buffering; extends the row `YAF.Http` of 0003 (Proposed) |
-| [0039](0039-experimental-diagnostics-apis-in-the-http-package.md) | Experimental diagnostics APIs (`EXTEXP0013`, `EXTEXP0003`) suppressed in `YAF.Http` and its tests only, and `Microsoft.Gen.Logging` replacing the `[LoggerMessage]` generator; supersedes in part the guidance of 0037 (Proposed) |
 | [0004](0004-security-by-design.md) | **Security by design** |
 | [0005](0005-compliance-by-design.md) | **Compliance by design** |
 | [0006](0006-repository-structure-and-packaging.md) | Repository structure and NuGet packaging |
