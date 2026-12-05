@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Telemetry;
 
 namespace YAF.Persistence.EfCore.Migrator;
 
@@ -47,13 +48,13 @@ public sealed partial class MigratorWorker<TDbContext>(
 
     private static partial class Log
     {
-        [LoggerMessage(EventId = 2003, EventName = "Migrated", Level = LogLevel.Information, Message = "Migrated the database of {ContextName}")]
+        [LoggerMessage(EventId = TelemetryCatalog.Migrated, EventName = nameof(TelemetryCatalog.Migrated), Level = LogLevel.Information, Message = "Migrated the database of {ContextName}")]
         public static partial void Migrated(ILogger logger, string contextName);
 
-        [LoggerMessage(EventId = 2004, EventName = "MigrationFailed", Level = LogLevel.Critical, Message = "Migrating the database of {ContextName} failed")]
+        [LoggerMessage(EventId = TelemetryCatalog.MigrationFailed, EventName = nameof(TelemetryCatalog.MigrationFailed), Level = LogLevel.Critical, Message = "Migrating the database of {ContextName} failed")]
         public static partial void Failed(ILogger logger, string contextName, Exception exception);
 
-        [LoggerMessage(EventId = 2005, EventName = "MigrationCancelled", Level = LogLevel.Warning, Message = "Migrating the database of {ContextName} was cancelled")]
+        [LoggerMessage(EventId = TelemetryCatalog.MigrationCancelled, EventName = nameof(TelemetryCatalog.MigrationCancelled), Level = LogLevel.Warning, Message = "Migrating the database of {ContextName} was cancelled")]
         public static partial void Cancelled(ILogger logger, string contextName);
     }
 }
