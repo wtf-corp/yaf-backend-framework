@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Telemetry;
 using YAF.Core.Results;
 
 namespace YAF.Application.Pipeline;
@@ -41,7 +42,7 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         ArgumentNullException.ThrowIfNull(meterFactory);
         _logger = logger;
         _meter = TelemetryMiddleware.CreateMeter(meterFactory);
-        _duration = _meter.CreateHistogram<double>("yaf.request.duration", "s", "How long requests take in the pipeline.");
+        _duration = _meter.CreateHistogram<double>(TelemetryCatalog.RequestDurationMetric, "s", "How long requests take in the pipeline.");
     }
 
     /// <summary>Runs the rest of the pipeline inside the request's activity and records its duration and outcome.</summary>
@@ -52,8 +53,8 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
     public async ValueTask<TResult> InvokeAsync(TRequest request, RequestDelegate<TResult> next, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(next);
-        using var activity = TelemetryMiddleware.Source.StartActivity("yaf.request", ActivityKind.Internal);
-        activity?.DisplayName = $"yaf.request {s_name}";
+        using var activity = TelemetryMiddleware.Source.StartActivity(TelemetryCatalog.RequestSpan, ActivityKind.Internal);
+        activity?.DisplayName = $"{TelemetryCatalog.RequestSpan} {s_name}";
         activity?.SetTag("yaf.request.kind", s_kind);
         TelemetryMiddleware.Log.Handling(_logger, s_name);
 

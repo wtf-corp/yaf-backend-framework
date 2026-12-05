@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Errors;
+using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Core.Results;
@@ -50,14 +51,15 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         _publisher = publisher;
         _logger = logger;
         _meter = UnitOfWorkTelemetry.CreateMeter(meterFactory);
-        _retries = _meter.CreateCounter<long>("yaf.uow.retries", description: "Units of work retried after a transient store failure.");
+        _retries = _meter.CreateCounter<long>(
+            TelemetryCatalog.UnitOfWorkRetriesMetric, description: "Units of work retried after a transient store failure.");
     }
 
     public async ValueTask<TResult> ExecuteAsync<TResult>(Func<CancellationToken, ValueTask<TResult>> work, CancellationToken ct)
         where TResult : IResult
     {
         ArgumentNullException.ThrowIfNull(work);
-        using var activity = UnitOfWorkTelemetry.Source.StartActivity("yaf.uow", ActivityKind.Internal);
+        using var activity = UnitOfWorkTelemetry.Source.StartActivity(TelemetryCatalog.UnitOfWorkSpan, ActivityKind.Internal);
         var attempt = new Attempt();
         try
         {

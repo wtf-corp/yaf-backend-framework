@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Registration;
+using YAF.Application.Telemetry;
 using YAF.Core.Results;
 
 namespace YAF.Application.Pipeline;
@@ -9,14 +10,16 @@ namespace YAF.Application.Pipeline;
 /// <summary>What <see cref="TelemetryMiddleware{TRequest, TResult}"/> shares across its closed types: source, meter, names, log events.</summary>
 internal static partial class TelemetryMiddleware
 {
-    private const string Name = "YAF.Application";
+    private const string Name = TelemetryCatalog.ApplicationSource;
 
     private static readonly string? s_version = typeof(TelemetryMiddleware).Assembly.GetName().Version?.ToString();
 
-    public static ActivitySource Source { get; } = new(Name, s_version);
+    public static ActivitySource Source { get; } =
+        new(new ActivitySourceOptions(Name) { Version = s_version, TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl });
 
     /// <summary>Meter <c>YAF.Application</c> of the factory, which owns it and disposes it with the host.</summary>
-    public static Meter CreateMeter(IMeterFactory meterFactory) => meterFactory.Create(Name, s_version);
+    public static Meter CreateMeter(IMeterFactory meterFactory) =>
+        meterFactory.Create(new MeterOptions(Name) { Version = s_version, TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl });
 
     /// <summary>The request's type name; for a stream query the query's rather than that of the request that carries it.</summary>
     public static string RequestName(Type request) =>
@@ -40,13 +43,16 @@ internal static partial class TelemetryMiddleware
 
     public static partial class Log
     {
-        [LoggerMessage(EventId = 1001, EventName = "Handling", Level = LogLevel.Debug, Message = "Handling {RequestName}")]
+        [LoggerMessage(EventId = TelemetryCatalog.Handling, EventName = nameof(TelemetryCatalog.Handling),
+            Level = LogLevel.Debug, Message = "Handling {RequestName}")]
         public static partial void Handling(ILogger logger, string requestName);
 
-        [LoggerMessage(EventId = 1002, EventName = "Handled", Level = LogLevel.Debug, Message = "Handled {RequestName}")]
+        [LoggerMessage(EventId = TelemetryCatalog.Handled, EventName = nameof(TelemetryCatalog.Handled),
+            Level = LogLevel.Debug, Message = "Handled {RequestName}")]
         public static partial void Handled(ILogger logger, string requestName);
 
-        [LoggerMessage(EventId = 1003, EventName = "Failed", Message = "Failed {RequestName} with {ErrorCodes}")]
+        [LoggerMessage(EventId = TelemetryCatalog.Failed, EventName = nameof(TelemetryCatalog.Failed),
+            Message = "Failed {RequestName} with {ErrorCodes}")]
         public static partial void Failed(ILogger logger, LogLevel level, string requestName, string errorCodes);
     }
 }

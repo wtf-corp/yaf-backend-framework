@@ -1,0 +1,35 @@
+source YAF.Application
+source YAF.Persistence.EfCore
+meter YAF.Application
+meter YAF.Persistence.EfCore
+meter YAF.Infrastructure
+span yaf.request
+span yaf.uow
+span yaf.domain_event
+metric yaf.request.duration histogram s
+metric yaf.authz.decisions counter -
+metric yaf.security.events counter -
+metric yaf.uow.retries counter -
+log 1001 Handling
+log 1002 Handled
+log 1003 Failed
+log 1004 Payload
+log 1005 StartupCheckFailed
+log 1006 OptionsReloadRejected
+log 1007 UnsafeOptionActive
+log 1101 OptionsInvalid
+log 2001 Retry
+log 2002 DepthExceeded
+log 2003 Migrated
+log 2004 MigrationFailed
+log 2005 MigrationCancelled
+log 2006 RowLevelSecurityNotEnforced
+log 3001 Unhandled
+log 3002 AuthnFailed
+log 4001 SecurityEventInformation
+log 4002 SecurityEventWarning
+log 4003 SecurityEventCritical
+log 4004 SinkFailed
+log 5001 RedactionKeyGenerated
+log 5002 ConfigurationFingerprint
+log 5003 EffectiveOptions
