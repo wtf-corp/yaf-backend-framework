@@ -97,3 +97,9 @@ YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.UnpairedSur
 YAF.Testing.Integration.Security.InputGuard<TEntryPoint, TDbContext>.AngleBracketsAndAmpersandComeBackUnchanged() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Eventually
 static YAF.Testing.Integration.Eventually.Async(System.Func<System.Threading.Tasks.Task!>! assert, System.TimeSpan timeout, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Logs.get -> Microsoft.Extensions.Logging.Testing.FakeLogCollector!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Spans.get -> System.Collections.Generic.IReadOnlyList<System.Diagnostics.Activity!>!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Metrics.get -> YAF.Testing.Integration.Telemetry.MetricsCollector!
+YAF.Testing.Integration.Telemetry.MetricsCollector
+YAF.Testing.Integration.Telemetry.MetricsCollector.Dispose() -> void
+YAF.Testing.Integration.Telemetry.MetricsCollector.GetMeasurements<T>(string! instrumentName) -> System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.Diagnostics.Metrics.Testing.CollectedMeasurement<T>!>!

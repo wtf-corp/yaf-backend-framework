@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -6,12 +8,15 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Xunit;
 using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Testing.Integration.Telemetry;
 
 namespace YAF.Testing.Integration;
 
@@ -36,7 +41,8 @@ namespace YAF.Testing.Integration;
 /// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. An in-process request runs with
 /// the execution context the app derives from its token, as for any caller; a request without a token runs as anonymous.
 /// <see cref="SeedAsync"/> runs a test's own work under a tenant and actor. Every security event the app records is in
-/// <see cref="SecurityEvents"/>.
+/// <see cref="SecurityEvents"/>; its log records, spans and metrics are in <see cref="Logs"/>, <see cref="Spans"/> and
+/// <see cref="Metrics"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -76,6 +82,22 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
     /// <c>AddYafInfrastructure</c>, which <c>AddYafPostgres</c> registers.</remarks>
     public IReadOnlyList<SecurityEvent> SecurityEvents => [.. _securityEvents.Events];
 
+    /// <summary>Gets the collector of the app's log records, from <see cref="LogLevel.Debug"/> up whatever the app's own log levels, from
+    /// every category (15 §3.2); assert on it with <see cref="LogAssert.ContainsNo"/>.</summary>
+    /// <remarks>Reading it starts the app.</remarks>
+    public FakeLogCollector Logs => Services.GetFakeLogCollector();
+
+    /// <summary>Gets the spans of the <c>YAF.*</c> activity sources that ended in this app's requests or in <see cref="SeedAsync"/>, in
+    /// the order they ended (15 §3.2); a copy, taken at each read.</summary>
+    /// <remarks>Activity sources are shared by the whole process, so a span the app starts outside a request or <see cref="SeedAsync"/> is
+    /// not attributed to it and not listed; neither is a span of another source, such as ASP.NET Core's or Npgsql's. Reading it starts the
+    /// app.</remarks>
+    public IReadOnlyList<Activity> Spans => Services.GetRequiredService<SpanCollector>().Spans;
+
+    /// <summary>Gets the measurements of the <c>YAF.*</c> meters the app created through its <see cref="IMeterFactory"/> (15 §3.2).</summary>
+    /// <remarks>Reading it starts the app.</remarks>
+    public MetricsCollector Metrics => Services.GetRequiredService<MetricsCollector>();
+
     /// <summary>Returns a tenant no other call returned, so that a test's data is its own.</summary>
     /// <returns>A new tenant id.</returns>
     public TenantId NewTenant() => TenantId.New();
@@ -94,6 +116,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(seed);
+        Services.GetRequiredService<SpanCollector>().Track();
         var scope = Services.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -126,8 +149,9 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Points the app at the factory's database, clock and test issuer (<see cref="Auth"/>), collects its security events, sets its
-    /// content root, and refuses the Production environment. A derived factory that overrides this calls the base method.</summary>
+    /// <summary>Points the app at the factory's database, clock and test issuer (<see cref="Auth"/>), collects its security events, logs,
+    /// spans and metrics, sets its content root, and refuses the Production environment. A derived factory that overrides this calls the
+    /// base method.</summary>
     /// <param name="builder">The app's web host builder.</param>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -155,6 +179,18 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             services.AddSingleton(Clock.TimeProvider);
             services.AddSingleton<ISecurityEventSink>(_securityEvents);
             AddTestAuth(services);
+            services.AddFakeLogging();
+            services.AddLogging(logging => logging.AddFilter<FakeLoggerProvider>(null, LogLevel.Debug));
+            services.AddSingleton<SpanCollector>();
+            services.AddSingleton(provider => new MetricsCollector(
+                provider.GetRequiredService<IMeterFactory>(), provider.GetRequiredService<TimeProvider>()));
+
+            // The app builds its pipeline before its first request: both collectors start then, so they miss none of its telemetry.
+            services.AddSingleton<IStartupFilter>(provider =>
+            {
+                _ = provider.GetRequiredService<MetricsCollector>();
+                return provider.GetRequiredService<SpanCollector>();
+            });
         });
     }
 
