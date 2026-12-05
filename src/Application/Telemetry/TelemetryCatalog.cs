@@ -1,0 +1,221 @@
+namespace YAF.Application.Telemetry;
+
+/// <summary>
+/// The names of YAF's activity sources, meters, spans and metrics, the ids of its log events, and the event-id range of each package
+/// (<c>12</c> §4–5, ADR-0016 rule 9). The code takes its names from here, and the telemetry reference is generated from <see cref="All"/>, so
+/// the documentation cannot drift. A name or an id here is a public contract: changing one is a breaking change.
+/// </summary>
+/// <remarks>
+/// Event-id ranges: <c>YAF.Application</c> 1001–1999, <c>YAF.Persistence.EfCore*</c> 2001–2999, <c>YAF.Http*</c> 3001–3999, security
+/// events 4001–4999, <c>YAF.Infrastructure</c> 5001–5999; the rest are reserved. Each source and meter is created with its package's version
+/// and <see cref="SchemaUrl"/>.
+/// </remarks>
+public static class TelemetryCatalog
+{
+    /// <summary>The schema URL of the OpenTelemetry semantic conventions the sources and meters follow (version 1.37.0).</summary>
+    public const string SchemaUrl = "https://opentelemetry.io/schemas/1.37.0";
+
+    /// <summary>The activity source and meter of <c>YAF.Application</c>.</summary>
+    public const string ApplicationSource = "YAF.Application";
+
+    /// <summary>The activity source and meter of <c>YAF.Persistence.EfCore</c>.</summary>
+    public const string PersistenceEfCoreSource = "YAF.Persistence.EfCore";
+
+    /// <summary>The meter of <c>YAF.Infrastructure</c>.</summary>
+    public const string InfrastructureSource = "YAF.Infrastructure";
+
+    /// <summary>The owner of the security events' range (4001–4999), whichever package records them; also their logger category.</summary>
+    public const string Security = "YAF.Security";
+
+    /// <summary>Span <c>yaf.request {RequestName}</c>: a request in the pipeline.</summary>
+    public const string RequestSpan = "yaf.request";
+
+    /// <summary>Span <c>yaf.uow</c>: a unit of work.</summary>
+    public const string UnitOfWorkSpan = "yaf.uow";
+
+    /// <summary>Span <c>yaf.domain_event {EventName}</c>: the handlers of one domain event.</summary>
+    public const string DomainEventSpan = "yaf.domain_event";
+
+    /// <summary>Histogram (s): how long requests take in the pipeline.</summary>
+    public const string RequestDurationMetric = "yaf.request.duration";
+
+    /// <summary>Counter: authorization decisions by outcome.</summary>
+    public const string AuthzDecisionsMetric = "yaf.authz.decisions";
+
+    /// <summary>Counter: security events by type and severity.</summary>
+    public const string SecurityEventsMetric = "yaf.security.events";
+
+    /// <summary>Counter: units of work retried after a transient store failure.</summary>
+    public const string UnitOfWorkRetriesMetric = "yaf.uow.retries";
+
+    /// <summary>Log event: a request enters the pipeline.</summary>
+    public const int Handling = 1001;
+
+    /// <summary>Log event: a request succeeded.</summary>
+    public const int Handled = 1002;
+
+    /// <summary>Log event: a request failed, with its error codes.</summary>
+    public const int Failed = 1003;
+
+    /// <summary>Log event: a request marked <c>[LogPayload]</c>, through the redacting formatter.</summary>
+    public const int Payload = 1004;
+
+    /// <summary>Log event: a startup check failed.</summary>
+    public const int StartupCheckFailed = 1005;
+
+    /// <summary>Log event: a reload of reloadable options failed validation; the previous value stays.</summary>
+    public const int OptionsReloadRejected = 1006;
+
+    /// <summary>Log event: an unsafe option is switched on.</summary>
+    public const int UnsafeOptionActive = 1007;
+
+    /// <summary>Log event: options registered through <c>AddYafOptions</c> failed validation at startup.</summary>
+    public const int OptionsInvalid = 1101;
+
+    /// <summary>Log event: a unit of work is retried after a transient store failure.</summary>
+    public const int Retry = 2001;
+
+    /// <summary>Log event: domain events kept raising events beyond the round limit.</summary>
+    public const int DepthExceeded = 2002;
+
+    /// <summary>Log event: the migrator migrated a database.</summary>
+    public const int Migrated = 2003;
+
+    /// <summary>Log event: migrating a database failed.</summary>
+    public const int MigrationFailed = 2004;
+
+    /// <summary>Log event: migrating a database was cancelled.</summary>
+    public const int MigrationCancelled = 2005;
+
+    /// <summary>Log event: row-level security is not enforced.</summary>
+    public const int RowLevelSecurityNotEnforced = 2006;
+
+    /// <summary>Log event: an unhandled exception reached the HTTP boundary.</summary>
+    public const int Unhandled = 3001;
+
+    /// <summary>Log event: a bearer token was refused.</summary>
+    public const int AuthnFailed = 3002;
+
+    /// <summary>Log event: a security event of severity information.</summary>
+    public const int SecurityEventInformation = 4001;
+
+    /// <summary>Log event: a security event of severity warning.</summary>
+    public const int SecurityEventWarning = 4002;
+
+    /// <summary>Log event: a security event of severity critical.</summary>
+    public const int SecurityEventCritical = 4003;
+
+    /// <summary>Log event: a security event sink failed.</summary>
+    public const int SinkFailed = 4004;
+
+    /// <summary>Log event: a redaction key was generated for this process (Development only).</summary>
+    public const int RedactionKeyGenerated = 5001;
+
+    /// <summary>Log event: the fingerprint of the effective configuration.</summary>
+    public const int ConfigurationFingerprint = 5002;
+
+    /// <summary>Log event: the effective options.</summary>
+    public const int EffectiveOptions = 5003;
+
+    /// <summary>The event-id range of each owner, first and last id included.</summary>
+    public static IReadOnlyDictionary<string, (int First, int Last)> EventIdRanges { get; } = new Dictionary<string, (int First, int Last)>
+    {
+        [ApplicationSource] = (1001, 1999),
+        [PersistenceEfCoreSource] = (2001, 2999),
+        ["YAF.Http"] = (3001, 3999),
+        [Security] = (4001, 4999),
+        [InfrastructureSource] = (5001, 5999),
+    };
+
+    /// <summary>Every source, meter, span, metric and log event, in that order; log events by id.</summary>
+    public static IReadOnlyList<TelemetryCatalogEntry> All { get; } =
+    [
+        new("source", ApplicationSource, ApplicationSource),
+        new("source", PersistenceEfCoreSource, PersistenceEfCoreSource),
+        new("meter", ApplicationSource, ApplicationSource),
+        new("meter", PersistenceEfCoreSource, PersistenceEfCoreSource),
+        new("meter", InfrastructureSource, InfrastructureSource),
+        new("span", RequestSpan, ApplicationSource),
+        new("span", UnitOfWorkSpan, PersistenceEfCoreSource),
+        new("span", DomainEventSpan, ApplicationSource),
+        new("metric", RequestDurationMetric, ApplicationSource, instrument: "histogram", unit: "s"),
+        new("metric", AuthzDecisionsMetric, ApplicationSource, instrument: "counter"),
+        new("metric", SecurityEventsMetric, Security, instrument: "counter"),
+        new("metric", UnitOfWorkRetriesMetric, PersistenceEfCoreSource, instrument: "counter"),
+        Log(Handling, nameof(Handling), ApplicationSource),
+        Log(Handled, nameof(Handled), ApplicationSource),
+        Log(Failed, nameof(Failed), ApplicationSource),
+        Log(Payload, nameof(Payload), ApplicationSource),
+        Log(StartupCheckFailed, nameof(StartupCheckFailed), ApplicationSource),
+        Log(OptionsReloadRejected, nameof(OptionsReloadRejected), ApplicationSource),
+        Log(UnsafeOptionActive, nameof(UnsafeOptionActive), ApplicationSource),
+        Log(OptionsInvalid, nameof(OptionsInvalid), ApplicationSource),
+        Log(Retry, nameof(Retry), PersistenceEfCoreSource),
+        Log(DepthExceeded, nameof(DepthExceeded), PersistenceEfCoreSource),
+        Log(Migrated, nameof(Migrated), PersistenceEfCoreSource),
+        Log(MigrationFailed, nameof(MigrationFailed), PersistenceEfCoreSource),
+        Log(MigrationCancelled, nameof(MigrationCancelled), PersistenceEfCoreSource),
+        Log(RowLevelSecurityNotEnforced, nameof(RowLevelSecurityNotEnforced), PersistenceEfCoreSource),
+        Log(Unhandled, nameof(Unhandled), "YAF.Http"),
+        Log(AuthnFailed, nameof(AuthnFailed), "YAF.Http"),
+        Log(SecurityEventInformation, nameof(SecurityEventInformation), Security),
+        Log(SecurityEventWarning, nameof(SecurityEventWarning), Security),
+        Log(SecurityEventCritical, nameof(SecurityEventCritical), Security),
+        Log(SinkFailed, nameof(SinkFailed), Security),
+        Log(RedactionKeyGenerated, nameof(RedactionKeyGenerated), InfrastructureSource),
+        Log(ConfigurationFingerprint, nameof(ConfigurationFingerprint), InfrastructureSource),
+        Log(EffectiveOptions, nameof(EffectiveOptions), InfrastructureSource),
+    ];
+
+    private static TelemetryCatalogEntry Log(int eventId, string name, string owner) => new("log", name, owner, eventId: eventId);
+}
+
+/// <summary>One entry of <see cref="TelemetryCatalog.All"/>; <see cref="ToString"/> is its line in <c>telemetry.approved.txt</c>.</summary>
+/// <remarks>
+/// It sits in the file of <see cref="TelemetryCatalog"/>, beside the only list that creates it; CA1034 keeps it from being nested.
+/// </remarks>
+public sealed class TelemetryCatalogEntry
+{
+    internal TelemetryCatalogEntry(string kind, string name, string owner, int eventId = 0, string? instrument = null, string? unit = null)
+    {
+        Kind = kind;
+        Name = name;
+        Owner = owner;
+        EventId = eventId;
+        Instrument = instrument;
+        Unit = unit;
+    }
+
+    /// <summary><c>source</c>, <c>meter</c>, <c>span</c>, <c>metric</c> or <c>log</c>.</summary>
+    public string Kind { get; }
+
+    /// <summary>The name of the source, meter, span or metric, or the event name of the log event.</summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// The package that emits it; for security signals <see cref="TelemetryCatalog.Security"/>. A key of
+    /// <see cref="TelemetryCatalog.EventIdRanges"/>.
+    /// </summary>
+    public string Owner { get; }
+
+    /// <summary>The event id of a log event; 0 for the other kinds.</summary>
+    public int EventId { get; }
+
+    /// <summary>The instrument of a metric (<c>histogram</c>, <c>counter</c>); <see langword="null"/> for the other kinds.</summary>
+    public string? Instrument { get; }
+
+    /// <summary>The UCUM unit of a metric; <see langword="null"/> when it has none.</summary>
+    public string? Unit { get; }
+
+    /// <summary>
+    /// The entry's line: <c>source &lt;name&gt;</c>, <c>meter &lt;name&gt;</c>, <c>span &lt;name&gt;</c>,
+    /// <c>metric &lt;name&gt; &lt;instrument&gt; &lt;unit&gt;</c> (<c>-</c> for no unit) or <c>log &lt;id&gt; &lt;name&gt;</c>.
+    /// </summary>
+    /// <returns>The line.</returns>
+    public override string ToString() => Kind switch
+    {
+        "metric" => $"metric {Name} {Instrument} {Unit ?? "-"}",
+        "log" => FormattableString.Invariant($"log {EventId} {Name}"),
+        _ => $"{Kind} {Name}",
+    };
+}

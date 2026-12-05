@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
+using YAF.Application.Telemetry;
 using YAF.Core.Results;
 using YAF.Domain.Events;
 
@@ -37,8 +38,8 @@ internal sealed class DomainEventPublisher(ApplicationRegistrations registration
 
     private async ValueTask<Result> PublishAsync(IDomainEvent domainEvent, CancellationToken ct)
     {
-        using var activity = TelemetryMiddleware.Source.StartActivity("yaf.domain_event", ActivityKind.Internal);
-        activity?.DisplayName = $"yaf.domain_event {domainEvent.GetType().Name}";
+        using var activity = TelemetryMiddleware.Source.StartActivity(TelemetryCatalog.DomainEventSpan, ActivityKind.Internal);
+        activity?.DisplayName = $"{TelemetryCatalog.DomainEventSpan} {domainEvent.GetType().Name}";
         try
         {
             foreach (var registry in registrations.Registries)

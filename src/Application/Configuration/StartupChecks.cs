@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using YAF.Application.Telemetry;
 
 namespace YAF.Application.Configuration;
 
@@ -160,14 +161,15 @@ internal sealed partial class StartupChecks(
         }
     }
 
-    // Event ids of YAF.Application's range (1001–1999); TelemetryCatalog lists them once it exists (plan 0020, T11). Values are never logged.
+    // Event ids from TelemetryCatalog. Values are never logged.
     private static partial class Log
     {
-        [LoggerMessage(EventId = 1101, EventName = "OptionsInvalid", Level = LogLevel.Error,
+        [LoggerMessage(EventId = TelemetryCatalog.OptionsInvalid, EventName = nameof(TelemetryCatalog.OptionsInvalid), Level = LogLevel.Error,
             Message = "Options {OptionsType} failed at {ConfigurationKey}")]
         public static partial void OptionsInvalid(ILogger logger, string? optionsType, string configurationKey);
 
-        [LoggerMessage(EventId = 1102, EventName = "StartupCheckFailed", Level = LogLevel.Error,
+        [LoggerMessage(EventId = TelemetryCatalog.StartupCheckFailed, EventName = nameof(TelemetryCatalog.StartupCheckFailed),
+            Level = LogLevel.Error,
             Message = "Startup check {CheckName} failed at {ConfigurationKey}")]
         public static partial void CheckFailed(ILogger logger, string checkName, string? configurationKey);
     }
