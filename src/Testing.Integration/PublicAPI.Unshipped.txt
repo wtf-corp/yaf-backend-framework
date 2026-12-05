@@ -103,3 +103,17 @@ YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Metric
 YAF.Testing.Integration.Telemetry.MetricsCollector
 YAF.Testing.Integration.Telemetry.MetricsCollector.Dispose() -> void
 YAF.Testing.Integration.Telemetry.MetricsCollector.GetMeasurements<T>(string! instrumentName) -> System.Collections.Generic.IReadOnlyList<Microsoft.Extensions.Diagnostics.Metrics.Testing.CollectedMeasurement<T>!>!
+YAF.Testing.Integration.Security.LeakMarkers
+YAF.Testing.Integration.Security.LeakMarkers.LeakMarkers() -> void
+YAF.Testing.Integration.Security.LeakMarkers.Email.get -> string!
+YAF.Testing.Integration.Security.LeakMarkers.Name.get -> string!
+YAF.Testing.Integration.Security.LeakMarkers.Secret.get -> string!
+YAF.Testing.Integration.Security.LeakMarkers.All.get -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.LogLeaks(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+virtual YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.Permissions.get -> System.Collections.Generic.IReadOnlyCollection<YAF.Application.Authorization.Permission!>!
+abstract YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.Probes(YAF.Testing.Integration.Security.LeakMarkers! markers) -> System.Collections.Generic.IEnumerable<System.Net.Http.HttpRequestMessage!>!
+YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.MarkersAreInNoLogRecord() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.MarkersAreInNoSpanAttribute() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.MarkersAreInNoMetricTag() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.BearerTokenIsInNoLogRecord() -> System.Threading.Tasks.Task!
