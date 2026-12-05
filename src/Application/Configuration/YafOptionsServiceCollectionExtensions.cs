@@ -12,12 +12,14 @@ public static class YafOptionsServiceCollectionExtensions
     /// Registers <typeparamref name="TOptions"/>: binds it from <paramref name="section"/> of the host's configuration with the configuration
     /// binder, once at startup; validates it with its source-generated validator, the one class of <typeparamref name="TOptions"/>'s assembly
     /// marked <see cref="OptionsValidatorAttribute"/> that implements <see cref="IValidateOptions{TOptions}"/>; validates it when the host
-    /// starts; and records the registration as a <see cref="YafOptionsSection"/>. Calling it again for the same class registers nothing twice.
+    /// starts, together with every other class registered this way and every <see cref="IStartupCheck"/>; and records the registration as a
+    /// <see cref="YafOptionsSection"/>. Calling it again for the same class registers nothing twice.
     /// </summary>
     /// <remarks>
     /// Without a registered <see cref="IConfiguration"/> nothing is bound and the defaults of <typeparamref name="TOptions"/> stand. A value that
-    /// fails validation stops the start with an <see cref="OptionsValidationException"/>; a value the binder cannot convert stops it with the
-    /// binder's <see cref="InvalidOperationException"/>, which names the key.
+    /// fails validation, or that the binder cannot convert, stops the start with one <see cref="OptionsValidationException"/> listing every
+    /// failure of the options and the startup checks; a failure of the generated validator starts with the section and the member, such as
+    /// <c>Outbox:BatchSize: …</c>, and one of the binder names the section without quoting the value.
     /// </remarks>
     /// <typeparam name="TOptions">The options class.</typeparam>
     /// <param name="services">The application's services.</param>
@@ -46,7 +48,8 @@ public static class YafOptionsServiceCollectionExtensions
             new ConfigureNamedOptions<TOptions>(Options.DefaultName, options => provider.GetService<IConfiguration>()?.Bind(section, options)));
         services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IValidateOptions<TOptions>), validator));
         services.AddSingleton(new YafOptionsSection(typeof(TOptions), section, reloadable));
-        return builder.ValidateOnStart();
+        StartupChecks.Register(services);
+        return builder;
     }
 
     private static Type FindValidator<TOptions>()

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Authorization;
+using YAF.Application.Configuration;
 using YAF.Application.Context;
 using YAF.Application.Errors;
 using YAF.Application.Input;
@@ -27,8 +28,9 @@ public static class YafApplicationServiceCollectionExtensions
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
     /// names, the pipeline order, the error catalogue of the loaded services (<see cref="IErrorCatalogProvider"/>) and startup checks that stop the host when
     /// a request type has no handler or more than one, when two errors of the catalogue share a code, and when a declared request has a
-    /// <see cref="MarkupAttribute"/> member, as no markup sanitizer exists yet. Calling it again adds to the same configuration and
-    /// registers nothing twice.
+    /// <see cref="MarkupAttribute"/> member, as no markup sanitizer exists yet. It registers the runner that, before any hosted service starts,
+    /// validates the options registered through <c>AddYafOptions</c> and runs every <see cref="IStartupCheck"/>, reporting all failures together.
+    /// Calling it again adds to the same configuration and registers nothing twice.
     /// </summary>
     /// <remarks>
     /// A default <see cref="ISecurityEventRecorder"/> (per scope) is registered only when none is registered yet. It logs and counts each event, so the host
@@ -85,6 +87,7 @@ public static class YafApplicationServiceCollectionExtensions
             services.AddSingleton<IHostedService>(new MarkupStartupCheck(registrations));
             services.AddSingleton<IHostedService, ErrorCatalogStartupCheck>();
             services.AddSingleton<IHostedService, SecurityEventStartupCheck>();
+            StartupChecks.Register(services);
             services.TryAddScoped<ISecurityEventRecorder, DefaultSecurityEventRecorder>();
             services.TryAddScoped<ExecutionContextScope>();
             services.TryAddScoped<IExecutionContextAccessor>(provider => provider.GetRequiredService<ExecutionContextScope>());
