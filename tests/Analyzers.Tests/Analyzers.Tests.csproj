@@ -13,6 +13,8 @@
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- [LogProperties] and [LogPropertyIgnore] for the snippets of the YAF12001 tests (plan 0020, research §2). -->
+    <PackageReference Include="Microsoft.Extensions.Telemetry.Abstractions" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
