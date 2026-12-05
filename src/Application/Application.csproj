@@ -1,10 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- No IsAotCompatible or IsTrimmable: YAF.Application makes no AOT or trimming claim (01 §4). No package reference: the
-       Microsoft.Extensions abstractions it needs are part of Microsoft.NETCore.App (specs/0013-thin-slice/research.md §3). -->
+  <!-- No IsAotCompatible or IsTrimmable: YAF.Application makes no AOT or trimming claim (01 §4). The Microsoft.Extensions abstractions it
+       needs are part of Microsoft.NETCore.App (specs/0013-thin-slice/research.md §3); the configuration binder is not, and AddYafOptions
+       binds with it at run time (ADR-0038; specs/0020-configuration-observability/research.md §1, §3). -->
   <PropertyGroup>
     <YafServiceCode>core</YafServiceCode>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+  </ItemGroup>
 
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
        here (specs/0009-domain/research.md §6). The analyzers stay out of this package: consumers get them through YAF.Core. -->
