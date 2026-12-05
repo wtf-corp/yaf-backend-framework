@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Security;
+using YAF.Infrastructure.Redaction;
 using YAF.Infrastructure.Security;
 
 namespace YAF.Infrastructure;
@@ -12,7 +13,8 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// Registers the security event recorder (per scope) that completes, logs and counts each event with a <see cref="SecurityEventWriter"/>,
     /// as the default recorder of <c>AddYafApplication</c> does, and then hands the completed event to every registered
     /// <see cref="ISecurityEventSink"/>. It replaces the default recorder; a recorder of the host's
-    /// own is kept. Calling it again registers nothing twice.
+    /// own is kept. It registers YAF's redaction policy with <see cref="YafRedactionServiceCollectionExtensions.AddYafRedaction"/>, so a host
+    /// started outside Development needs <c>Redaction:Hmac:Key</c>. Calling it again registers nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -39,6 +41,6 @@ public static class YafInfrastructureServiceCollectionExtensions
         }
 
         services.TryAddSingleton(TimeProvider.System);
-        return services;
+        return services.AddYafRedaction();
     }
 }

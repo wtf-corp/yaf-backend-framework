@@ -2,10 +2,16 @@
 
   <!-- Empty until the engines of 01 §2.1 arrive (M5–M8); created in M3 so that YAF.Persistence.EfCore references it from the start, as
        01 §2.1 and §3 say (specs/0013-thin-slice/plan.md, deviation 7). No IsAotCompatible or IsTrimmable: YAF.Infrastructure makes no
-       AOT or trimming claim (01 §4). No package reference. -->
+       AOT or trimming claim (01 §4). -->
   <PropertyGroup>
     <YafServiceCode>core</YafServiceCode>
   </PropertyGroup>
+
+  <!-- The redactors of the redaction policy, and EnableRedaction on logging (11 §3; 12 §3; plan 0020, T22). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Compliance.Redaction" />
+    <PackageReference Include="Microsoft.Extensions.Telemetry" />
+  </ItemGroup>
 
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
        here (specs/0009-domain/research.md §6). The analyzers stay out of this package: consumers get them through YAF.Core. -->
