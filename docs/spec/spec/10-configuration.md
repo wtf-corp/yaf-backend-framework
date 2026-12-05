@@ -18,6 +18,8 @@ services.AddYafOptions<OutboxOptions>("Outbox");
 6. **Reloadable vs fixed.** Options are fixed for the process unless documented as reloadable (rate limits, cron schedules, log levels, feature flags, sampling). Reloadable options use `IOptionsMonitor<T>`; a reload that fails validation is rejected and logged, the previous value stays.
 7. **Pluggable providers use keyed services.** `Messaging:Transport`, `Storage:Provider`, `Encryption:KeyProvider` name a key; each adapter registers itself under its key; a missing registration is a startup failure naming the package to reference.
 8. **Configuration binding and options validation are source generated** (`EnableConfigurationBindingGenerator`): no reflection at startup, and binding errors surface at build time.
+
+   > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q4): the binding generator cannot intercept a call inside the generic `AddYafOptions<T>`, so the call shape `AddYafOptions<T>("Section")` stays and binds with the configuration binder at run time, once at startup; a value that does not convert fails startup naming its key. Validation stays source generated (`[OptionsValidator]`).
 9. **No option weakens authentication.** There is no setting that accepts unsigned tokens or skips token validation; local runs use signed development tokens (`09-security.md` §3).
 
 ## 2. Configuration sections
@@ -45,6 +47,13 @@ Every section is documented in the package's article and in `docs/articles/confi
 
 Sections of packages planned for a later release (`Messaging:AzureServiceBus`, `Storage:AzureBlob`, `Privacy:Dsr`, `Ai`) are added with those packages.
 
+> **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q5) and the plan approved by the owner on 2026-12-04 (deviations 1, 5 and 6):
+>
+> - The generated reference is `docs/reference/configuration-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5).
+> - Row `Persistence`: the switch is `DisableRowLevelSecurity` (`Persistence:DisableRowLevelSecurity`), `false` by default, an unsafe option (`09-security.md` §9). What it changes is in `05-persistence.md` §4.
+> - Row `Security`: `SecurityOptions` is in `YAF.Application`, beside the unsafe-options check, which must also run in a host with `YAF.Http` and no `YAF.Infrastructure`.
+> - Row `Telemetry`: `Telemetry:LogBuffering` is bound by `YAF.Http` (`LogBufferingOptions`), since per-request buffering is HTTP's; `TelemetryOptions` in `YAF.Infrastructure` holds `Sampling`.
+
 Connection strings use `ConnectionStrings:<name>`; under Aspire they are injected by the AppHost. Three may exist per database:
 
 | Name | Role | Used by |
@@ -59,6 +68,8 @@ The migrator worker has its own connection string with the migrator role.
 
 - At Information level, once: the configuration **fingerprint** and a dump of effective options with every `[SecretData]` member masked and every member classified personal redacted. The dump is produced by the same redacting formatter as logs.
 - `dotnet run -- --yaf-check` (a host extension `RunYafChecksAndExit`) builds the container, runs all startup checks and exits with the result, without listening. CI uses it for each sample service ("the config that ships is valid").
+
+> **Amended 2026-12-05**, by the plan approved by the owner on 2026-12-04 (`specs/0020-configuration-observability/plan.md`, deviation 7): the host extension is `RunYafChecksAndExitAsync`. It returns the exit code (`Task<int>`) for the app to return from `Main` instead of ending the process: `if (args.Contains("--yaf-check")) return await app.RunYafChecksAndExitAsync();`.
 
 ## 4. Feature flags
 

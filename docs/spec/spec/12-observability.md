@@ -82,6 +82,8 @@ One `Meter` per package created through `IMeterFactory`. Names are lower-case do
 
 `docs/articles/telemetry-reference.md` lists every span, metric and log event id; it is generated from a registry (`TelemetryCatalog`) that the code uses for the names, so documentation cannot drift.
 
+> **Amended 2026-12-05**, by the plan approved by the owner on 2026-12-04 (`specs/0020-configuration-observability/plan.md`, deviation 1): the generated reference is `docs/reference/telemetry-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5).
+
 ## 6. Health
 
 Three endpoints (mapped by the app's service defaults; YAF contributes checks with tags):
@@ -111,3 +113,11 @@ The framework does not own an app's service defaults, but the solution template 
 - A consumer's and a job's log scope carry the system principal as `yaf.principal` and the pseudonymised user as `yaf.initiator`; the clear user id appears in no log record.
 - Health tests: liveness ignores a down database; readiness fails on it; a stalled heartbeat fails liveness; parked jobs degrade readiness.
 - The telemetry reference is generated and in sync (CI).
+
+> **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q1). M5 proves each item as far as its components exist; the rest is proved by the milestone that builds the component (`18-build-plan.md` §2):
+>
+> - Item 1: M5 proves the request, unit-of-work and domain-event spans, the correlation id and the absence of classified values; the integration event, its links and the job's span follow with M7 and M8.
+> - Item 2: M5 proves the security counter; the outbox counters come with M7, the jobs counters with M8, `yaf.audit.unsealed` with M6.
+> - Item 3: M5 proves the scope of a system actor with an initiator; a consumer's scope comes with M7, a job's with M8.
+> - Item 4: M5 proves liveness, readiness and a stalled heartbeat; parked jobs degrading readiness come with M8.
+> - Item 5: M5.
