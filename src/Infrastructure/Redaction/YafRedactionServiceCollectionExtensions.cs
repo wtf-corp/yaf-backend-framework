@@ -25,8 +25,8 @@ public static partial class YafRedactionServiceCollectionExtensions
     /// writes the value as its classification says: <c>[SecretData]</c> as <c>***</c>, <c>[SensitivePersonalData]</c> erased,
     /// <c>[PersonalData]</c> as <c>&lt;key id&gt;:&lt;base64 hash&gt;</c> (HMAC-SHA256 with the key of <see cref="RedactionOptions"/>),
     /// <c>[PublicData]</c> and <c>[InternalData]</c> as they are, and any other classification, an unknown or foreign one or a combination
-    /// included, erased. It replaces the erasing fallback of <c>AddYafApplication</c>; a provider of the host's own is kept. Calling it again
-    /// registers nothing twice.
+    /// included, erased. It replaces the erasing fallback of <c>AddYafApplication</c>; a provider of the host's own is kept. It also registers
+    /// an <see cref="IRedactingFormatter"/> that writes an object as JSON through the same provider. Calling it again registers nothing twice.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -61,6 +61,7 @@ public static partial class YafRedactionServiceCollectionExtensions
         services.AddYafOptions<RedactionOptions>(Section)
             .Validate(static options => options.Key is null || options.KeyId is not null, $"{Section}:KeyId must be set when {KeyKey} is set.");
         services.AddSingleton<RedactionPolicy>();
+        services.TryAddSingleton<IRedactingFormatter, RedactingFormatter>();
 
         // The only provider YAF.Application registers is its erasing fallback.
         var provider = services.LastOrDefault(descriptor => descriptor.ServiceType == typeof(IRedactorProvider) && !descriptor.IsKeyedService);
