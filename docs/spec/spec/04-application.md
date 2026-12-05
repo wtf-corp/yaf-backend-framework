@@ -97,6 +97,8 @@ Default pipeline, outermost first:
 
 > **Amended 2026-11-28**, by the owner's decision of 2026-11-28 (`specs/0013-thin-slice/plan.md`, deviation 18; recorded on issue #337): an unhandled exception is logged once, by the entry point that finally handles it, and the exception boundary rethrows it without logging (`12-observability.md` §1 rule 5). Over HTTP that is `YafExceptionHandler` (`08-http.md` §2); for the entry points that are not requests, the runtime that retries, parks or dead-letters them.
 
+> **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q6): row 3 reads as follows. A request is marked with `[Timeout(seconds)]`; `Yaf:Pipeline:DefaultTimeout` (`TimeSpan`, unset by default) sets the limit for unmarked requests, and unset means no limit for them. When the limit, not the caller, cancels the request, it fails with `core.request.timeout` (`Unavailable`, 503); a caller's cancellation passes as before.
+
 Rules:
 
 - Middleware are resolved per request from DI (scoped), are generic or request-specific, and MUST be safe to run twice (the unit of work may retry the inner part on a transient store failure).

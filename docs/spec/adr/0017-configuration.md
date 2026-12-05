@@ -1,6 +1,6 @@
 # ADR-0017 — Configuration
 
-> **Status** Accepted · **Date** 2026-11 · **Deciders** maintainers
+> **Status** Accepted; decision 2 superseded by ADR-0038 · **Date** 2026-11 · **Deciders** maintainers
 
 ## Context
 

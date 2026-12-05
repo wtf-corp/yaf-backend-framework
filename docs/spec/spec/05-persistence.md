@@ -124,6 +124,8 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
    - A test helper (`RowLevelSecurityAssert.AllTenantTablesProtected(db)`) queries `pg_class`/`pg_policies` and fails for a tenant-owned table without the policy; the service template includes it.
 
    > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q6): M4 builds no option `RowLevelSecurity`, so row-level security is always on. The switch `RowLevelSecurity = false` comes with M5, since a switch that weakens a control needs the unsafe-options registry of `09-security.md` §9.
+
+   > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q5): the switch is `Persistence:DisableRowLevelSecurity` (`PersistenceOptions.DisableRowLevelSecurity`), `false` by default, an unsafe option (`09-security.md` §9), in place of `RowLevelSecurity = true`. When `true`, the migrator's isolation check reports tenant tables without a policy as warnings instead of refusing to finish. Nothing else changes: the tenant settings are still sent, `yaf.bypass_rls` stays limited to cross-tenant elevation, so existing policies keep filtering, and the query filters of item 1 stay.
 3. **Database roles**, created and granted by the template's migrator:
 
    | Role | Used by | Rights |

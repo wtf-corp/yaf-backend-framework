@@ -72,6 +72,14 @@ This file orders the work for the software factory (ADR-0029) building the frame
 > - From `15` §5: `ApiKeyAttacks`, `AsyncIdentity`, `TransportSecurity`, `ErrorLeaks`, `LogLeaks`, `Limits`, `StartupGuards`, each with its milestone.
 > - The sample: `Registrations`, `DownloadSlides`, `ListSessionsAcrossMyTenants`, the `.http` files and the AppHost's development issuer (`16` §3, with their milestones).
 
+> **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q1; deviation 4). M5 proves the acceptance of `12` §9 and §6 as far as its components support it. Each remaining part goes to the milestone that builds its component:
+>
+> - From `12` §9: the integration event with its producer and consumer spans and links, the outbox counters and a consumer's log scope (M7); the job span, the jobs counters, a job's log scope and parked jobs degrading readiness (M8); `yaf.audit.unsealed` (M6). M5 proves the request, unit-of-work and domain-event part of the span tree, the security counter, the scope of a system actor with an initiator, and liveness and readiness.
+> - From `12` §6: readiness degraded by parked or lagging outbox and jobs (M7, M8), by unsealed audit rows and pending re-encryption (M6); "transport reachable" and "topology validated" (M7); readiness degraded by an optional dependency that is down or an open circuit (M9, with resilience).
+> - Feature flags (`10` §4) and resilience for outbound calls (`12` §7) go to M9.
+> - The heartbeat registry (`IHeartbeatRegistry`, `07` §4) and the liveness check move from M8 to M5; the hosted loops of M7 and M8 register with it.
+> - The switch that the amendment of 2026-12-04 calls `RowLevelSecurity = false` is `Persistence:DisableRowLevelSecurity` (decision log Q5; `05-persistence.md` §4).
+
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 
 Parallelism: within a milestone the orchestrator runs tickets in parallel worktrees when they do not depend on each other and their `touches` do not overlap. Independent packages (the two broker adapters, the two HTTP styles, the three optional adapters of M11) are the natural candidates, each against the conformance or parity suite, whose ticket comes first and blocks them. Tickets that touch a shared file (`Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder) run one after another.

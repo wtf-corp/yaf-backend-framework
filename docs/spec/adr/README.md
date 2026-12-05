@@ -35,6 +35,7 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0015](0015-identity-authentication-and-authorization.md) | Identity, authentication and authorization |
 | [0016](0016-observability.md) | Observability |
 | [0017](0017-configuration.md) | Configuration |
+| [0038](0038-options-binding-at-run-time.md) | Options are bound at run time inside the registration helper; supersedes the binding sentence of decision 2 of 0017 (Proposed) |
 | [0022](0022-governed-ai-use.md) | Governed AI use (package planned after 1.0) |
 
 ## Engineering
