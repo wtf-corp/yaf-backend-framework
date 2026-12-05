@@ -27,8 +27,8 @@ public static class YafOptionsServiceCollectionExtensions
     /// <param name="section">The configuration section to bind, such as <c>Outbox</c> or <c>Authorization:PrivilegeCache</c>.</param>
     /// <param name="reloadable">Whether the class takes a changed configuration value while the process runs; recorded in the
     /// <see cref="YafOptionsSection"/>. When <see langword="true"/>, <see cref="IOptionsMonitor{TOptions}"/> builds the value again each time
-    /// the configuration reloads; a reload that fails validation, or that the binder cannot convert, is logged with the section, never the
-    /// value, and rejected, and the previous value stays. Otherwise the value is fixed for the process.</param>
+    /// the configuration reloads; a reload that fails validation, or that the binder cannot convert, is logged with the failing keys, never
+    /// the value, and rejected, and the previous value stays. Otherwise the value is fixed for the process.</param>
     /// <returns>The options builder of <typeparamref name="TOptions"/>, for hand-written cross-field checks.</returns>
     /// <exception cref="InvalidOperationException">The assembly of <typeparamref name="TOptions"/> has no generated validator for it, or more
     /// than one. The message names the class.</exception>
@@ -51,13 +51,14 @@ public static class YafOptionsServiceCollectionExtensions
             new ConfigureNamedOptions<TOptions>(Options.DefaultName, options => provider.GetService<IConfiguration>()?.Bind(section, options)));
         services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IValidateOptions<TOptions>), validator));
         services.AddSingleton(new YafOptionsSection(typeof(TOptions), section, reloadable));
+        StartupChecks.Register(services);
         if (reloadable)
         {
             services.AddSingleton<IOptionsMonitor<TOptions>>(provider => new LastValidOptionsMonitor<TOptions>(
                 provider.GetRequiredService<IOptionsFactory<TOptions>>(), provider.GetService<IConfiguration>(), section, provider.GetService<ILoggerFactory>()));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IAsyncStartupValidator, LastValidOptionsMonitor<TOptions>.Starter>());
         }
 
-        StartupChecks.Register(services);
         return builder;
     }
 

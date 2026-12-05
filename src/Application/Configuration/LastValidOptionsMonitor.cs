@@ -1,4 +1,6 @@
+using System.Reflection;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -6,9 +8,10 @@ using Microsoft.Extensions.Primitives;
 
 namespace YAF.Application.Configuration;
 
-// The monitor of an options class registered with reloadable: true (10 §1 rule 6). It builds the value when it is created, which the startup
-// checks have validated, and builds it again each time the configuration reloads. A reload that fails validation, or that the binder cannot
-// convert, is logged with the section and rejected; the previous value stays. The failure's text can quote the value, so it is not logged.
+// The monitor of an options class registered with reloadable: true (10 §1 rule 6). Its Starter creates it while the host starts, after the
+// startup checks have validated the value, so no reload is missed; it builds the value again each time the configuration reloads. A reload
+// that fails validation, or that the binder cannot convert, is logged with the key of each failing member, or the section when no member is
+// named, and rejected; the previous value stays. The failure's text can quote the value, so it is not logged (12 §2).
 internal sealed partial class LastValidOptionsMonitor<TOptions> : IOptionsMonitor<TOptions>, IDisposable
     where TOptions : class
 {
@@ -53,7 +56,16 @@ internal sealed partial class LastValidOptionsMonitor<TOptions> : IOptionsMonito
         {
             options = _factory.Create(Options.DefaultName);
         }
-        catch (Exception exception) when (exception is OptionsValidationException or InvalidOperationException)
+        catch (OptionsValidationException exception)
+        {
+            foreach (var failure in exception.Failures)
+            {
+                Log.ReloadRejected(_logger, typeof(TOptions).FullName, KeyOf(failure));
+            }
+
+            return;
+        }
+        catch (InvalidOperationException)
         {
             Log.ReloadRejected(_logger, typeof(TOptions).FullName, _section);
             return;
@@ -67,6 +79,48 @@ internal sealed partial class LastValidOptionsMonitor<TOptions> : IOptionsMonito
         }
 
         listeners?.Invoke(options, Options.DefaultName);
+    }
+
+    // The generated validator leads each failure with the member's path, such as "Port: …" or "Inner.Port: …". Only a path whose every step
+    // is a public property of the options class is taken, so no other text of the failure reaches the log.
+    private string KeyOf(string failure)
+    {
+        var end = failure.IndexOf(": ", StringComparison.Ordinal);
+        if (end <= 0)
+        {
+            return _section;
+        }
+
+        var path = failure[..end].Split('.');
+        var type = typeof(TOptions);
+        foreach (var step in path)
+        {
+            type = type.GetProperty(step, BindingFlags.Public | BindingFlags.Instance)?.PropertyType;
+            if (type is null)
+            {
+                return _section;
+            }
+        }
+
+        return _section + ":" + string.Join(':', path);
+    }
+
+    /// <summary>Creates the monitor while the host starts; a value that fails here is reported by the startup checks, not again.</summary>
+    internal sealed class Starter(IServiceProvider services) : IAsyncStartupValidator
+    {
+        public Task ValidateAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                _ = services.GetRequiredService<IOptionsMonitor<TOptions>>();
+            }
+            catch (Exception exception) when (exception is OptionsValidationException or InvalidOperationException)
+            {
+                // StartupChecks has reported this failure and stops the start.
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class Subscription(LastValidOptionsMonitor<TOptions> monitor, Action<TOptions, string?> listener) : IDisposable

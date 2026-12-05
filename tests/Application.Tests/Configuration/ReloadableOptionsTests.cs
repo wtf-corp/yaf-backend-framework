@@ -31,8 +31,34 @@ public sealed class ReloadableOptionsTests
         monitor.CurrentValue.Port.Should().Be(StartPort);
         var logs = host.Services.GetFakeLogCollector();
         logs.GetSnapshot().Should().ContainSingle(record => record.Id.Name == "OptionsReloadRejected")
-            .Which.GetStructuredStateValue("ConfigurationKey").Should().Be(Section);
+            .Which.GetStructuredStateValue("ConfigurationKey").Should().Be(Section + ":Port");
         LogAssert.ContainsNo(logs, InvalidPort);
+    }
+
+    // The monitor is created while the host starts, so a reload before anything asks for it is not missed.
+    [Fact]
+    public async Task Reload_InvalidValueBeforeTheMonitorIsFirstResolved_KeepsTheStartValue()
+    {
+        using var host = await StartAsync(reloadable: true);
+
+        Reload(host, InvalidPort);
+
+        host.Services.GetRequiredService<IOptionsMonitor<ReloadableOptions>>().CurrentValue.Port.Should().Be(StartPort);
+        host.Services.GetFakeLogCollector().GetSnapshot().Should().ContainSingle(record => record.Id.Name == "OptionsReloadRejected");
+    }
+
+    [Fact]
+    public async Task Start_InvalidReloadableValue_IsReportedOnce()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddInMemoryCollection([new KeyValuePair<string, string?>(Section + ":Port", InvalidPort)]);
+        builder.Services.AddYafOptions<ReloadableOptions>(Section, reloadable: true);
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowExactlyAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith(Section + ":Port: ");
     }
 
     // The binder's message quotes the value it could not convert; the log must not carry it (12 §2).
