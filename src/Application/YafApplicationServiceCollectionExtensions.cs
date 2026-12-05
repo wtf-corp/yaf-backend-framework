@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -9,6 +10,7 @@ using YAF.Application.Input;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
 
 namespace YAF.Application;
@@ -53,6 +55,11 @@ public static class YafApplicationServiceCollectionExtensions
     /// It registers <see cref="StepUpOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the section
     /// <c>Auth:StepUp</c>: its lists are the values of the children of the keys <c>Auth:StepUp:RequiredAmr</c> and <c>Auth:StepUp:RequiredAcr</c>;
     /// without them, or without an <see cref="IConfiguration"/>, no step-up is required.
+    /// </para>
+    /// <para>
+    /// It registers <see cref="YafActivity"/> (a singleton) and, only when no <see cref="IRedactorProvider"/> is registered yet, an erasing fallback:
+    /// <c>Public</c> and <c>Internal</c> values pass as they are, every other classified value is erased. <c>AddYafRedaction</c> replaces it with YAF's
+    /// redaction policy.
     /// </para>
     /// </remarks>
     /// <param name="services">The application's services.</param>
@@ -105,6 +112,8 @@ public static class YafApplicationServiceCollectionExtensions
             services.TryAddScoped<IPermissionEvaluator, PermissionEvaluator>();
             AddPrivilegeCacheOptions(services);
             AddStepUpOptions(services);
+            services.TryAddSingleton<IRedactorProvider, ErasingRedactorProvider>();
+            services.TryAddSingleton<YafActivity>();
         }
 
         configure(new YafApplicationBuilder(services, registrations));
