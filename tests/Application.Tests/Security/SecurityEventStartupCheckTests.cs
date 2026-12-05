@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Security;
 
@@ -12,7 +13,7 @@ public sealed class SecurityEventStartupCheckTests
     {
         var start = () => StartingAsync(Bare(services => services.AddMetrics()));
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*ILoggerFactory*AddLogging()*").Which.Message.Should().NotContain("IMeterFactory");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*ILoggerFactory*AddLogging()*").Which.Message.Should().NotContain("IMeterFactory");
     }
 
     [Fact]
@@ -20,7 +21,7 @@ public sealed class SecurityEventStartupCheckTests
     {
         var start = () => StartingAsync(Bare(services => services.AddLogging()));
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*IMeterFactory*AddMetrics()*").Which.Message.Should().NotContain("ILoggerFactory");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*IMeterFactory*AddMetrics()*").Which.Message.Should().NotContain("ILoggerFactory");
     }
 
     [Fact]
@@ -28,7 +29,7 @@ public sealed class SecurityEventStartupCheckTests
     {
         var start = () => StartingAsync(Bare(_ => { }));
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*ILoggerFactory*AddLogging()*IMeterFactory*AddMetrics()*");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*ILoggerFactory*AddLogging()*IMeterFactory*AddMetrics()*");
     }
 
     [Fact]
@@ -36,7 +37,7 @@ public sealed class SecurityEventStartupCheckTests
     {
         var start = () => StartingAsync(Bare(services => services.AddLogging().AddMetrics().AddSingleton<ISecurityEventSink>(new OwnSink())));
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*ISecurityEventSink*AddYafInfrastructure()*");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*ISecurityEventSink*AddYafInfrastructure()*");
     }
 
     [Fact]
@@ -66,13 +67,13 @@ public sealed class SecurityEventStartupCheckTests
         return services.AddYafApplication(_ => { });
     }
 
-    /// <summary>Runs <c>StartingAsync</c> of every lifecycle service, as a host does before it starts any hosted service.</summary>
+    /// <summary>Runs every startup validator, as a host does before it starts any hosted service.</summary>
     private static async Task StartingAsync(IServiceCollection services)
     {
         using var provider = services.BuildServiceProvider();
-        foreach (var service in provider.GetServices<IHostedService>().OfType<IHostedLifecycleService>())
+        foreach (var validator in provider.GetServices<IAsyncStartupValidator>())
         {
-            await service.StartingAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            await validator.ValidateAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
     }
 

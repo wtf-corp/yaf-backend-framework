@@ -2,7 +2,6 @@ using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
@@ -83,10 +82,10 @@ public static class YafApplicationServiceCollectionExtensions
         {
             registrations = new ApplicationRegistrations();
             services.AddSingleton(registrations);
-            services.AddSingleton<IHostedService>(new HandlerStartupCheck(registrations));
-            services.AddSingleton<IHostedService>(new MarkupStartupCheck(registrations));
-            services.AddSingleton<IHostedService, ErrorCatalogStartupCheck>();
-            services.AddSingleton<IHostedService, SecurityEventStartupCheck>();
+            services.AddSingleton<IStartupCheck>(new HandlerStartupCheck(registrations));
+            services.AddSingleton<IStartupCheck>(new MarkupStartupCheck(registrations));
+            services.AddSingleton<IStartupCheck, ErrorCatalogStartupCheck>();
+            services.AddSingleton<IStartupCheck, SecurityEventStartupCheck>();
             StartupChecks.Register(services);
             services.TryAddScoped<ISecurityEventRecorder, DefaultSecurityEventRecorder>();
             services.TryAddScoped<ExecutionContextScope>();

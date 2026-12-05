@@ -6,7 +6,9 @@ using System.Runtime.Loader;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application;
+using YAF.Application.Configuration;
 using YAF.Application.Errors;
 using YAF.Core.Results;
 
@@ -96,19 +98,31 @@ public sealed class ErrorCatalogStartupTests
     {
         using var host = BuildHost(source);
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
-        return (await start.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(false)).Which.Message;
+        return (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(false)).Which.Message;
     }
 
-    /// <summary>Calls the catalogue check's <c>StartAsync</c>, which must not fail, then its <c>StartingAsync</c>, which must.</summary>
+    /// <summary>Calls <c>StartAsync</c> of every hosted service, which must not fail, then the startup validators, which must.</summary>
     private static async Task<string> StartAloneThenStartingFailureAsync(IErrorCatalogAssemblySource source)
     {
         using var host = BuildHost(source);
-        var check = host.Services.GetServices<IHostedService>().OfType<ErrorCatalogStartupCheck>().Single();
-        var start = () => check.StartAsync(TestContext.Current.CancellationToken);
-        var starting = () => check.StartingAsync(TestContext.Current.CancellationToken);
+        host.Services.GetServices<IStartupCheck>().OfType<ErrorCatalogStartupCheck>().Should().ContainSingle();
+        var start = async () =>
+        {
+            foreach (var service in host.Services.GetServices<IHostedService>())
+            {
+                await service.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            }
+        };
+        var starting = async () =>
+        {
+            foreach (var validator in host.Services.GetServices<IAsyncStartupValidator>())
+            {
+                await validator.ValidateAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            }
+        };
 
         await start.Should().NotThrowAsync().ConfigureAwait(false);
-        return (await starting.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(false)).Which.Message;
+        return (await starting.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(false)).Which.Message;
     }
 
     /// <summary>A host with the application layer and no handlers; <paramref name="source"/>, if given, replaces the default assembly source.</summary>

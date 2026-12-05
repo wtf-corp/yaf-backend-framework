@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Errors;
 using YAF.Application.Registration;
@@ -24,7 +25,7 @@ public sealed class StartupCheckOrderTests
 
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*more than one handler registry*");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*more than one handler registry*");
         earlier.Started.Should().BeFalse();
     }
 
@@ -39,8 +40,28 @@ public sealed class StartupCheckOrderTests
 
         var start = () => host.StartAsync(TestContext.Current.CancellationToken);
 
-        (await start.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*core.uninitialised*First*Second*");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).WithMessage("*core.uninitialised*First*Second*");
         earlier.Started.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Start_MissingHandlerAndDuplicateErrorCode_ReportsBoth()
+    {
+        using var host = BuildHost(new StartRecorder(), services =>
+        {
+            var registrations = (ApplicationRegistrations)services
+                .Single(descriptor => descriptor.ServiceType == typeof(ApplicationRegistrations)).ImplementationInstance!;
+            registrations.Add(new HandBuiltRegistry([typeof(PingQuery)], []));
+            services.Replace(ServiceDescriptor.Singleton<IErrorCatalogProvider>(new FixedCatalog(
+                new ErrorCatalogEntry(CoreErrors.Uninitialised, "First"),
+                new ErrorCatalogEntry(CoreErrors.Uninitialised, "Second"))));
+        });
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        (await start.Should().ThrowExactlyAsync<OptionsValidationException>()).Which.Failures.Should().SatisfyRespectively(
+            failure => failure.Should().Match($"*{typeof(PingQuery).FullName}*no handler*"),
+            failure => failure.Should().Match("*core.uninitialised*First*Second*"));
     }
 
     /// <summary>A host with <paramref name="earlier"/> registered before the application layer, then <paramref name="arrange"/> applied.</summary>

@@ -1,4 +1,5 @@
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using YAF.Application.Configuration;
 
 namespace YAF.Application.Errors;
 
@@ -7,24 +8,19 @@ namespace YAF.Application.Errors;
 /// across its assemblies (<c>03</c> §2.1, §5 item 3). Reports every such code together.
 /// </summary>
 /// <remarks>
-/// It checks in <see cref="StartingAsync"/>, which the host calls on every lifecycle service before it starts any hosted service, so that the
-/// host fails before a hosted service registered earlier starts.
+/// It runs with every other <see cref="IStartupCheck"/> before any hosted service starts, so that the host fails before a hosted service
+/// registered earlier starts and reports every failed check together (<c>10</c> §1 rule 3). It resolves the catalogue when it runs, so that
+/// a catalogue that cannot be built (an assembly naming a type that is no error registry) is reported with the other failures.
 /// </remarks>
-internal sealed class ErrorCatalogStartupCheck(IErrorCatalogProvider catalog) : IHostedLifecycleService
+internal sealed class ErrorCatalogStartupCheck(IServiceProvider services) : IStartupCheck
 {
-    public Task StartingAsync(CancellationToken cancellationToken) => Check();
+    public string Name => "error-catalog";
 
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(Check());
 
-    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private Task Check()
+    private StartupCheckResult Check()
     {
-        var problems = catalog.Errors
+        var problems = services.GetRequiredService<IErrorCatalogProvider>().Errors
             .GroupBy(entry => entry.Descriptor.Code, StringComparer.Ordinal)
             .Where(group => group.Count() > 1)
             .Select(group => $"Error code {group.Key} is declared by more than one type: "
@@ -33,9 +29,7 @@ internal sealed class ErrorCatalogStartupCheck(IErrorCatalogProvider catalog) : 
             .Order(StringComparer.Ordinal)
             .ToList();
         return problems.Count == 0
-            ? Task.CompletedTask
-            : throw new InvalidOperationException(string.Join(Environment.NewLine, problems));
+            ? StartupCheckResult.Ok()
+            : StartupCheckResult.Failed(string.Join(Environment.NewLine, problems));
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

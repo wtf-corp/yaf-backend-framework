@@ -1,5 +1,5 @@
 using System.Reflection;
-using Microsoft.Extensions.Hosting;
+using YAF.Application.Configuration;
 using YAF.Application.Registration;
 
 namespace YAF.Application.Input;
@@ -10,23 +10,16 @@ namespace YAF.Application.Input;
 /// such member together.
 /// </summary>
 /// <remarks>
-/// It checks in <see cref="StartingAsync"/>, as <see cref="HandlerStartupCheck"/> does, so that the host fails before any hosted service starts.
+/// It runs with every other <see cref="IStartupCheck"/>, as <see cref="HandlerStartupCheck"/> does, so that the host fails before any hosted
+/// service starts.
 /// </remarks>
-internal sealed class MarkupStartupCheck(ApplicationRegistrations registrations) : IHostedLifecycleService
+internal sealed class MarkupStartupCheck(ApplicationRegistrations registrations) : IStartupCheck
 {
-    public Task StartingAsync(CancellationToken cancellationToken) => Check();
+    public string Name => "markup";
 
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(Check());
 
-    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private Task Check()
+    private StartupCheckResult Check()
     {
         var problems = registrations.Registries
             .SelectMany(registry => registry.DeclaredRequests)
@@ -37,8 +30,8 @@ internal sealed class MarkupStartupCheck(ApplicationRegistrations registrations)
             .Order(StringComparer.Ordinal)
             .ToList();
         return problems.Count == 0
-            ? Task.CompletedTask
-            : throw new InvalidOperationException(string.Join(Environment.NewLine, problems));
+            ? StartupCheckResult.Ok()
+            : StartupCheckResult.Failed(string.Join(Environment.NewLine, problems));
     }
 
     /// <summary>The dotted paths of the <see cref="MarkupAttribute"/> members of <paramref name="type"/> and of the types its members hold.</summary>

@@ -1,7 +1,7 @@
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Configuration;
 
 namespace YAF.Application.Security;
 
@@ -10,22 +10,14 @@ namespace YAF.Application.Security;
 /// <see cref="ILoggerFactory"/> or an <see cref="IMeterFactory"/>, or registers an <see cref="ISecurityEventSink"/> while the default recorder,
 /// which calls no sink, is the one registered. Reports every such problem together.
 /// </summary>
-/// <remarks>It checks in <see cref="StartingAsync"/>, before any hosted service starts, as <c>HandlerStartupCheck</c> does.</remarks>
-internal sealed class SecurityEventStartupCheck(IServiceProviderIsService services, IServiceScopeFactory scopes) : IHostedLifecycleService
+/// <remarks>It runs with every other <see cref="IStartupCheck"/> before any hosted service starts, as <c>HandlerStartupCheck</c> does.</remarks>
+internal sealed class SecurityEventStartupCheck(IServiceProviderIsService services, IServiceScopeFactory scopes) : IStartupCheck
 {
-    public Task StartingAsync(CancellationToken cancellationToken) => Check();
+    public string Name => "security-events";
 
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(Check());
 
-    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private Task Check()
+    private StartupCheckResult Check()
     {
         var problems = new List<string>();
         if (!services.IsService(typeof(ILoggerFactory)))
@@ -45,8 +37,8 @@ internal sealed class SecurityEventStartupCheck(IServiceProviderIsService servic
         }
 
         return problems.Count == 0
-            ? Task.CompletedTask
-            : throw new InvalidOperationException(string.Join(Environment.NewLine, problems));
+            ? StartupCheckResult.Ok()
+            : StartupCheckResult.Failed(string.Join(Environment.NewLine, problems));
     }
 
     private bool RecorderIsDefault()

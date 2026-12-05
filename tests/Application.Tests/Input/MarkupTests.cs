@@ -1,6 +1,7 @@
 using Application.Tests.Registration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Input;
 using YAF.Core.Results;
@@ -18,7 +19,7 @@ public sealed class MarkupTests
 
         var start = () => host.StartAsync(Ct);
 
-        await start.Should().ThrowAsync<InvalidOperationException>();
+        await start.Should().ThrowAsync<OptionsValidationException>();
     }
 
     [Fact]
@@ -28,7 +29,7 @@ public sealed class MarkupTests
 
         var start = () => host.StartAsync(Ct);
 
-        (await start.Should().ThrowAsync<InvalidOperationException>())
+        (await start.Should().ThrowAsync<OptionsValidationException>())
             .WithMessage($"*{typeof(WriteAbstractCommand).FullName}*Abstract*YAF.Markup.HtmlSanitizer*");
     }
 
@@ -39,7 +40,7 @@ public sealed class MarkupTests
 
         var start = () => host.StartAsync(Ct);
 
-        (await start.Should().ThrowAsync<InvalidOperationException>())
+        (await start.Should().ThrowAsync<OptionsValidationException>())
             .WithMessage($"*{typeof(UpdateSpeakersCommand).FullName}*Speakers.Bio*");
     }
 
@@ -50,7 +51,7 @@ public sealed class MarkupTests
 
         var start = () => host.StartAsync(Ct);
 
-        (await start.Should().ThrowAsync<InvalidOperationException>())
+        (await start.Should().ThrowAsync<OptionsValidationException>())
             .WithMessage($"*{typeof(AddNoteCommand).FullName}*member Body,*");
     }
 
@@ -61,7 +62,7 @@ public sealed class MarkupTests
 
         var start = () => host.StartAsync(Ct);
 
-        (await start.Should().ThrowAsync<InvalidOperationException>())
+        (await start.Should().ThrowAsync<OptionsValidationException>())
             .WithMessage("*Guests.Bio*Host.Bio*");
     }
 
