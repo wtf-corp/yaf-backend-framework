@@ -1,5 +1,4 @@
 using System.Reflection;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,13 +22,13 @@ internal sealed partial class LastValidOptionsMonitor<TOptions> : IOptionsMonito
     private TOptions _current;
     private Action<TOptions, string?>? _listeners;
 
-    public LastValidOptionsMonitor(IOptionsFactory<TOptions> factory, IConfiguration? configuration, string section, ILoggerFactory? loggerFactory)
+    public LastValidOptionsMonitor(IOptionsFactory<TOptions> factory, Func<IChangeToken>? reloadToken, string section, ILoggerFactory? loggerFactory)
     {
         _factory = factory;
         _section = section;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger("YAF.Application.Configuration.LastValidOptionsMonitor");
         _current = factory.Create(Options.DefaultName);
-        _reloads = configuration is null ? null : ChangeToken.OnChange(() => configuration.GetReloadToken(), Reload);
+        _reloads = reloadToken is null ? null : ChangeToken.OnChange(reloadToken, Reload);
     }
 
     public TOptions CurrentValue => Volatile.Read(ref _current);

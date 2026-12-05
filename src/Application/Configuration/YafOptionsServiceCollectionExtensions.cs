@@ -55,7 +55,8 @@ public static class YafOptionsServiceCollectionExtensions
         if (reloadable)
         {
             services.AddSingleton<IOptionsMonitor<TOptions>>(provider => new LastValidOptionsMonitor<TOptions>(
-                provider.GetRequiredService<IOptionsFactory<TOptions>>(), provider.GetService<IConfiguration>(), section, provider.GetService<ILoggerFactory>()));
+                provider.GetRequiredService<IOptionsFactory<TOptions>>(),
+                provider.GetService<IConfiguration>() is { } configuration ? configuration.GetReloadToken : null, section, provider.GetService<ILoggerFactory>()));
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IAsyncStartupValidator, LastValidOptionsMonitor<TOptions>.Starter>());
         }
 
