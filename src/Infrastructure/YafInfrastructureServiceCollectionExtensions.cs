@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using YAF.Application.Security;
+using YAF.Infrastructure.Configuration;
 using YAF.Infrastructure.Redaction;
 using YAF.Infrastructure.Security;
 
@@ -14,7 +16,11 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// as the default recorder of <c>AddYafApplication</c> does, and then hands the completed event to every registered
     /// <see cref="ISecurityEventSink"/>. It replaces the default recorder; a recorder of the host's
     /// own is kept. It registers YAF's redaction policy with <see cref="YafRedactionServiceCollectionExtensions.AddYafRedaction"/>, so a host
-    /// started outside Development needs <c>Redaction:Hmac:Key</c>. Calling it again registers nothing twice.
+    /// started outside Development needs <c>Redaction:Hmac:Key</c>. When the host starts, after its startup checks, it logs once at Information
+    /// the configuration fingerprint (event <c>ConfigurationFingerprint</c>) and the effective options of every section registered through
+    /// <c>AddYafOptions</c> (event <c>EffectiveOptions</c>), written by the redacting formatter: a <c>[SecretData]</c> member masked, a
+    /// personal one redacted, an unclassified string erased. Changing a secret does not change the fingerprint. Calling it again registers
+    /// nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -41,6 +47,7 @@ public static class YafInfrastructureServiceCollectionExtensions
         }
 
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupDiagnostics>());
         return services.AddYafRedaction();
     }
 }
