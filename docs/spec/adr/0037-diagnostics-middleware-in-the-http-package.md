@@ -1,6 +1,6 @@
 # ADR-0037 — ASP.NET Core diagnostics middleware in the HTTP package
 
-> **Status** Proposed
+> **Status** Proposed; guidance on experimental diagnostics superseded in part by ADR-0039
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0003, the row `YAF.Http` of its allow-list for core packages, which this ADR extends
