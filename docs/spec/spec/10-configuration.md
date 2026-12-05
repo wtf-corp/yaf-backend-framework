@@ -19,7 +19,7 @@ services.AddYafOptions<OutboxOptions>("Outbox");
 7. **Pluggable providers use keyed services.** `Messaging:Transport`, `Storage:Provider`, `Encryption:KeyProvider` name a key; each adapter registers itself under its key; a missing registration is a startup failure naming the package to reference.
 8. **Configuration binding and options validation are source generated** (`EnableConfigurationBindingGenerator`): no reflection at startup, and binding errors surface at build time.
 
-   > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q4): the binding generator cannot intercept a call inside the generic `AddYafOptions<T>`, so the call shape `AddYafOptions<T>("Section")` stays and binds with the configuration binder at run time, once at startup; a value that does not convert fails startup naming its key. Validation stays source generated (`[OptionsValidator]`).
+   > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q4): the binding generator cannot intercept a call inside the generic `AddYafOptions<T>`, so the call shape `AddYafOptions<T>("Section")` stays and binds with the configuration binder at run time, once at startup; a value that does not convert fails startup naming its key. Validation stays source generated (`[OptionsValidator]`). ADR-0017 decision 2 is amended the same way.
 9. **No option weakens authentication.** There is no setting that accepts unsigned tokens or skips token validation; local runs use signed development tokens (`09-security.md` §3).
 
 ## 2. Configuration sections

@@ -75,7 +75,7 @@ This file orders the work for the software factory (ADR-0029) building the frame
 > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q1; deviation 4). M5 proves the acceptance of `12` §9 and §6 as far as its components support it. Each remaining part goes to the milestone that builds its component:
 >
 > - From `12` §9: the integration event with its producer and consumer spans and links, the outbox counters and a consumer's log scope (M7); the job span, the jobs counters, a job's log scope and parked jobs degrading readiness (M8); `yaf.audit.unsealed` (M6). M5 proves the request, unit-of-work and domain-event part of the span tree, the security counter, the scope of a system actor with an initiator, and liveness and readiness.
-> - From `12` §6: readiness degraded by parked or lagging outbox and jobs (M7, M8), by unsealed audit rows and pending re-encryption (M6), and "topology validated" (M7).
+> - From `12` §6: readiness degraded by parked or lagging outbox and jobs (M7, M8), by unsealed audit rows and pending re-encryption (M6); "transport reachable" and "topology validated" (M7); readiness degraded by an optional dependency that is down or an open circuit (M9, with resilience).
 > - Feature flags (`10` §4) and resilience for outbound calls (`12` §7) go to M9.
 > - The heartbeat registry (`IHeartbeatRegistry`, `07` §4) and the liveness check move from M8 to M5; the hosted loops of M7 and M8 register with it.
 
