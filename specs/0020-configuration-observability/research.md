@@ -58,6 +58,15 @@ From the XML documentation of the 11.0.1 packages:
 - Per-request buffering (`AddPerIncomingRequestBuffer`) is in `Microsoft.AspNetCore.Diagnostics.Middleware`, not in `Microsoft.Extensions.Telemetry` ([log buffering](https://learn.microsoft.com/dotnet/core/extensions/log-buffering), [source](https://source.dot.net/Microsoft.AspNetCore.Diagnostics.Middleware/Buffering/PerIncomingRequestLoggingBuilderExtensions.cs.html)), and so is `RequestPathParameterRedactionMode`, which `12` §2 rule 9 names. Trace-based sampling is `builder.Logging.AddTraceBasedSampler()` ([log sampling](https://learn.microsoft.com/dotnet/core/extensions/log-sampling)).
 - `Microsoft.Extensions.Diagnostics.Testing`: `FakeLogCollector`, `FakeLogRecord`, `FakeLogger`, `FakeLoggerProvider`, `AddFakeLogging`, `MetricCollector<T>`, `CollectedMeasurement<T>`.
 
+Checked in the 11.0.1 packages in the local NuGet cache, for ADR-0039 and ADR-0040:
+
+- `Microsoft.AspNetCore.Diagnostics.Middleware` 11.0.1, `lib/net11.0/Microsoft.AspNetCore.Diagnostics.Middleware.dll`: both overloads of `HttpLoggingServiceCollectionExtensions.AddHttpLoggingRedaction` and the type `LoggingRedactionOptions` carry `[Experimental("EXTEXP0013")]`. Read from the assembly's metadata with `System.Reflection.Metadata`; the XML documentation does not mention it.
+- Same assembly, same check (the assembly, its types, methods, properties, fields and events): `[Experimental("EXTEXP0003")]` is on the property `PerRequestLogBufferingOptions.IncludeScopes`, and on no other member of the assembly.
+- `Microsoft.Extensions.Telemetry.Abstractions` 11.0.1, `buildTransitive/net8.0/Microsoft.Extensions.Telemetry.Abstractions.props` (the same in `net6.0`): sets `DisableMicrosoftExtensionsLoggingSourceGenerator` to `true`.
+- Same package, `buildTransitive/net8.0/Microsoft.Extensions.Telemetry.Abstractions.targets` (the same in `net6.0`; `net462` has a targets file only): when that property is `true`, a target running after `ResolveReferences` removes every analyzer whose assembly is `Microsoft.Extensions.Logging.Generators` or whose package is `Microsoft.Extensions.Logging.Abstractions`.
+- Same file: its comment says that when the runtime's generator is not removed, the build fails with error CS0757.
+- Same package, `analyzers/dotnet/cs/Microsoft.Gen.Logging.dll`: the generator that takes over.
+
 ## 6. Activity sources, meters and health checks
 
 - `System.Diagnostics.ActivitySourceOptions` (`Name`, `Version`, `Tags`, `TelemetrySchemaUrl`) and `System.Diagnostics.Metrics.MeterOptions` (`Name`, `Version`, `Tags`, `Scope`, `TelemetrySchemaUrl`) are in the 11.0 reference pack (`System.Diagnostics.DiagnosticSource.xml`), so each package's source and meter can carry the schema URL that `12` §4 asks for.

@@ -4,8 +4,11 @@ using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Context;
 using YAF.Application.Errors;
+using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
+using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Domain;
@@ -21,7 +24,8 @@ namespace YAF.Persistence.EfCore.UnitOfWork;
 /// </summary>
 /// <remarks>
 /// A retried attempt first clears the context's change tracker and the aggregate tracker. Runs in an activity <c>yaf.uow</c> of source
-/// <c>YAF.Persistence.EfCore</c> with <c>yaf.uow.retries</c> and <c>yaf.uow.domain_events</c>, and counts retries in
+/// <c>YAF.Persistence.EfCore</c> with <c>yaf.uow.retries</c>, <c>yaf.uow.domain_events</c> and, when there is an execution context, its
+/// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c>, and counts retries in
 /// <c>yaf.uow.retries</c> (<c>12</c> §4–5).
 /// </remarks>
 /// <typeparam name="TContext">The unit-of-work context of the service.</typeparam>
@@ -35,6 +39,8 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
     private readonly IAggregateTracker _tracker;
     private readonly IDomainEventPublisher _publisher;
     private readonly ILogger<EfUnitOfWork<TContext>> _logger;
+    private readonly YafActivity _yafActivity;
+    private readonly IExecutionContextAccessor _accessor;
     private readonly Meter _meter;
     private readonly Counter<long> _retries;
 
@@ -43,21 +49,31 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         IAggregateTracker tracker,
         IDomainEventPublisher publisher,
         ILogger<EfUnitOfWork<TContext>> logger,
-        IMeterFactory meterFactory)
+        IMeterFactory meterFactory,
+        YafActivity yafActivity,
+        IExecutionContextAccessor accessor)
     {
         _db = db;
         _tracker = tracker;
         _publisher = publisher;
         _logger = logger;
+        _yafActivity = yafActivity;
+        _accessor = accessor;
         _meter = UnitOfWorkTelemetry.CreateMeter(meterFactory);
-        _retries = _meter.CreateCounter<long>("yaf.uow.retries", description: "Units of work retried after a transient store failure.");
+        _retries = _meter.CreateCounter<long>(
+            TelemetryCatalog.UnitOfWorkRetriesMetric, description: "Units of work retried after a transient store failure.");
     }
 
     public async ValueTask<TResult> ExecuteAsync<TResult>(Func<CancellationToken, ValueTask<TResult>> work, CancellationToken ct)
         where TResult : IResult
     {
         ArgumentNullException.ThrowIfNull(work);
-        using var activity = UnitOfWorkTelemetry.Source.StartActivity("yaf.uow", ActivityKind.Internal);
+        using var activity = UnitOfWorkTelemetry.Source.StartActivity(TelemetryCatalog.UnitOfWorkSpan, ActivityKind.Internal);
+        if (activity is not null)
+        {
+            TagContext();
+        }
+
         var attempt = new Attempt();
         try
         {
@@ -85,6 +101,26 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         {
             activity?.SetTag("yaf.uow.retries", attempt.Number - 1);
             activity?.SetTag("yaf.uow.domain_events", attempt.DomainEvents);
+        }
+    }
+
+    // Tags the span with the correlation id and the tenant of the execution context, as Internal values; without a context, with neither.
+    private void TagContext()
+    {
+        IExecutionContext context;
+        try
+        {
+            context = _accessor.Current;
+        }
+        catch (MissingExecutionContextException)
+        {
+            return;
+        }
+
+        _yafActivity.SetTag("yaf.correlation_id", context.CorrelationId.ToString(), YafTaxonomy.Internal);
+        if (context.TenantId is { } tenant)
+        {
+            _yafActivity.SetTag("yaf.tenant_id", tenant.ToString(), YafTaxonomy.Internal);
         }
     }
 

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace YAF.Application.Authorization;
 
 /// <summary>
@@ -24,5 +26,6 @@ public sealed class PrivilegeCacheOptions
     /// Gets or sets how many principal and tenant pairs the cache holds (key <c>Authorization:PrivilegeCache:MaxEntries</c>). When it is
     /// full, the oldest entry goes. The default is 10 000; a value that is not a whole number of at least 1 fails startup.
     /// </summary>
+    [Range(1, int.MaxValue)]
     public int MaxEntries { get; set; } = 10_000;
 }

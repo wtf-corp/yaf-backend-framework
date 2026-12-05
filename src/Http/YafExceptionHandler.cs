@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Telemetry;
 using YAF.Core.Results;
 
 namespace YAF.Http;
@@ -38,7 +39,7 @@ internal sealed partial class YafExceptionHandler(IProblemDetailsMapper mapper, 
 
     private static partial class Log
     {
-        [LoggerMessage(EventId = 3001, EventName = "Unhandled", Level = LogLevel.Error, Message = "Unhandled {ExceptionType} in trace {TraceId}")]
+        [LoggerMessage(EventId = TelemetryCatalog.Unhandled, EventName = nameof(TelemetryCatalog.Unhandled), Level = LogLevel.Error, Message = "Unhandled {ExceptionType} in trace {TraceId}")]
         public static partial void Unhandled(ILogger logger, string exceptionType, string traceId, Exception exception);
     }
 }

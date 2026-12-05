@@ -53,7 +53,7 @@ YAF.Application.Pipeline.QueryTransactionMiddleware<TRequest, TResult>.QueryTran
 YAF.Application.Pipeline.RequestDelegate<TResult>
 YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>
 YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
-YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>.TelemetryMiddleware(Microsoft.Extensions.Logging.ILogger<YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>!>! logger, System.Diagnostics.Metrics.IMeterFactory! meterFactory) -> void
+YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>.TelemetryMiddleware(Microsoft.Extensions.Logging.ILogger<YAF.Application.Pipeline.TelemetryMiddleware<TRequest, TResult>!>! logger, System.Diagnostics.Metrics.IMeterFactory! meterFactory, YAF.Application.Telemetry.YafActivity! yafActivity, YAF.Application.Context.IExecutionContextAccessor! accessor) -> void
 YAF.Application.Pipeline.UnitOfWorkMiddleware<TRequest, TResult>
 YAF.Application.Pipeline.UnitOfWorkMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 YAF.Application.Pipeline.UnitOfWorkMiddleware<TRequest, TResult>.UnitOfWorkMiddleware(YAF.Application.UnitOfWork.IUnitOfWork! unitOfWork) -> void
@@ -381,3 +381,54 @@ YAF.Application.Configuration.StartupCheckResult.IsSuccess.get -> bool
 YAF.Application.Configuration.StartupCheckResult.Message.get -> string?
 static YAF.Application.Configuration.YafCheckHostExtensions.RunYafChecksAndExitAsync(this Microsoft.Extensions.Hosting.IHost! host, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 YAF.Application.Configuration.YafCheckHostExtensions
+const YAF.Application.Telemetry.TelemetryCatalog.ApplicationSource = "YAF.Application" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.AuthnFailed = 3002 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.AuthzDecisionsMetric = "yaf.authz.decisions" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.ConfigurationFingerprint = 5002 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.DepthExceeded = 2002 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.DomainEventSpan = "yaf.domain_event" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.EffectiveOptions = 5003 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.Failed = 1003 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.Handled = 1002 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.Handling = 1001 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.InfrastructureSource = "YAF.Infrastructure" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.Migrated = 2003 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.MigrationCancelled = 2005 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.MigrationFailed = 2004 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.OptionsInvalid = 1101 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.OptionsReloadRejected = 1006 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.Payload = 1004 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.PersistenceEfCoreSource = "YAF.Persistence.EfCore" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.RedactionKeyGenerated = 5001 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.RequestDurationMetric = "yaf.request.duration" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.RequestSpan = "yaf.request" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.Retry = 2001 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.RowLevelSecurityNotEnforced = 2006 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.SchemaUrl = "https://opentelemetry.io/schemas/1.37.0" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.Security = "YAF.Security" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.SecurityEventCritical = 4003 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.SecurityEventInformation = 4001 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.SecurityEventsMetric = "yaf.security.events" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.SecurityEventWarning = 4002 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.SinkFailed = 4004 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.StartupCheckFailed = 1005 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.Unhandled = 3001 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.UnitOfWorkRetriesMetric = "yaf.uow.retries" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.UnitOfWorkSpan = "yaf.uow" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.UnsafeOptionActive = 1007 -> int
+override YAF.Application.Telemetry.TelemetryCatalogEntry.ToString() -> string!
+static YAF.Application.Telemetry.TelemetryCatalog.All.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Telemetry.TelemetryCatalogEntry!>!
+static YAF.Application.Telemetry.TelemetryCatalog.EventIdRanges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, (int First, int Last)>!
+YAF.Application.Telemetry.TelemetryCatalog
+YAF.Application.Telemetry.TelemetryCatalogEntry
+YAF.Application.Telemetry.TelemetryCatalogEntry.EventId.get -> int
+YAF.Application.Telemetry.TelemetryCatalogEntry.Instrument.get -> string?
+YAF.Application.Telemetry.TelemetryCatalogEntry.Kind.get -> string!
+YAF.Application.Telemetry.TelemetryCatalogEntry.Name.get -> string!
+YAF.Application.Telemetry.TelemetryCatalogEntry.Owner.get -> string!
+YAF.Application.Telemetry.TelemetryCatalogEntry.Unit.get -> string?
+YAF.Application.Telemetry.IRedactingFormatter
+YAF.Application.Telemetry.IRedactingFormatter.Format(object! value) -> string!
+YAF.Application.Telemetry.YafActivity
+YAF.Application.Telemetry.YafActivity.SetTag(string! name, object? value, Microsoft.Extensions.Compliance.Classification.DataClassification classification) -> void
+YAF.Application.Telemetry.YafActivity.YafActivity(Microsoft.Extensions.Compliance.Redaction.IRedactorProvider! redactors) -> void

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
+using YAF.Application.Telemetry;
 
 namespace YAF.Application.Configuration;
 
@@ -133,10 +134,10 @@ internal sealed partial class LastValidOptionsMonitor<TOptions> : IOptionsMonito
         }
     }
 
-    // Event id 1006 of YAF.Application's range, allocated to this event by plan 0020; TelemetryCatalog lists it once it exists (T11).
     private static partial class Log
     {
-        [LoggerMessage(EventId = 1006, EventName = "OptionsReloadRejected", Level = LogLevel.Error,
+        [LoggerMessage(EventId = TelemetryCatalog.OptionsReloadRejected, EventName = nameof(TelemetryCatalog.OptionsReloadRejected),
+            Level = LogLevel.Error,
             Message = "Reload of options {OptionsType} was rejected at {ConfigurationKey}; the previous value stays")]
         public static partial void ReloadRejected(ILogger logger, string? optionsType, string configurationKey);
     }

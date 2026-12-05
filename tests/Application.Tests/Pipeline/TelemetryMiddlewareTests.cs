@@ -1,7 +1,11 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Context;
 using YAF.Application.Pipeline;
+using YAF.Application.Telemetry;
+using YAF.Core.Ids;
 using YAF.Core.Results;
+using YAF.Testing;
 
 namespace Application.Tests.Pipeline;
 
@@ -11,6 +15,8 @@ public sealed class TelemetryMiddlewareTests : IDisposable
 
     private readonly TelemetryCapture _capture = new();
     private readonly RecordingLogger<TelemetryMiddleware<RenameSpeakerCommand, Result>> _log = new();
+    private readonly YafActivity _yafActivity = new(new ErasingRedactorProvider());
+    private IExecutionContextAccessor _accessor = FakeExecutionContext.ForUser(UserId.New(), TenantId.New());
 
     [Fact]
     public async Task Invoke_StartsTheRequestActivity()
@@ -40,7 +46,7 @@ public sealed class TelemetryMiddlewareTests : IDisposable
     public async Task Invoke_RecordsDurationWithOutcome()
     {
         var query = new TelemetryMiddleware<FindSpeakerQuery, Result<string>>(
-            new RecordingLogger<TelemetryMiddleware<FindSpeakerQuery, Result<string>>>(), _capture);
+            new RecordingLogger<TelemetryMiddleware<FindSpeakerQuery, Result<string>>>(), _capture, _yafActivity, _accessor);
 
         await query.InvokeAsync(
             new FindSpeakerQuery(), _ => ValueTask.FromResult<Result<string>>(SpeakerErrors.NotFound.ToError()), TestContext.Current.CancellationToken);
@@ -111,9 +117,34 @@ public sealed class TelemetryMiddlewareTests : IDisposable
         _log.Records.Select(record => record.Id.Id).Should().Equal(1001);
     }
 
+    [Fact]
+    public async Task RequestSpan_CarriesCorrelationIdAndTenant()
+    {
+        var context = FakeExecutionContext.ForUser(UserId.New(), TenantId.New());
+        _accessor = context;
+
+        await RenameAsync(_ => ValueTask.FromResult(Result.Success()));
+
+        var activity = _capture.Of(nameof(RenameSpeakerCommand)).Should().ContainSingle().Subject;
+        activity.GetTagItem("yaf.correlation_id").Should().Be(context.CorrelationId.ToString());
+        activity.GetTagItem("yaf.tenant_id").Should().Be(context.TenantId.ToString());
+    }
+
+    [Fact]
+    public async Task RequestSpan_WithoutContext_CarriesNeither()
+    {
+        _accessor = new ExecutionContextScope();
+
+        await RenameAsync(_ => ValueTask.FromResult(Result.Success()));
+
+        var activity = _capture.Of(nameof(RenameSpeakerCommand)).Should().ContainSingle().Subject;
+        activity.GetTagItem("yaf.correlation_id").Should().BeNull();
+        activity.GetTagItem("yaf.tenant_id").Should().BeNull();
+    }
+
     public void Dispose() => _capture.Dispose();
 
     private Task<Result> RenameAsync(RequestDelegate<Result> handler) =>
-        new TelemetryMiddleware<RenameSpeakerCommand, Result>(_log, _capture)
+        new TelemetryMiddleware<RenameSpeakerCommand, Result>(_log, _capture, _yafActivity, _accessor)
             .InvokeAsync(new RenameSpeakerCommand(SecretName), handler, TestContext.Current.CancellationToken).AsTask();
 }

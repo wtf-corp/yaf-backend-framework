@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -163,7 +164,12 @@ public sealed class AddYafPostgresTests
     private static HostApplicationBuilder Builder(string environment, string? connectionString)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = environment });
-        builder.Configuration.AddInMemoryCollection([KeyValuePair.Create("ConnectionStrings:catalog", connectionString)]);
+        // AddYafDbContext registers the redaction policy, which needs a key outside Development (plan 0020, T22).
+        builder.Configuration.AddInMemoryCollection([
+            KeyValuePair.Create("ConnectionStrings:catalog", connectionString),
+            KeyValuePair.Create<string, string?>("Redaction:Hmac:KeyId", "1"),
+            KeyValuePair.Create<string, string?>("Redaction:Hmac:Key", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+        ]);
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
         return builder;
