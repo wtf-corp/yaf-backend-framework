@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Authorization;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 
 namespace YAF.Http.Authentication;
 
@@ -47,7 +48,7 @@ internal sealed partial class BearerEvents(ISecurityEventRecorder recorder, ILog
 
     private static partial class Log
     {
-        [LoggerMessage(EventId = 3002, EventName = "AuthnFailed", Level = LogLevel.Warning, Message = "Refused a bearer token with {ErrorCode}: {Failure}")]
+        [LoggerMessage(EventId = TelemetryCatalog.AuthnFailed, EventName = nameof(TelemetryCatalog.AuthnFailed), Level = LogLevel.Warning, Message = "Refused a bearer token with {ErrorCode}: {Failure}")]
         public static partial void AuthnFailed(ILogger logger, string errorCode, string failure);
     }
 }

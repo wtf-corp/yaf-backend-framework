@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Context;
 using YAF.Application.Pipeline;
+using YAF.Application.Telemetry;
 
 namespace YAF.Application.Security;
 
@@ -24,8 +25,8 @@ internal sealed class DefaultSecurityEventRecorder : ISecurityEventRecorder
     {
         _meter = TelemetryMiddleware.CreateMeter(meterFactory);
         Writer = new SecurityEventWriter(
-            loggerFactory.CreateLogger("YAF.Security"),
-            _meter.CreateCounter<long>("yaf.security.events", description: "Security events by type and severity."),
+            loggerFactory.CreateLogger(TelemetryCatalog.Security),
+            _meter.CreateCounter<long>(TelemetryCatalog.SecurityEventsMetric, description: "Security events by type and severity."),
             timeProvider,
             accessors.LastOrDefault());
     }

@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Context;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 
 namespace YAF.Infrastructure.Security;
 
@@ -30,11 +31,12 @@ internal sealed partial class SecurityEventRecorder : ISecurityEventRecorder
         IEnumerable<IExecutionContextAccessor> accessors,
         IEnumerable<ISecurityEventSink> sinks)
     {
-        _logger = loggerFactory.CreateLogger("YAF.Security");
-        _meter = meterFactory.Create("YAF.Infrastructure", s_version);
+        _logger = loggerFactory.CreateLogger(TelemetryCatalog.Security);
+        _meter = meterFactory.Create(
+            new MeterOptions(TelemetryCatalog.InfrastructureSource) { Version = s_version, TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl });
         _writer = new SecurityEventWriter(
             _logger,
-            _meter.CreateCounter<long>("yaf.security.events", description: "Security events by type and severity."),
+            _meter.CreateCounter<long>(TelemetryCatalog.SecurityEventsMetric, description: "Security events by type and severity."),
             timeProvider,
             accessors.LastOrDefault());
         _sinks = [.. sinks];
@@ -60,7 +62,7 @@ internal sealed partial class SecurityEventRecorder : ISecurityEventRecorder
 
     private static partial class Log
     {
-        [LoggerMessage(EventId = 4004, EventName = "SinkFailed", Level = LogLevel.Error, Message = "Security event sink {SinkType} failed on {SecurityEventId}")]
+        [LoggerMessage(EventId = TelemetryCatalog.SinkFailed, EventName = nameof(TelemetryCatalog.SinkFailed), Level = LogLevel.Error, Message = "Security event sink {SinkType} failed on {SecurityEventId}")]
         public static partial void SinkFailed(ILogger logger, string sinkType, Guid securityEventId, Exception exception);
     }
 }

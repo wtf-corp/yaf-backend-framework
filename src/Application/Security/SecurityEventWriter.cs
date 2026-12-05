@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Context;
+using YAF.Application.Telemetry;
 
 namespace YAF.Application.Security;
 
@@ -108,15 +109,15 @@ public sealed partial class SecurityEventWriter
     {
         private const string Template = "Security event {SecurityEventType} {Outcome} {SecurityEventId}: reason {Reason}";
 
-        [LoggerMessage(EventId = 4001, Level = LogLevel.Information, Message = Template)]
+        [LoggerMessage(EventId = TelemetryCatalog.SecurityEventInformation, Level = LogLevel.Information, Message = Template)]
         public static partial void SecurityEventInformation(
             ILogger logger, string securityEventType, SecurityEventOutcome outcome, Guid securityEventId, string? reason);
 
-        [LoggerMessage(EventId = 4002, Level = LogLevel.Warning, Message = Template)]
+        [LoggerMessage(EventId = TelemetryCatalog.SecurityEventWarning, Level = LogLevel.Warning, Message = Template)]
         public static partial void SecurityEventWarning(
             ILogger logger, string securityEventType, SecurityEventOutcome outcome, Guid securityEventId, string? reason);
 
-        [LoggerMessage(EventId = 4003, Level = LogLevel.Critical, Message = Template)]
+        [LoggerMessage(EventId = TelemetryCatalog.SecurityEventCritical, Level = LogLevel.Critical, Message = Template)]
         public static partial void SecurityEventCritical(
             ILogger logger, string securityEventType, SecurityEventOutcome outcome, Guid securityEventId, string? reason);
     }

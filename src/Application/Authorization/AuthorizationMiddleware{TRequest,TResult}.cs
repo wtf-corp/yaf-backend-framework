@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using YAF.Application.Context;
 using YAF.Application.Pipeline;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 using YAF.Core.Results;
 
 namespace YAF.Application.Authorization;
@@ -71,7 +72,7 @@ public sealed class AuthorizationMiddleware<TRequest, TResult> : IRequestMiddlew
         _recorder = recorder;
         _stepUp = stepUp.Value;
         _meter = TelemetryMiddleware.CreateMeter(meterFactory);
-        _decisions = _meter.CreateCounter<long>("yaf.authz.decisions", description: "Authorization decisions by outcome.");
+        _decisions = _meter.CreateCounter<long>(TelemetryCatalog.AuthzDecisionsMetric, description: "Authorization decisions by outcome.");
     }
 
     /// <summary>Runs the rest of the pipeline when the current execution context satisfies the request's marker.</summary>
