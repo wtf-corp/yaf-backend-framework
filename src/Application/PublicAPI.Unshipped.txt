@@ -352,3 +352,21 @@ YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>.InputGuardMiddlewa
 YAF.Application.Input.InputGuardMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 YAF.Application.Input.MarkupAttribute
 YAF.Application.Input.MarkupAttribute.MarkupAttribute() -> void
+override YAF.Application.Configuration.YafOptionsSection.Equals(object? obj) -> bool
+override YAF.Application.Configuration.YafOptionsSection.GetHashCode() -> int
+override YAF.Application.Configuration.YafOptionsSection.ToString() -> string!
+static YAF.Application.Configuration.YafOptionsSection.operator !=(YAF.Application.Configuration.YafOptionsSection? left, YAF.Application.Configuration.YafOptionsSection? right) -> bool
+static YAF.Application.Configuration.YafOptionsSection.operator ==(YAF.Application.Configuration.YafOptionsSection? left, YAF.Application.Configuration.YafOptionsSection? right) -> bool
+static YAF.Application.Configuration.YafOptionsServiceCollectionExtensions.AddYafOptions<TOptions>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! section, bool reloadable = false) -> Microsoft.Extensions.Options.OptionsBuilder<TOptions!>!
+YAF.Application.Configuration.YafOptionsSection
+YAF.Application.Configuration.YafOptionsSection.<Clone>$() -> YAF.Application.Configuration.YafOptionsSection!
+YAF.Application.Configuration.YafOptionsSection.Deconstruct(out System.Type! OptionsType, out string! Section, out bool Reloadable) -> void
+YAF.Application.Configuration.YafOptionsSection.Equals(YAF.Application.Configuration.YafOptionsSection? other) -> bool
+YAF.Application.Configuration.YafOptionsSection.OptionsType.get -> System.Type!
+YAF.Application.Configuration.YafOptionsSection.OptionsType.init -> void
+YAF.Application.Configuration.YafOptionsSection.Reloadable.get -> bool
+YAF.Application.Configuration.YafOptionsSection.Reloadable.init -> void
+YAF.Application.Configuration.YafOptionsSection.Section.get -> string!
+YAF.Application.Configuration.YafOptionsSection.Section.init -> void
+YAF.Application.Configuration.YafOptionsSection.YafOptionsSection(System.Type! OptionsType, string! Section, bool Reloadable) -> void
+YAF.Application.Configuration.YafOptionsServiceCollectionExtensions
