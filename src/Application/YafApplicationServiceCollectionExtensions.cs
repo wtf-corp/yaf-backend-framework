@@ -2,6 +2,8 @@ using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.Enrichment;
+using Microsoft.Extensions.Logging;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
@@ -61,6 +63,10 @@ public static class YafApplicationServiceCollectionExtensions
     /// <c>Public</c> and <c>Internal</c> values pass as they are, every other classified value is erased. <c>AddYafRedaction</c> replaces it with YAF's
     /// redaction policy.
     /// </para>
+    /// <para>
+    /// It registers a log enricher (<c>12</c> §1 rule 7) that adds the values of the execution context's log scope to each record written inside
+    /// it, once the host enables enrichment; the enricher is also a logger provider that writes nothing, through which it reads the scope.
+    /// </para>
     /// </remarks>
     /// <param name="services">The application's services.</param>
     /// <param name="configure">Names the handler assemblies and the pipeline.</param>
@@ -114,6 +120,11 @@ public static class YafApplicationServiceCollectionExtensions
             AddStepUpOptions(services);
             services.TryAddSingleton<IRedactorProvider, ErasingRedactorProvider>();
             services.TryAddSingleton<YafActivity>();
+            services.TryAddSingleton<ExecutionContextLogEnricher>();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ILogEnricher, ExecutionContextLogEnricher>(
+                provider => provider.GetRequiredService<ExecutionContextLogEnricher>()));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ILoggerProvider, ExecutionContextLogEnricher>(
+                provider => provider.GetRequiredService<ExecutionContextLogEnricher>()));
         }
 
         configure(new YafApplicationBuilder(services, registrations));
