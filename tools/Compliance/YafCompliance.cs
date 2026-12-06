@@ -10,6 +10,7 @@ internal static class YafCompliance
     [
         (TelemetryReference.Path, TelemetryReference.Render),
         (ConfigurationReference.Path, ConfigurationReference.Render),
+        (UnsafeOptionsReference.Path, UnsafeOptionsReference.Render),
     ];
 
     /// <summary>Runs the tool in the repository that contains the working directory.</summary>
