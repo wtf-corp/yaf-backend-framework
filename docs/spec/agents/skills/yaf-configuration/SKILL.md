@@ -117,7 +117,7 @@ dotnet run --project samples/conference/src/Services/Catalog/Api -- --yaf-check
 - `dotnet build YAF.slnx` (YAF10001, YAF2001).
 - `dotnet test --project <project>/tests/…` — options tests; host test with several invalid sections reports all of them.
 - `-- --yaf-check` exits 0 for each service with the committed settings plus test secrets.
-- Generated `docs/reference/configuration-reference.md` and `unsafe-options.md` in sync (`tests/Compliance.Tests`); startup dump shows the new secret masked.
+- Generated `docs/reference/configuration-reference.md` and `docs/compliance/unsafe-options.md` in sync (`tests/Compliance.Tests`); startup dump shows the new secret masked.
 
 ## References
 
