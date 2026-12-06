@@ -16,6 +16,7 @@ namespace Persistence.EfCore.PostgreSql.Tests.Health;
 public sealed class DatabaseHealthTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
     private const string DatabaseCheck = "yaf.database.CourseContext";
+    private const string MigrationsCheck = "yaf.migrations.CourseContext";
 
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
@@ -31,7 +32,8 @@ public sealed class DatabaseHealthTests(YafPostgreSqlFixture postgres) : IClassF
         var live = await CheckAsync(services, YafHealthTags.Live);
 
         ready.Status.Should().Be(HealthStatus.Unhealthy);
-        ready.Entries.Values.Should().HaveCount(2).And.AllSatisfy(entry =>
+        ready.Entries.Should().ContainKeys(DatabaseCheck, MigrationsCheck);
+        new[] { ready.Entries[DatabaseCheck], ready.Entries[MigrationsCheck] }.Should().AllSatisfy(entry =>
         {
             entry.Status.Should().Be(HealthStatus.Unhealthy);
             entry.Description.Should().BeNull();
