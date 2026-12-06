@@ -25,8 +25,9 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// values are masked, so changing one of them does not change it. It enables log enrichment with
     /// <see cref="YafTelemetryServiceCollectionExtensions.AddYafTelemetry"/>, so each record carries the execution context's values and the
     /// service's name and environment. It registers the <see cref="IHeartbeatRegistry"/> and the liveness health check, the only check it
-    /// tags <see cref="YafHealthTags.Live"/> (timeout 2 s): unhealthy while a registered heartbeat has not beaten for three intervals. The
-    /// endpoints are the app's. Calling it again registers nothing twice.
+    /// tags <see cref="YafHealthTags.Live"/> (timeout 2 s): unhealthy while a registered heartbeat has not beaten for three intervals. It
+    /// registers a check tagged <see cref="YafHealthTags.Ready"/> (timeout 2 s) that is unhealthy once the host is stopping, so it needs the
+    /// host's <c>IHostApplicationLifetime</c>. The endpoints are the app's. Calling it again registers nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -58,7 +59,7 @@ public static class YafInfrastructureServiceCollectionExtensions
         return services.AddYafRedaction().AddYafTelemetry();
     }
 
-    // The heartbeat registry and the one check tagged live, with the 2 s timeout of 12 §6; registered once.
+    // The heartbeat registry, the one check tagged live and the shutdown check tagged ready, with the 2 s timeout of 12 §6; registered once.
     private static void AddLiveness(IServiceCollection services)
     {
         if (services.Any(descriptor => descriptor.ServiceType == typeof(HeartbeatRegistry)))
@@ -69,6 +70,7 @@ public static class YafInfrastructureServiceCollectionExtensions
         services.AddSingleton<HeartbeatRegistry>();
         services.AddSingleton<IHeartbeatRegistry>(provider => provider.GetRequiredService<HeartbeatRegistry>());
         services.AddHealthChecks()
-            .AddCheck<LivenessHealthCheck>(LivenessHealthCheck.Name, tags: [YafHealthTags.Live], timeout: TimeSpan.FromSeconds(2));
+            .AddCheck<LivenessHealthCheck>(LivenessHealthCheck.Name, tags: [YafHealthTags.Live], timeout: TimeSpan.FromSeconds(2))
+            .AddCheck<ShutdownHealthCheck>(ShutdownHealthCheck.Name, tags: [YafHealthTags.Ready], timeout: TimeSpan.FromSeconds(2));
     }
 }
