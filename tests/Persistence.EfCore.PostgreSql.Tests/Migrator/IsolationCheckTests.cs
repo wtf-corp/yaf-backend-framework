@@ -133,6 +133,19 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
         (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'public.lessons'*yaf_tenant*");
     }
 
+    // The switch turns only a table's missing row-level security into a warning: a tenant table that is not there still fails (05 §4
+    // item 2, as amended by plan 0020, Q5; #1083).
+    [Fact]
+    public async Task SwitchOn_TenantTableMissing_StillFails()
+    {
+        var database = await MigratedDatabase.CreateAsync(postgres, $"isolation_{Guid.CreateVersion7():N}", _ct);
+        await AsMigratorAsync(database, connection => new("DROP TABLE lessons", connection));
+
+        var migrate = () => MigrateWithSwitchAsync(database, "true");
+
+        (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'public.lessons'*does not exist*");
+    }
+
     [Fact]
     public async Task TenantTableWithoutForce_FailsNamingTheTable()
     {
