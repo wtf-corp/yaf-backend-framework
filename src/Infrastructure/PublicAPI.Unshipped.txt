@@ -9,3 +9,5 @@ YAF.Infrastructure.Redaction.RedactionOptions.KeyId.get -> int?
 YAF.Infrastructure.Redaction.RedactionOptions.KeyId.set -> void
 YAF.Infrastructure.Redaction.RedactionOptions.RedactionOptions() -> void
 YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions
+static YAF.Infrastructure.Telemetry.YafTelemetryServiceCollectionExtensions.AddYafTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+YAF.Infrastructure.Telemetry.YafTelemetryServiceCollectionExtensions
