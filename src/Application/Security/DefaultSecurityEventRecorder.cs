@@ -14,7 +14,8 @@ namespace YAF.Application.Security;
 /// The log record carries the type, the outcome, the event's id and the reason, never a value. Tenant, actor, initiator, origin, correlation
 /// id and trace id stay on the event; they reach the log through the entry point's scope (plan 0018, Q10). Both factories are required and
 /// have no fallback, so that logging and metrics are never switched off unnoticed (plan 0018, decision log 2026-12-02). Without an execution
-/// context, or without an accessor, it records what the event carries.
+/// context, or without an accessor, it records what the event carries. It passes no formatter, so the event's data is dropped: it has no
+/// sink to receive it.
 /// </remarks>
 internal sealed class DefaultSecurityEventRecorder : ISecurityEventRecorder
 {

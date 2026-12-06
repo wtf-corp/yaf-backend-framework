@@ -12,7 +12,8 @@ namespace YAF.Application.Security;
 /// </summary>
 /// <remarks>
 /// The log record carries the type, the outcome, the event's id and the reason, never a value. Tenant, actor, initiator, origin, correlation
-/// id and trace id stay on the event; they reach the log through the entry point's scope. The writer calls no sink: a recorder hands the event
+/// id and trace id stay on the event; they reach the log through the entry point's scope. The event's data is never logged: the writer
+/// replaces it with its formatter's redacted text, or drops it without a formatter. The writer calls no sink: a recorder hands the event
 /// <see cref="Write"/> returns to its sinks itself.
 /// </remarks>
 public sealed partial class SecurityEventWriter
@@ -21,14 +22,17 @@ public sealed partial class SecurityEventWriter
     private readonly Counter<long> _events;
     private readonly TimeProvider _timeProvider;
     private readonly IExecutionContextAccessor? _accessor;
+    private readonly IRedactingFormatter? _formatter;
 
     /// <summary>Creates a writer that logs to <paramref name="logger"/> and counts on <paramref name="events"/>.</summary>
     /// <param name="logger">The logger of the records, by convention of category <c>YAF.Security</c>.</param>
     /// <param name="events">The counter <c>yaf.security.events</c> of the calling package's meter; each event adds one, tagged with its type and severity.</param>
     /// <param name="timeProvider">The clock that fills an empty time and seeds an empty id.</param>
     /// <param name="accessor">The accessor of the current execution context, or <see langword="null"/> to record only what the event carries.</param>
+    /// <param name="formatter">Redacts the event's data for the sinks, or <see langword="null"/> to drop the data.</param>
     /// <exception cref="ArgumentNullException"><paramref name="logger"/>, <paramref name="events"/> or <paramref name="timeProvider"/> is <see langword="null"/>.</exception>
-    public SecurityEventWriter(ILogger logger, Counter<long> events, TimeProvider timeProvider, IExecutionContextAccessor? accessor)
+    public SecurityEventWriter(
+        ILogger logger, Counter<long> events, TimeProvider timeProvider, IExecutionContextAccessor? accessor, IRedactingFormatter? formatter = null)
     {
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(events);
@@ -37,6 +41,7 @@ public sealed partial class SecurityEventWriter
         _events = events;
         _timeProvider = timeProvider;
         _accessor = accessor;
+        _formatter = formatter;
     }
 
     /// <summary>Completes <paramref name="securityEvent"/>, writes its log record, counts it and returns the completed event.</summary>
@@ -44,7 +49,7 @@ public sealed partial class SecurityEventWriter
     /// <returns>
     /// The completed event: a version 7 id and the current time where they were empty, and tenant, actor, initiator, origin, correlation id
     /// and trace id from the current execution context and activity where the event left them empty. Without an execution context, the event
-    /// keeps those members as it carries them.
+    /// keeps those members as it carries them. Its data is the formatter's redacted text, or <see langword="null"/> without a formatter.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="securityEvent"/> is <see langword="null"/>.</exception>
     public SecurityEvent Write(SecurityEvent securityEvent)
@@ -90,6 +95,7 @@ public sealed partial class SecurityEventWriter
             TraceId = e.TraceId
                 ?? (Activity.Current is { IdFormat: ActivityIdFormat.W3C } activity ? activity.TraceId.ToHexString() : null)
                 ?? (context?.TraceParent is { Length: >= 35 } parent ? parent[3..35] : null),
+            Data = e.Data is null || _formatter is null ? null : _formatter.Format(e.Data),
         };
     }
 

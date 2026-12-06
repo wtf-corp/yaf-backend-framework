@@ -9,7 +9,8 @@ namespace YAF.Infrastructure.Security;
 /// <summary>
 /// The recorder of a host with <c>AddYafInfrastructure</c>: hands each event to the <see cref="SecurityEventWriter"/>, which completes, logs
 /// (category <c>YAF.Security</c>) and counts it on meter <c>YAF.Infrastructure</c>, and then gives the completed event to every
-/// <see cref="ISecurityEventSink"/> (<c>09</c> §8).
+/// <see cref="ISecurityEventSink"/> (<c>09</c> §8). The event's data reaches the sinks redacted by the host's
+/// <see cref="IRedactingFormatter"/>, and is dropped in a host without one (<c>11</c> §3).
 /// </summary>
 /// <remarks>
 /// A sink that throws is logged (event id 4004) and stops neither the other sinks nor the request. Both factories are required and have no
@@ -29,7 +30,8 @@ internal sealed partial class SecurityEventRecorder : ISecurityEventRecorder
         IMeterFactory meterFactory,
         TimeProvider timeProvider,
         IEnumerable<IExecutionContextAccessor> accessors,
-        IEnumerable<ISecurityEventSink> sinks)
+        IEnumerable<ISecurityEventSink> sinks,
+        IRedactingFormatter? formatter = null)
     {
         _logger = loggerFactory.CreateLogger(TelemetryCatalog.Security);
         _meter = meterFactory.Create(
@@ -38,7 +40,8 @@ internal sealed partial class SecurityEventRecorder : ISecurityEventRecorder
             _logger,
             _meter.CreateCounter<long>(TelemetryCatalog.SecurityEventsMetric, description: "Security events by type and severity."),
             timeProvider,
-            accessors.LastOrDefault());
+            accessors.LastOrDefault(),
+            formatter);
         _sinks = [.. sinks];
     }
 

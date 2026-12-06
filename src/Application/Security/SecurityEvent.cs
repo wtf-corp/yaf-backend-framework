@@ -1,4 +1,5 @@
 using YAF.Application.Context;
+using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 
 namespace YAF.Application.Security;
@@ -58,4 +59,10 @@ public sealed record SecurityEvent
 
     /// <summary>Gets why the event happened, such as an error code or an elevation's reason; never a value.</summary>
     public string? Reason { get; init; }
+
+    /// <summary>
+    /// Gets the event's classified data, such as the subject of a data export. It is never logged. A recorder with an
+    /// <see cref="IRedactingFormatter"/> hands it to the sinks as the formatter's redacted text; one without drops it (<c>11</c> §3).
+    /// </summary>
+    public object? Data { get; init; }
 }

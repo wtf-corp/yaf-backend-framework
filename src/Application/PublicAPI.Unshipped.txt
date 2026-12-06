@@ -232,6 +232,8 @@ YAF.Application.Security.SecurityEvent.Actor.get -> YAF.Application.Context.Prin
 YAF.Application.Security.SecurityEvent.Actor.init -> void
 YAF.Application.Security.SecurityEvent.CorrelationId.get -> YAF.Core.Ids.CorrelationId?
 YAF.Application.Security.SecurityEvent.CorrelationId.init -> void
+YAF.Application.Security.SecurityEvent.Data.get -> object?
+YAF.Application.Security.SecurityEvent.Data.init -> void
 YAF.Application.Security.SecurityEvent.Equals(YAF.Application.Security.SecurityEvent? other) -> bool
 YAF.Application.Security.SecurityEvent.Id.get -> System.Guid
 YAF.Application.Security.SecurityEvent.Id.init -> void
@@ -265,7 +267,7 @@ YAF.Application.Security.SecurityEventSeverity.Critical = 2 -> YAF.Application.S
 YAF.Application.Security.SecurityEventSeverity.Information = 0 -> YAF.Application.Security.SecurityEventSeverity
 YAF.Application.Security.SecurityEventSeverity.Warning = 1 -> YAF.Application.Security.SecurityEventSeverity
 YAF.Application.Security.SecurityEventWriter
-YAF.Application.Security.SecurityEventWriter.SecurityEventWriter(Microsoft.Extensions.Logging.ILogger! logger, System.Diagnostics.Metrics.Counter<long>! events, System.TimeProvider! timeProvider, YAF.Application.Context.IExecutionContextAccessor? accessor) -> void
+YAF.Application.Security.SecurityEventWriter.SecurityEventWriter(Microsoft.Extensions.Logging.ILogger! logger, System.Diagnostics.Metrics.Counter<long>! events, System.TimeProvider! timeProvider, YAF.Application.Context.IExecutionContextAccessor? accessor, YAF.Application.Telemetry.IRedactingFormatter? formatter = null) -> void
 YAF.Application.Security.SecurityEventWriter.Write(YAF.Application.Security.SecurityEvent! securityEvent) -> YAF.Application.Security.SecurityEvent!
 YAF.Application.Security.SecurityEventTypes
 YAF.Application.Authorization.AllowAnonymousRequestAttribute
