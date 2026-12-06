@@ -1,8 +1,13 @@
+using Microsoft.AspNetCore.Diagnostics.Buffering;
 using Microsoft.AspNetCore.Diagnostics.Logging;
 using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Buffering;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using YAF.Application.Configuration;
 
 namespace YAF.Http.Logging;
 
@@ -10,6 +15,8 @@ namespace YAF.Http.Logging;
 public static class YafHttpLoggingExtensions
 {
     internal const HttpLoggingFields NeverLogged = HttpLoggingFields.RequestBody | HttpLoggingFields.ResponseBody | HttpLoggingFields.RequestQuery;
+
+    private const string LogBufferingSection = "Telemetry:LogBuffering";
 
     /// <summary>
     /// Logs one record per request, after its response, with the method, the path, the status code, the duration and the allow-listed
@@ -38,6 +45,11 @@ public static class YafHttpLoggingExtensions
     /// </list>
     /// The redactors come from the host's <see cref="Microsoft.Extensions.Compliance.Redaction.IRedactorProvider"/>, YAF's redaction policy
     /// (<c>11</c> §3). Calling this again changes nothing.
+    /// <para>
+    /// It also binds <see cref="LogBufferingOptions"/> from the section <c>Telemetry:LogBuffering</c>, validated when the host starts. With
+    /// <c>Telemetry:LogBuffering:Enabled</c>, the <c>Debug</c> and <c>Trace</c> records a request writes are held back, written when the
+    /// request fails with an unhandled exception and dropped otherwise (<c>12</c> §2 rule 8).
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -67,7 +79,25 @@ public static class YafHttpLoggingExtensions
             options.RequestPathParameterRedactionMode = HttpRouteParameterRedactionMode.Strict;
             options.IncludeUnmatchedRoutes = false;
         });
+        AddLogBuffering(builder);
         return builder;
+    }
+
+    // Registers the per-request buffer, with no rule unless Telemetry:LogBuffering:Enabled: then a request's Debug and Trace records are held
+    // back until YafExceptionHandler flushes them, or dropped when the request ends (12 §2 rule 8). Here and not in AddYafHttp, because the
+    // buffer replaces the logger factory with the extended one, which changes the records of every host (each record with an exception
+    // gains exception.type); a host of AddYafHttpLogging opts in to the package's logging.
+    private static void AddLogBuffering(IHostApplicationBuilder builder)
+    {
+        builder.Services.AddYafOptions<LogBufferingOptions>(LogBufferingSection);
+        builder.Logging.AddPerIncomingRequestBuffer(static _ => { });
+        builder.Services.AddOptions<PerRequestLogBufferingOptions>().Configure<IOptions<LogBufferingOptions>>(static (buffering, options) =>
+        {
+            if (options.Value.Enabled)
+            {
+                buffering.Rules.Add(new LogBufferingFilterRule(logLevel: LogLevel.Debug));
+            }
+        });
     }
 
     internal static bool IsAdded(IServiceCollection services) => services.Any(static service => service.ServiceType == typeof(Added));

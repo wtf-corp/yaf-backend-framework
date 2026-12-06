@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Diagnostics.Buffering;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Telemetry;
 using YAF.Core.Results;
@@ -10,13 +11,16 @@ namespace YAF.Http;
 /// <summary>
 /// Answers an exception that escaped an endpoint with a problem document (<c>08</c> §2): a <see cref="BadHttpRequestException"/>, which
 /// includes a JSON body that could not be bound, is <see cref="HttpErrors.MalformedRequest"/>; any other exception is
-/// <see cref="HttpErrors.Unhandled"/>, logged here once with the trace id, the one log of that exception over HTTP.
+/// <see cref="HttpErrors.Unhandled"/>, logged here once with the trace id, the one log of that exception over HTTP. Before that log it
+/// flushes the records the request's buffer holds back, when <c>AddYafHttpLogging</c> registered one (<see cref="Logging.LogBufferingOptions"/>,
+/// <c>12</c> §2 rule 8).
 /// </summary>
 /// <remarks>
 /// It answers every exception it is given, so the exception handler middleware writes no diagnostics of its own. A request the client
 /// cancelled never reaches it: the middleware closes it with 499 and logs it at <see cref="LogLevel.Debug"/> only.
 /// </remarks>
-internal sealed partial class YafExceptionHandler(IProblemDetailsMapper mapper, ILogger<YafExceptionHandler> logger) : IExceptionHandler
+internal sealed partial class YafExceptionHandler(
+    IProblemDetailsMapper mapper, ILogger<YafExceptionHandler> logger, PerRequestLogBuffer? buffer = null) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -30,6 +34,7 @@ internal sealed partial class YafExceptionHandler(IProblemDetailsMapper mapper, 
         else
         {
             error = HttpErrors.Unhandled;
+            buffer?.Flush();
             Log.Unhandled(logger, exception.GetType().ToString(), Activity.Current?.TraceId.ToHexString() ?? httpContext.TraceIdentifier, exception);
         }
 
