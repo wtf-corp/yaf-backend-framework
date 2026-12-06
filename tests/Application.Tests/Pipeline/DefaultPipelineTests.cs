@@ -24,6 +24,7 @@ public sealed class DefaultPipelineTests
         builder.Build().Steps.Should().Equal(
             new PipelineStep(typeof(TelemetryMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(ExceptionBoundaryMiddleware<,>), PipelineScope.All),
+            new PipelineStep(typeof(TimeoutMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(AuthorizationMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(InputGuardMiddleware<,>), PipelineScope.Commands),
             new PipelineStep(typeof(ValidationMiddleware<,>), PipelineScope.All),
@@ -32,11 +33,13 @@ public sealed class DefaultPipelineTests
     }
 
     [Fact]
-    public void Defaults_AuthorizeAfterTheBoundary()
+    public void Defaults_TimeoutAfterTheBoundaryAndAuthorizationAfterTimeout()
     {
         var steps = new PipelineBuilder().UseDefaults().Build().Steps;
 
         steps.SkipWhile(step => step.Middleware != typeof(ExceptionBoundaryMiddleware<,>)).Skip(1).FirstOrDefault()
+            .Should().Be(new PipelineStep(typeof(TimeoutMiddleware<,>), PipelineScope.All));
+        steps.SkipWhile(step => step.Middleware != typeof(TimeoutMiddleware<,>)).Skip(1).FirstOrDefault()
             .Should().Be(new PipelineStep(typeof(AuthorizationMiddleware<,>), PipelineScope.All));
     }
 
