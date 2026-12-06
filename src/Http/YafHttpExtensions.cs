@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
@@ -35,6 +37,12 @@ public static class YafHttpExtensions
     /// <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> naming the key. A minimal API parameter that cannot be bound,
     /// a malformed JSON body among them, throws in every environment (<see cref="RouteHandlerOptions.ThrowOnBadRequest"/>), so that the
     /// exception handler answers it with <see cref="HttpErrors.MalformedRequest"/>.
+    /// <para>
+    /// No log record holds a request's path or query string (<c>12</c> §2), whatever the app's logging rules say: ASP.NET Core's hosting
+    /// records <c>Request starting</c> and <c>Request finished</c> and the routing matcher's debug records are not written, and the scope
+    /// that hosting opens for each request keeps its <c>RequestId</c> without its <c>RequestPath</c>. Hosting's warnings and errors are
+    /// still written. An app that registers its own <see cref="IExternalScopeProvider"/> keeps it, and with it the path in that scope.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -59,6 +67,8 @@ public static class YafHttpExtensions
             .Validate(options => options.TypeBaseUri is { IsAbsoluteUri: true }, $"{ProblemDetailsSection}:TypeBaseUri must be an absolute URI.");
         builder.Services.TryAddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
         builder.Services.AddExceptionHandler<YafExceptionHandler>();
+        builder.Services.TryAddSingleton<IExternalScopeProvider, RequestPathFreeScopeProvider>();
+        builder.Services.AddSingleton<IPostConfigureOptions<LoggerFilterOptions>, HostingLogFilters>();
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         builder.Services.ConfigureHttpJsonOptions(static options =>
         {

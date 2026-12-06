@@ -23,10 +23,10 @@ namespace YAF.Testing.Integration.Security;
 /// refuses. Log records are read from <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Logs"/>, with
 /// <see cref="LogAssert.ContainsNo"/>, and spans from <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Spans"/>. The tags of
 /// every metric the app records through its <see cref="IMeterFactory"/> while the probes run are copied as they are recorded. A failure names
-/// the kind of marker and where it was found, never the value. All records count, ASP.NET Core's too: its hosting writes a request's path
-/// and query in its <c>Request starting</c> record and the path in the scope of every record of the request, so a marker in a route or a
-/// query is found there. Hosting writes its <c>Request finished</c> record and <c>http.server.request.duration</c> after the client has the
-/// response, so the suite waits for both before it reads.
+/// the kind of marker and where it was found, never the value. All records count, ASP.NET Core's too: <c>AddYafHttp</c> keeps a request's
+/// path and query out of hosting's records and scopes, so a marker in a route or a query is found only where the app or the framework
+/// writes it. Hosting records <c>http.server.request.duration</c> after the client has the response, once the request's records are
+/// written, so the suite waits for it before it reads.
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -52,8 +52,6 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     where TEntryPoint : class
     where TDbContext : YafDbContext
 {
-    private const string HostingCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
-    private const int RequestFinishedEvent = 2;
     private const string RequestDuration = "http.server.request.duration";
     private static readonly TimeSpan s_finishing = TimeSpan.FromSeconds(10);
 
@@ -70,8 +68,8 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     /// <summary>Gets the permissions the probes need, granted to the suite's user in the suite's tenant; none by default.</summary>
     protected virtual IReadOnlyCollection<Permission> Permissions => [];
 
-    /// <summary>Creates the requests that carry <paramref name="markers"/> to the app: in a body or a header, wherever the app takes personal
-    /// data or secrets. Not in a route or a query, which ASP.NET Core's hosting writes to its own records (see the remarks).</summary>
+    /// <summary>Creates the requests that carry <paramref name="markers"/> to the app: in a body, a route, a query or a header, wherever the
+    /// app takes personal data or secrets.</summary>
     /// <param name="markers">The markers of this test.</param>
     /// <returns>At least one request, without a token or a tenant, which the suite adds; new ones at each call.</returns>
     protected abstract IEnumerable<HttpRequestMessage> Probes(LeakMarkers markers);
@@ -119,14 +117,8 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     private async Task NoMarkerInMetricTagsAsync()
     {
         var markers = new LeakMarkers();
-        var measurements = new ConcurrentQueue<(string Instrument, List<string> Tags)>();
 
-        using (Listen(measurements))
-        {
-            var (_, requests) = await SendProbesAsync(markers).ConfigureAwait(false);
-            await FinishedAsync(() => measurements.Count(measurement => measurement.Instrument == RequestDuration), requests, RequestDuration)
-                .ConfigureAwait(false);
-        }
+        var (_, measurements) = await SendProbesAsync(markers).ConfigureAwait(false);
 
         var found = measurements
             .SelectMany(measurement => measurement.Tags.Select(tag => (measurement.Instrument, Text: tag)))
@@ -157,12 +149,14 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
         }
     }
 
-    // Sends every probe as a new user in a new tenant, the first also with the refused token if one is given, and waits for hosting's
-    // records of them; returns the user's token and the number of requests.
-    private async Task<(string Token, int Requests)> SendProbesAsync(LeakMarkers markers, string? refused = null)
+    // Sends every probe as a new user in a new tenant, the first also with the refused token if one is given, and waits until hosting has
+    // measured the duration of each; returns the user's token and the tags of every measurement while the probes ran.
+    private async Task<(string Token, ConcurrentQueue<(string Instrument, List<string> Tags)> Measurements)> SendProbesAsync(
+        LeakMarkers markers, string? refused = null)
     {
         var ct = TestContext.Current.CancellationToken;
-        var finished = RequestsFinished();
+        var measurements = new ConcurrentQueue<(string Instrument, List<string> Tags)>();
+        using var listener = Listen(measurements);
         var (user, tenant) = (UserId.New(), _factory.NewTenant());
         _factory.Auth.User(user).InTenant(tenant).With(Permissions);
         using var client = _factory.CreateClient().As(user, tenant);
@@ -191,20 +185,15 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
         }
 
         var requests = sent + (refused is null ? 0 : 1);
-        await FinishedAsync(() => RequestsFinished() - finished, requests, "'Request finished' records").ConfigureAwait(false);
-        return (client.DefaultRequestHeaders.Authorization!.Parameter!, requests);
+        int Measured() => measurements.Count(measurement => measurement.Instrument == RequestDuration);
+        await Eventually.Async(
+            () => Measured() >= requests
+                ? Task.CompletedTask
+                : throw new YafAssertionException($"Expected {requests} {RequestDuration} measurements of the probes, but found {Measured()}."),
+            s_finishing,
+            ct).ConfigureAwait(false);
+        return (client.DefaultRequestHeaders.Authorization!.Parameter!, measurements);
     }
-
-    private int RequestsFinished() =>
-        _factory.Logs.GetSnapshot().Count(record => record.Category == HostingCategory && record.Id.Id == RequestFinishedEvent);
-
-    // Waits until count() reaches the number of requests: hosting writes these signals after the client has the response.
-    private static Task FinishedAsync(Func<int> count, int requests, string what) => Eventually.Async(
-        () => count() >= requests
-            ? Task.CompletedTask
-            : throw new YafAssertionException($"Expected {requests} {what} of the probes, but found {count()}."),
-        s_finishing,
-        TestContext.Current.CancellationToken);
 
     private void InLogs(string what, string value)
     {
