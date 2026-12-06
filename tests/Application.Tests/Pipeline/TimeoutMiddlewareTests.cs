@@ -105,6 +105,20 @@ public sealed class TimeoutMiddlewareTests
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    [Fact]
+    public void Attribute_SecondsAboveTheTimerLimit_Throws()
+    {
+        var act = () => new TimeoutAttribute(4_294_968);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Attribute_TheTimerLimit_IsAccepted()
+    {
+        new TimeoutAttribute(4_294_967).Seconds.Should().Be(4_294_967);
+    }
+
     private static TimeoutMiddleware<TRequest, Result> Middleware<TRequest>(TestClock clock, TimeSpan? defaultTimeout)
         where TRequest : IRequest<Result> =>
         new(clock.TimeProvider, Options.Create(new PipelineOptions { DefaultTimeout = defaultTimeout }));
