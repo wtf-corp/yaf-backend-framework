@@ -2,14 +2,13 @@ using System.Reflection;
 using Microsoft.Extensions.Options;
 using YAF.Compliance;
 using YAF.Core.Classification;
+using YAF.Testing;
 
 namespace Compliance.Tests;
 
 // 10 §2, §5 item 3; ADR-0021 decision 5; plan 0020, T50, deviation 1.
 public sealed class ConfigurationReferenceTests
 {
-    private const string ApprovedPath = "tests/Compliance.Tests/configuration.approved.txt";
-
     [Fact]
     public void CommittedFile_MatchesTheOptions()
     {
@@ -23,12 +22,10 @@ public sealed class ConfigurationReferenceTests
     [Fact]
     public void Keys_MatchApproved()
     {
-        var root = YafCompliance.FindRoot(AppContext.BaseDirectory);
-        var approved = File.ReadAllText(Path.Combine(root, ApprovedPath)).ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
+        var actual = string.Join('\n', ConfigurationReference.ApprovedLines());
 
-        var actual = ConfigurationReference.ApprovedLines();
-
-        actual.Should().Equal(approved, "a new, changed or removed configuration key is a reviewed change of configuration.approved.txt");
+        // A new, changed or removed configuration key is a reviewed change of configuration.approved.txt.
+        Approvals.Verify(actual, "configuration");
     }
 
     [Fact]
