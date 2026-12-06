@@ -145,6 +145,21 @@ It also registers the context's migrator (see [Migrations](#migrations)).
 
 `AddYafPostgres` calls <xref:YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions>`.AddYafDbContext<TContext>(configure)`, which is independent of the database. It registers the context per scope with the conventions, the four interceptors and the model check, the unit of work, the query transaction and the paging options. Call `AddYafApplication` first: the context needs its execution context accessor, and the unit of work its aggregate tracker and domain event publisher. The unit of work and the security event recorder log and count, so the host must register logging and metrics, as every .NET host builder does. A `TimeProvider` is added when none is registered. Register a context with one of the two methods only: either throws `InvalidOperationException`, naming the context, when the context is already registered some other way, such as by a plain `AddDbContext`. Calling the same method again for the same context registers nothing.
 
+## Health checks
+
+`AddYafDbContext` registers two health checks for each context, so `AddYafPostgres` does too. Both run in a scope of their own through a connection of the context, so as the role the service runs as, and both have a timeout of 2 seconds. A failed check writes no description, exception or data, because the provider's message may name the host, the port or the user; a check cut off by its timeout fails the same way.
+
+| Check | Tags | Unhealthy while |
+|---|---|---|
+| `yaf.database.<Context>` | `ready` | The database cannot be reached. It runs `SELECT 1`, bypasses EF Core's interceptors and reads no table |
+| `yaf.migrations.<Context>` | `startup`, `ready` | A migration of the context's assembly is not in the migration history, or the history cannot be read. It creates and locks nothing |
+
+The tags are the constants of <xref:YAF.Infrastructure.Health.YafHealthTags>. `AddYafInfrastructure`, which `AddYafDbContext` calls, adds the liveness check, the only one tagged `live`, and a `ready` check that fails once the host is stopping. No database check is tagged `live`: a database that is down makes the service not ready, not dead.
+
+The pending-migrations check needs `SELECT` on the history table `__ef_migrations_history`. The PostgreSQL migrator grants the runtime role that right and no other on the table. The checks only report: the service maps the endpoints. The sample's Catalog API maps `/health/live`, `/health/ready` and `/health/startup`, each running the checks of its tag, without authentication, and with the default writer, which writes the status and no details:
+
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Api/Program.cs#host)]
+
 ## Migrations
 
 The schema comes only from ordinary EF Core migrations, kept in the infrastructure project's `Persistence/Migrations/` and created with `dotnet ef migrations add <Name>`. `dotnet ef` builds the model through a design-time factory that registers the context exactly as the service does, so a migration sees the service's real model. Building the model opens no connection and reads no execution context, so the factory calls `AddYafDesignTimeContext()`, which registers an execution context accessor without a context: a query through such a context matches no tenant, and a save throws `MissingExecutionContextException`. Call it in a design-time factory only:
@@ -177,7 +192,7 @@ Migrations are applied by the service's migrator, a worker host of its own that 
 | `ConnectionStrings:<name>` | none | The connection string `AddYafPostgres` reads. Startup fails, naming the key, when it is missing or, outside `Development`, does not set `SSL Mode=VerifyFull` |
 | `Paging:MaxLimit` | `200` | The largest page a list query returns. A value that is not a whole number of at least 1 fails startup, naming the key |
 
-Both are validated when the host starts, so a broken setting stops the service before the first request. The migrator reads two keys of its own, `ConnectionStrings:<name>-migrator` and `Postgres:Roles:<name>:Runtime`, listed under [Configuration](tenancy.md#configuration) in the tenancy article.
+Both are validated when the host starts, so a broken setting stops the service before the first request. `AddYafDbContext` also binds the section `Persistence`, whose one key, the unsafe switch `Persistence:DisableRowLevelSecurity`, is described under [Turning row-level security off](tenancy.md#turning-row-level-security-off) in the tenancy article. The migrator reads two keys of its own, `ConnectionStrings:<name>-migrator` and `Postgres:Roles:<name>:Runtime`, listed under [Configuration](tenancy.md#configuration) in the tenancy article.
 
 ## Testing it
 
@@ -192,3 +207,4 @@ Both are validated when the host starts, so a broken setting stops the service b
 - Test the model as `dotnet ef` builds it, through the design-time factory: that every memento member is mapped and that every string has a maximum length. The sample's `CatalogModelTests` does this without a database.
 - Test an update with a stale version: the save, or `UpdateAsync` itself, ends in `ConcurrencyConflictException`.
 - Give each test a tenant of its own instead of cleaning data between tests.
+- Test the health endpoints against the app's own database: `/health/ready` and `/health/startup` are healthy once the migrator has run. YAF's own tests stop the database and leave a migration pending to see each check fail.

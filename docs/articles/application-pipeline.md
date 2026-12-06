@@ -1,6 +1,6 @@
 # Application pipeline
 
-The application layer turns a call from outside, such as an HTTP request, a message or a job, into a use case. Each use case is a request: a command that changes state or a query that only reads. Exactly one handler handles each request. YAF's own dispatcher finds that handler and runs it inside an ordered pipeline of middleware: telemetry, the exception boundary, authorization, the input guard for a command, validation, and a unit of work for a command or a read-only transaction for a query.
+The application layer turns a call from outside, such as an HTTP request, a message or a job, into a use case. Each use case is a request: a command that changes state or a query that only reads. Exactly one handler handles each request. YAF's own dispatcher finds that handler and runs it inside an ordered pipeline of middleware: telemetry, the exception boundary, the timeout, authorization, the input guard for a command, validation, and a unit of work for a command or a read-only transaction for a query.
 
 The types live in `YAF.Application`. YAF uses no third-party mediator. Handlers are registered from a registry that a source generator writes at build time, so nothing is scanned at runtime, and a missing or duplicate handler stops the build or the host before the first request.
 
@@ -66,6 +66,7 @@ The order is data. Middleware is registered explicitly with <xref:YAF.Applicatio
 |---|---|---|
 | `TelemetryMiddleware` | all requests | Runs the rest in the activity `yaf.request {RequestName}` of source `YAF.Application`, records `yaf.request.duration` with the request's name, kind and outcome, and logs the request's name and error codes, never values |
 | `ExceptionBoundaryMiddleware` | all requests | Turns `ConcurrencyConflictException` into `core.concurrency.conflict`, `DependencyUnavailableException` into `core.dependency.unavailable` and `ElevationDeniedException` into `core.authorization.forbidden`. Cancellation and any other exception propagate unchanged, to be logged once by the entry point |
+| `TimeoutMiddleware` | all requests | Runs the rest with a cancellation that also fires after the request's limit, and returns `core.request.timeout` when the limit, not the caller, cancelled it (see [Timeouts](#timeouts)) |
 | `AuthorizationMiddleware` | all requests | Checks the request type's authorization marker against the actor and the tenant of the execution context, and returns the refusal without running the rest when it fails (see [The two checks](authorization.md#the-two-checks)) |
 | `InputGuardMiddleware` | commands | Returns `core.input.invalid_characters` without running the rest when a string of the command holds a control character other than tab, carriage return and line feed, or an unpaired surrogate. It never changes the command |
 | `ValidationMiddleware` | all requests | Runs every validator of the request, in registration order, and returns their combined errors without running the handler when any fails |
@@ -85,6 +86,20 @@ A type that is not a middleware, or an anchor that is not registered, throws whi
 `Render()` of the descriptor lists the steps, one line each, with their scope. The sample's Catalog service runs the default order, as its approved file `pipeline.approved.txt` records:
 
 [!code-text[](../../samples/conference/tests/Catalog/Application.Tests/pipeline.approved.txt)]
+
+### Timeouts
+
+<xref:YAF.Application.Pipeline.TimeoutAttribute> declares how long a request may run, in seconds, from 1 to 4 294 967 (about 49 days): `[Timeout(10)]` on the request record. A request without the marker runs under `Yaf:Pipeline:DefaultTimeout` (<xref:YAF.Application.Pipeline.PipelineOptions>), a time span such as `00:00:30`. The default is unset, and while it is unset an unmarked request has no limit. A value that is not a positive time span of at most `49.17:02:47` fails startup.
+
+<xref:YAF.Application.Pipeline.TimeoutMiddleware%602> runs the rest of the pipeline and the handler with a cancellation token linked to the caller's. When the limit fires, the request fails with `core.request.timeout` (<xref:YAF.Application.Errors.ApplicationErrors>, kind `Unavailable`). A cancellation by the caller passes unchanged. The limit is measured with the registered `TimeProvider`, so a test moves a fake clock instead of waiting. The marker is not inherited: a derived request declares its own. The step runs inside the exception boundary and outside authorization, so the limit covers authorization, validation and the unit of work.
+
+The handler must pass the token it receives to everything it awaits: work that ignores the token is not stopped by the limit.
+
+### Logging a request's payload
+
+The telemetry step logs a request's name and error codes, never its values. A request marked <xref:YAF.Application.Telemetry.LogPayloadAttribute> is also logged at `Debug`, as event 1004 `Payload`, formatted through <xref:YAF.Application.Telemetry.IRedactingFormatter>: each classified member is redacted by the host's redaction policy and an unclassified member is erased. `AddYafRedaction` in `YAF.Infrastructure` registers the formatter. Without a registered formatter, or with `Debug` off for the category, nothing is logged. Like `[Timeout]`, the marker is not inherited.
+
+Mark a request only when its values help diagnose a failure, and classify each of its members first: an unclassified member is erased, not logged.
 
 ## The unit of work and domain events
 
@@ -114,7 +129,8 @@ A query runs in one <xref:YAF.Application.UnitOfWork.IQueryTransaction>, a `READ
 7. A middleware is safe to run twice and never swallows a failed result.
 8. A handler or middleware has no effect outside the transaction: no HTTP call, no email, no direct publish.
 9. Domain event handlers run inside the command's transaction, in registration order, and a failure rolls the command back.
-10. Logs and spans carry request names and error codes, never request values.
+10. Logs and spans carry request names and error codes, never request values. The one exception is the redacted payload of a request marked `[LogPayload]`, at `Debug`.
+11. A handler passes its cancellation token on, so that `[Timeout]` can stop it.
 
 ## Configuration
 
@@ -124,7 +140,7 @@ Each service wraps the call in one method of its application project. The sample
 
 [!code-csharp[](../../samples/conference/src/Services/Catalog/Application/ApplicationModule.cs#add-application)]
 
-`AddYafApplication` binds the options of the privilege cache and of step-up authentication; their keys are listed under [Configuration](authorization.md#configuration) in the authorization article.
+`AddYafApplication` binds the options of the privilege cache and of step-up authentication; their keys are listed under [Configuration](authorization.md#configuration) in the authorization article. It also binds <xref:YAF.Application.Pipeline.PipelineOptions> from the section `Yaf:Pipeline`, whose one key, `Yaf:Pipeline:DefaultTimeout`, is described under [Timeouts](#timeouts).
 
 ## Testing it
 

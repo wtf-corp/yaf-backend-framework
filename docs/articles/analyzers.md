@@ -1,6 +1,6 @@
 # Analyzers
 
-`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; and an execution context created outside YAF.
+`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
 
 Each diagnostic has the id `YAF`, the number of the specification file of its area and a three-digit sequence: `YAF2009` belongs to the domain, `YAF3001` to results and errors. A diagnostic of severity Error fails the build. A Warning fails it too where warnings are treated as errors, as in YAF itself.
 
@@ -21,6 +21,8 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 | [`YAF4003`](#yaf4003) | `YAF.Application` | Error | Permission declared in no capability catalogue |
 | [`YAF4004`](#yaf4004) | `YAF.Application` | Error | Execution context created outside YAF |
 | [`YAF4005`](#yaf4005) | `YAF.Application` | Error | Two handlers for one request |
+| [`YAF10001`](#yaf10001) | `YAF.Configuration` | Error | IConfiguration injected outside a composition root |
+| [`YAF12001`](#yaf12001) | `YAF.Observability` | Error | LogProperties on an unclassified type |
 
 ## YAF2009
 
@@ -170,3 +172,29 @@ An analyzer sees one compilation only. A request that names a permission of a ca
 **How to fix it.** Keep one handler per request: remove the others, or give each its own request.
 
 An analyzer sees one compilation only. The same request handled in two assemblies of a service, and a request declared in a registered assembly that no registered assembly handles, stop the host at startup instead.
+
+## YAF10001
+
+**IConfiguration injected outside a composition root.** Error. Message: "The constructor of '{0}' takes '{1}'; inject IOptions<T> or IOptionsMonitor<T> instead", with the type and the parameter's type.
+
+**What it reports.** Each parameter of type `IConfiguration`, or of a type that implements it such as `IConfigurationSection`, of a constructor that a container can call: a public or internal instance constructor, primary constructors included. Typed options are the only way a service reads its configuration. A method such as an `Add*` extension, top-level statements and a lambda, such as one passed to `Configure`, read the configuration where the host is composed and are not reported. Neither is a private or protected constructor, which a container does not call, nor generated code. Only reported in a project that references `Microsoft.Extensions.Configuration.Abstractions`.
+
+**Example.** A handler `internal sealed class PublishSessionHandler(IConfiguration configuration)` is reported at `configuration`, and so is a public constructor that takes an `IConfigurationSection`. An extension `AddCatalogInfrastructure(this IHostApplicationBuilder builder)` that reads `builder.Configuration` is not.
+
+**How to fix it.** Declare an options class for the setting, register it with `AddYafOptions<T>(section)` in the service's `Add*` extension, so that it is validated at startup, and inject `IOptions<T>` or `IOptionsMonitor<T>`. A value the composition root needs once, such as a connection string, is read there and passed on.
+
+## YAF12001
+
+**LogProperties on an unclassified type.** Error. Message: "The type '{0}' is logged with [LogProperties] and has unclassified properties: {1}", with the type and the names of its unclassified properties.
+
+**What it reports.** A parameter marked `[LogProperties]` (`Microsoft.Extensions.Logging`), usually of a `[LoggerMessage]` method, whose type carries no data classification and has a public instance property, its own or inherited, that the logging generator would log and that is:
+
+- not classified itself, and not of a classified type: a classification on a type applies to every member of that type;
+- not marked `[LogPropertyIgnore]`;
+- not of a kind that defaults to `Internal`: a number, a boolean, a date or time (`DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`), an enum or a typed id, or their nullable forms.
+
+The redactor can only honour a classification that is there, so an unclassified property would be logged as it is. A string is not one of the kinds that default to `Internal`. Generated code is not reported. Only reported in a project that references `Microsoft.Extensions.Telemetry.Abstractions`, which declares `[LogProperties]`.
+
+**Example.** A `[LoggerMessage]` method with a parameter `[LogProperties] Attendee attendee`, where `Attendee` has an unclassified `string Email`, is reported and names `Email`. The same parameter is not reported when `Attendee` is classified, when `Email` carries a classification attribute or `[LogPropertyIgnore]`, or when every property is a number, a date, an enum or a typed id.
+
+**How to fix it.** Classify the type, or each property the generator logs, with a classification attribute of `YAF.Core.Classification`, such as `[PersonalData]`, `[SecretData]` or `[InternalData]`. Exclude a property that does not belong in a log with `[LogPropertyIgnore]`. Better still, log the names, ids and error codes the record needs, not the object.
