@@ -1,0 +1,54 @@
+using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using YAF.Application;
+using YAF.Application.Configuration;
+using YAF.Http;
+using YAF.Http.Logging;
+using YAF.Infrastructure;
+using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.PostgreSql;
+
+namespace YAF.Compliance;
+
+/// <summary>
+/// A host that calls every YAF <c>Add*</c> an app calls, so that its <see cref="YafOptionsSection"/> registrations are the options of every
+/// package (plan 0020, T50). The container is never built: the registrations are read from the service collection.
+/// </summary>
+internal static class ReferenceHost
+{
+    /// <summary>Gets the YAF assemblies whose <c>Add*</c> the host calls.</summary>
+    internal static IReadOnlyList<Assembly> Assemblies { get; } =
+    [
+        typeof(YafApplicationServiceCollectionExtensions).Assembly,
+        typeof(YafInfrastructureServiceCollectionExtensions).Assembly,
+        typeof(YafDbContextServiceCollectionExtensions).Assembly,
+        typeof(YafPostgresServiceCollectionExtensions).Assembly,
+        typeof(YafHttpExtensions).Assembly,
+    ];
+
+    /// <summary>Registers every package and returns its options registrations, ordered by section.</summary>
+    /// <returns>One <see cref="YafOptionsSection"/> per options class.</returns>
+    internal static IReadOnlyList<YafOptionsSection> Sections()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Services.AddYafApplication(static _ => { });
+        builder.Services.AddYafInfrastructure();
+        builder.AddYafPostgres<ReferenceDbContext>("reference");
+        builder.AddYafHttp(static http => http.AddAuthentication());
+        builder.AddYafHttpLogging();
+
+        return
+        [
+            .. builder.Services
+                .Select(descriptor => descriptor.IsKeyedService ? null : descriptor.ImplementationInstance)
+                .OfType<YafOptionsSection>()
+                .OrderBy(section => section.Section, StringComparer.Ordinal),
+        ];
+    }
+
+    // The context AddYafPostgres needs a type for; it is never created.
+    private sealed class ReferenceDbContext(DbContextOptions<ReferenceDbContext> options, IYafDbContextServices services)
+        : YafDbContext(options, services);
+}
