@@ -14,24 +14,37 @@ namespace YAF.Infrastructure.Redaction;
 // that of the object it sits in, combined, so that a combination is erased; a collection's applies to its elements. An enclosing
 // classification only tightens: a Public or Internal one is not passed to the members below it. Without any, a number, boolean, date,
 // enum or typed id is Internal and kept, and any other value is erased; so is anything deeper than MaxDepth.
+// It is finite and does not throw on what the value does (plan 0021, T3): a reference already on the path being written is erased,
+// which ends a cycle; a getter that throws erases its member; a collection is written up to MaxElements elements, or up to where its
+// enumerator throws; a whole value is written up to MaxValues values, and past them each value is erased and no collection is
+// enumerated further. Nothing of a caught exception is written. OutOfMemoryException is not caught.
 internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedactingFormatter
 {
     private const int MaxDepth = 16;
+    private const int MaxElements = 1_000;
+    private const int MaxValues = 10_000;
 
     public string Format(object value)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
-            Write(writer, value, own: null, outer: null, depth: 0);
+            Write(writer, value, own: null, outer: null, depth: 0, new Walk());
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
     // own: the classification of the member or collection that holds the value; outer: the one of the object it sits in, if it redacts.
-    private void Write(Utf8JsonWriter writer, object? value, DataClassificationSet? own, DataClassificationSet? outer, int depth)
+    private void Write(Utf8JsonWriter writer, object? value, DataClassificationSet? own, DataClassificationSet? outer, int depth, Walk walk)
     {
+        if (walk.Spent)
+        {
+            writer.WriteStringValue(string.Empty);
+            return;
+        }
+
+        walk.Written++;
         if (value is null)
         {
             writer.WriteNullValue();
@@ -44,34 +57,98 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
         {
             WriteScalar(writer, value, classification);
         }
-        else if (depth >= MaxDepth)
+        else if (depth >= MaxDepth || !walk.Path.Add(value))
         {
             writer.WriteStringValue(string.Empty);
         }
-        else if (value is IEnumerable items)
-        {
-            writer.WriteStartArray();
-            foreach (var item in items)
-            {
-                Write(writer, item, own: classification, outer: null, depth + 1);
-            }
-
-            writer.WriteEndArray();
-        }
         else
         {
-            writer.WriteStartObject();
-            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            if (value is IEnumerable items)
             {
-                if (property.CanRead && property.GetIndexParameters().Length == 0)
-                {
-                    writer.WritePropertyName(property.Name);
-                    Write(writer, property.GetValue(value), ClassificationOf(property), Tightening(classification), depth + 1);
-                }
+                WriteItems(writer, items, classification, depth, walk);
+            }
+            else
+            {
+                WriteMembers(writer, value, type, classification, depth, walk);
             }
 
-            writer.WriteEndObject();
+            walk.Path.Remove(value);
         }
+    }
+
+    private void WriteItems(Utf8JsonWriter writer, IEnumerable items, DataClassificationSet? classification, int depth, Walk walk)
+    {
+        writer.WriteStartArray();
+        IEnumerator? enumerator = null;
+        try
+        {
+            enumerator = items.GetEnumerator();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The array stays empty.
+        }
+
+        for (var count = 0; enumerator is not null && count < MaxElements && !walk.Spent && TryNext(enumerator, out var item); count++)
+        {
+            Write(writer, item, own: classification, outer: null, depth + 1, walk);
+        }
+
+        try
+        {
+            (enumerator as IDisposable)?.Dispose();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // What was written stands.
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static bool TryNext(IEnumerator enumerator, out object? item)
+    {
+        try
+        {
+            if (enumerator.MoveNext())
+            {
+                item = enumerator.Current;
+                return true;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The array closes where the enumerator failed.
+        }
+
+        item = null;
+        return false;
+    }
+
+    private void WriteMembers(Utf8JsonWriter writer, object value, Type type, DataClassificationSet? classification, int depth, Walk walk)
+    {
+        writer.WriteStartObject();
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (property.CanRead && property.GetIndexParameters().Length == 0)
+            {
+                writer.WritePropertyName(property.Name);
+                object? member;
+                try
+                {
+                    member = property.GetValue(value, BindingFlags.DoNotWrapExceptions, binder: null, index: null, culture: null);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    writer.WriteStringValue(string.Empty);
+                    continue;
+                }
+
+                Write(writer, member, ClassificationOf(property), Tightening(classification), depth + 1, walk);
+            }
+        }
+
+        writer.WriteEndObject();
     }
 
     private void WriteScalar(Utf8JsonWriter writer, object value, DataClassificationSet? classification)
@@ -152,5 +229,15 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
             .Select(attribute => attribute.Classification)
             .ToArray();
         return classifications.Length == 0 ? null : new DataClassificationSet(classifications);
+    }
+
+    // The state of one call to Format: the references on the path being written and the number of values written.
+    private sealed class Walk
+    {
+        public HashSet<object> Path { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public int Written { get; set; }
+
+        public bool Spent => Written >= MaxValues;
     }
 }
