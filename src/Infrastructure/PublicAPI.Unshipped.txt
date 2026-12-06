@@ -11,3 +11,10 @@ YAF.Infrastructure.Redaction.RedactionOptions.RedactionOptions() -> void
 YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions
 static YAF.Infrastructure.Telemetry.YafTelemetryServiceCollectionExtensions.AddYafTelemetry(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 YAF.Infrastructure.Telemetry.YafTelemetryServiceCollectionExtensions
+YAF.Infrastructure.Telemetry.LogSamplingOptions
+YAF.Infrastructure.Telemetry.LogSamplingOptions.Enabled.get -> bool
+YAF.Infrastructure.Telemetry.LogSamplingOptions.Enabled.set -> void
+YAF.Infrastructure.Telemetry.LogSamplingOptions.LogSamplingOptions() -> void
+YAF.Infrastructure.Telemetry.TelemetryOptions
+YAF.Infrastructure.Telemetry.TelemetryOptions.Sampling.get -> YAF.Infrastructure.Telemetry.LogSamplingOptions!
+YAF.Infrastructure.Telemetry.TelemetryOptions.TelemetryOptions() -> void

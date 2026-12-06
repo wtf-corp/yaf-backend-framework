@@ -140,7 +140,7 @@ public sealed class StartupDiagnosticsTests
 
         var record = logs.GetSnapshot().Single(record => record.Id.Id == TelemetryCatalog.EffectiveOptions);
         var options = JsonElement.Parse(record.GetStructuredStateValue("Options")!);
-        options.EnumerateObject().Select(property => property.Name).Should().HaveCount(3).And.OnlyHaveUniqueItems();
+        options.EnumerateObject().Select(property => property.Name).Should().HaveCount(4).And.OnlyHaveUniqueItems();
         options.EnumerateObject().Count(property => property.Value.TryGetProperty("Seats", out var seats) && seats.GetInt32() == 120)
             .Should().Be(2);
         new VenueLimitsOptionsValidator().Validate(null, new VenueLimitsOptions { Seats = 120 }).Succeeded.Should().BeTrue();
