@@ -50,6 +50,26 @@ public sealed class SecurityEventDataTests : IDisposable
         _capture.Logs.Should().ContainSingle().Which.Message.Should().NotContain(Email);
     }
 
+    [Fact]
+    public void Write_FormatterThrows_RecordsTheEventWithoutData()
+    {
+        var completed = Writer(new ThrowingFormatter()).Write(s_denied);
+
+        completed.Data.Should().BeNull();
+        var record = _capture.Logs.Should().ContainSingle().Subject;
+        record.Message.Should().NotContain(Email);
+        record.State.Should().NotContain(pair => pair.Value is Exception || (pair.Value as string ?? string.Empty).Contains(Email));
+        _capture.Counts.Should().ContainSingle().Which.Value.Should().Be(1);
+    }
+
+    [Fact]
+    public void Write_FormatterOutOfMemory_Throws()
+    {
+        var writer = Writer(new OutOfMemoryFormatter());
+
+        writer.Invoking(w => w.Write(s_denied)).Should().Throw<OutOfMemoryException>();
+    }
+
     public void Dispose()
     {
         _capture.Dispose();
@@ -69,5 +89,16 @@ public sealed class SecurityEventDataTests : IDisposable
     private sealed class FixedFormatter : IRedactingFormatter
     {
         public string Format(object value) => Redacted;
+    }
+
+    private sealed class ThrowingFormatter : IRedactingFormatter
+    {
+        public string Format(object value) => throw new InvalidOperationException(Email);
+    }
+
+    // Asks for an array longer than the runtime allows, which raises the runtime's own OutOfMemoryException.
+    private sealed class OutOfMemoryFormatter : IRedactingFormatter
+    {
+        public string Format(object value) => new byte[Array.MaxLength + 1].Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }
