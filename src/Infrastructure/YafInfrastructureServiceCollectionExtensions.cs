@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Security;
 using YAF.Infrastructure.Configuration;
+using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Redaction;
 using YAF.Infrastructure.Security;
 using YAF.Infrastructure.Telemetry;
@@ -23,7 +24,9 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// personal one redacted, an unclassified string erased. The fingerprint is a hash of the effective options in which secret and personal
     /// values are masked, so changing one of them does not change it. It enables log enrichment with
     /// <see cref="YafTelemetryServiceCollectionExtensions.AddYafTelemetry"/>, so each record carries the execution context's values and the
-    /// service's name and environment. Calling it again registers nothing twice.
+    /// service's name and environment. It registers the <see cref="IHeartbeatRegistry"/> and the liveness health check, the only check it
+    /// tags <see cref="YafHealthTags.Live"/> (timeout 2 s): unhealthy while a registered heartbeat has not beaten for three intervals. The
+    /// endpoints are the app's. Calling it again registers nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -51,6 +54,21 @@ public static class YafInfrastructureServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupDiagnostics>());
+        AddLiveness(services);
         return services.AddYafRedaction().AddYafTelemetry();
+    }
+
+    // The heartbeat registry and the one check tagged live, with the 2 s timeout of 12 §6; registered once.
+    private static void AddLiveness(IServiceCollection services)
+    {
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(HeartbeatRegistry)))
+        {
+            return;
+        }
+
+        services.AddSingleton<HeartbeatRegistry>();
+        services.AddSingleton<IHeartbeatRegistry>(provider => provider.GetRequiredService<HeartbeatRegistry>());
+        services.AddHealthChecks()
+            .AddCheck<LivenessHealthCheck>(LivenessHealthCheck.Name, tags: [YafHealthTags.Live], timeout: TimeSpan.FromSeconds(2));
     }
 }
