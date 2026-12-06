@@ -13,6 +13,11 @@
     <PackageReference Include="Microsoft.Extensions.Telemetry" />
   </ItemGroup>
 
+  <!-- The liveness check and the checks YAF tags for the app's health endpoints (12 §6; plan 0020, T26). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
+  </ItemGroup>
+
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
        here (specs/0009-domain/research.md §6). The analyzers stay out of this package: consumers get them through YAF.Core. -->
   <ItemGroup>

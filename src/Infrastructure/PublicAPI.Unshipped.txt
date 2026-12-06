@@ -18,3 +18,11 @@ YAF.Infrastructure.Telemetry.LogSamplingOptions.LogSamplingOptions() -> void
 YAF.Infrastructure.Telemetry.TelemetryOptions
 YAF.Infrastructure.Telemetry.TelemetryOptions.Sampling.get -> YAF.Infrastructure.Telemetry.LogSamplingOptions!
 YAF.Infrastructure.Telemetry.TelemetryOptions.TelemetryOptions() -> void
+YAF.Infrastructure.Health.Heartbeat
+YAF.Infrastructure.Health.Heartbeat.Beat() -> void
+YAF.Infrastructure.Health.IHeartbeatRegistry
+YAF.Infrastructure.Health.IHeartbeatRegistry.Register(string! name, System.TimeSpan interval) -> YAF.Infrastructure.Health.Heartbeat!
+YAF.Infrastructure.Health.YafHealthTags
+const YAF.Infrastructure.Health.YafHealthTags.Live = "live" -> string!
+const YAF.Infrastructure.Health.YafHealthTags.Ready = "ready" -> string!
+const YAF.Infrastructure.Health.YafHealthTags.Startup = "startup" -> string!
