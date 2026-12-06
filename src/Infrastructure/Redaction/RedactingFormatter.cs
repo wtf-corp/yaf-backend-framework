@@ -12,8 +12,9 @@ namespace YAF.Infrastructure.Redaction;
 
 // Serializes an object to JSON and passes each value through the redactor of its classification (11 §2, §3): the member's, its type's and
 // that of the object it sits in, combined, so that a combination is erased; a collection's applies to its elements. An enclosing
-// classification only tightens: a Public or Internal one is not passed to the members below it. Without any, a number, boolean, date,
-// enum or typed id is Internal and kept, and any other value is erased; so is anything deeper than MaxDepth.
+// classification only tightens: a Public or Internal one is not passed to the members below it. A dictionary's element, a KeyValuePair,
+// is the element it is: its Key and Value take the collection's classification as their own (plan 0021, T4). Without any, a number,
+// boolean, date, enum or typed id is Internal and kept, and any other value is erased; so is anything deeper than MaxDepth.
 // It is finite and does not throw on what the value does (plan 0021, T3): a reference already on the path being written is erased,
 // which ends a cycle; a getter that throws erases its member; a collection is written up to MaxElements elements, or up to where its
 // enumerator throws; a whole value is written up to MaxValues values, and past them each value is erased and no collection is
@@ -128,6 +129,7 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
     private void WriteMembers(Utf8JsonWriter writer, object value, Type type, DataClassificationSet? classification, int depth, Walk walk)
     {
         writer.WriteStartObject();
+        var pair = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (property.CanRead && property.GetIndexParameters().Length == 0)
@@ -144,7 +146,8 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
                     continue;
                 }
 
-                Write(writer, member, ClassificationOf(property), Tightening(classification), depth + 1, walk);
+                var own = pair ? classification : ClassificationOf(property);
+                Write(writer, member, own, pair ? null : Tightening(classification), depth + 1, walk);
             }
         }
 
