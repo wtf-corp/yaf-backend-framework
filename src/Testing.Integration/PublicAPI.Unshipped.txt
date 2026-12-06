@@ -117,3 +117,8 @@ YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.MarkersAreInN
 YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.MarkersAreInNoSpanAttribute() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.MarkersAreInNoMetricTag() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.LogLeaks<TEntryPoint, TDbContext>.BearerTokenIsInNoLogRecord() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.StartupGuards() -> void
+YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.EachUnsafeOptionOnFailsNamingIt() -> void
+YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.EachRequiredExtensionPointMissingFailsNamingIt() -> void
+YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.AcknowledgedUnsafeOptionsFailNothingNamingThem() -> void
