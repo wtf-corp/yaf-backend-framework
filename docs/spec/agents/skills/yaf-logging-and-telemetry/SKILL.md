@@ -70,7 +70,7 @@ Testing
 
 1. Write the log test (what must be present, what must be absent).
 2. Add the log method; classify the type if you log properties.
-3. Add catalogue entries for new spans/metrics; regenerate `docs/articles/telemetry-reference.md`.
+3. Add catalogue entries for new spans/metrics; regenerate `docs/reference/telemetry-reference.md` with `dotnet run --project tools/Compliance -- generate`.
 
 ```csharp
 internal sealed partial class RegisterAttendeeHandler(/* … */, ILogger<RegisterAttendeeHandler> logger)
@@ -134,7 +134,7 @@ public async Task Register_DoesNotLogPersonalData()
 ## References
 
 - `docs/articles/logging.md` — taxonomy, three ways to log an object, redaction keys, testing.
-- `docs/articles/telemetry.md` and `docs/articles/telemetry-reference.md` (generated) — span, metric and event-id catalogue.
+- `docs/articles/observability.md` and `docs/reference/telemetry-reference.md` (generated) — span, metric and event-id catalogue.
 - `adr/0016-observability.md` — W3C-only context, links for async work.
 - `samples/conference/` Registrations `Application/Registrations/RegisterAttendee/`, log redaction tests.
 - Skills: `yaf-privacy-and-data-classification`, `yaf-security`.
