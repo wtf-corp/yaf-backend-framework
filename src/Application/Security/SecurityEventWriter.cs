@@ -13,7 +13,7 @@ namespace YAF.Application.Security;
 /// <remarks>
 /// The log record carries the type, the outcome, the event's id and the reason, never a value. Tenant, actor, initiator, origin, correlation
 /// id and trace id stay on the event; they reach the log through the entry point's scope. The event's data is never logged: the writer
-/// replaces it with its formatter's redacted text, or drops it without a formatter. The writer calls no sink: a recorder hands the event
+/// replaces it with its formatter's redacted text, or drops it without a formatter or when the formatter throws. The writer calls no sink: a recorder hands the event
 /// <see cref="Write"/> returns to its sinks itself.
 /// </remarks>
 public sealed partial class SecurityEventWriter
@@ -49,7 +49,7 @@ public sealed partial class SecurityEventWriter
     /// <returns>
     /// The completed event: a version 7 id and the current time where they were empty, and tenant, actor, initiator, origin, correlation id
     /// and trace id from the current execution context and activity where the event left them empty. Without an execution context, the event
-    /// keeps those members as it carries them. Its data is the formatter's redacted text, or <see langword="null"/> without a formatter.
+    /// keeps those members as it carries them. Its data is the formatter's redacted text, or <see langword="null"/> without a formatter or when the formatter throws.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="securityEvent"/> is <see langword="null"/>.</exception>
     public SecurityEvent Write(SecurityEvent securityEvent)
@@ -95,8 +95,27 @@ public sealed partial class SecurityEventWriter
             TraceId = e.TraceId
                 ?? (Activity.Current is { IdFormat: ActivityIdFormat.W3C } activity ? activity.TraceId.ToHexString() : null)
                 ?? (context?.TraceParent is { Length: >= 35 } parent ? parent[3..35] : null),
-            Data = e.Data is null || _formatter is null ? null : _formatter.Format(e.Data),
+            Data = Redact(e.Data),
         };
+    }
+
+    // A formatter that throws costs the event its data, not the event: it is recorded as without a formatter. The exception is not logged,
+    // because its message may hold the value (12 §2 rule 3).
+    private string? Redact(object? data)
+    {
+        if (data is null || _formatter is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _formatter.Format(data);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     private IExecutionContext? CurrentContext()
