@@ -5,6 +5,7 @@ using YAF.Application.Security;
 using YAF.Infrastructure.Configuration;
 using YAF.Infrastructure.Redaction;
 using YAF.Infrastructure.Security;
+using YAF.Infrastructure.Telemetry;
 
 namespace YAF.Infrastructure;
 
@@ -20,8 +21,9 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// the configuration fingerprint (event <c>ConfigurationFingerprint</c>) and the effective options of every section registered through
     /// <c>AddYafOptions</c> (event <c>EffectiveOptions</c>), written by the redacting formatter: a <c>[SecretData]</c> member masked, a
     /// personal one redacted, an unclassified string erased. The fingerprint is a hash of the effective options in which secret and personal
-    /// values are masked, so changing one of them does not change it. Calling it again registers
-    /// nothing twice.
+    /// values are masked, so changing one of them does not change it. It enables log enrichment with
+    /// <see cref="YafTelemetryServiceCollectionExtensions.AddYafTelemetry"/>, so each record carries the execution context's values and the
+    /// service's name and environment. Calling it again registers nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -49,6 +51,6 @@ public static class YafInfrastructureServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupDiagnostics>());
-        return services.AddYafRedaction();
+        return services.AddYafRedaction().AddYafTelemetry();
     }
 }
