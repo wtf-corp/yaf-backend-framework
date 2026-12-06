@@ -6,7 +6,7 @@
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
-The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake, and so does `LogAssert`.
+The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake.
 
 The snippets come from the tests of `YAF.Testing` itself, which use a small booking model: the aggregate `Booking` with the child entity `BookingLine`, and the data classes `BookingData` and `BookingLineData` that implement their memento interfaces.
 
@@ -116,6 +116,12 @@ Clients match on error codes, so a changed code is a breaking change. <xref:YAF.
 
 Only the references that the compiled assembly records count: those whose types it uses. A class is recognised by the YAF contract it implements, a repository by a name ending in `Repository`; abstract classes are not checked.
 
+## Log assertions
+
+<xref:YAF.Testing.LogAssert>`.ContainsNo(logs, value)` fails when a record collected by a `FakeLogCollector` (`Microsoft.Extensions.Logging.Testing`) contains the value, compared ordinally. It searches each record's formatted message, its state properties, its scopes and the messages of its exception and the inner exceptions. The failure names each offending record by its category, its event id and where the value was found, never the value itself. It reads the records and clears nothing.
+
+Use it with a value the test sent, such as `SyntheticData.Email(1)` or a generated secret: logs carry names, ids and error codes, never values. A unit test passes a `FakeLogger<T>` over its own collector to the class under test; an integration test passes the factory's `Logs`.
+
 ## Integration tests
 
 <xref:YAF.Testing.Integration.YafPostgreSqlFixture> starts one PostgreSQL container, image `postgres:19`, for the tests that share it, usually an xUnit collection. `CreateDatabaseAsync(name)` creates a database of the caller's own and returns its connection string; `CreateDatabaseWithRolesAsync(name)` creates one with a migrator and a runtime login, as in production. The superuser's password is generated for each fixture. Docker must be running.
@@ -129,7 +135,20 @@ Only the references that the compiled assembly records count: those whose types 
 - `Auth`, a <xref:YAF.Testing.Integration.Auth.TestAuth>, is the test issuer and the app's privilege source: `Auth.User(user).InTenant(tenant).With(...)` grants permissions, and `client.As(user, tenant)` makes every later request of the client carry a token of that user and name the tenant. A request without `As` has no token. There is no test scheme that skips token validation (see [Testing it](authentication.md#testing-it) in the authentication article).
 - `SeedAsync(tenant, actor, seed)` runs a test's own work in a scope of the app with that tenant and actor, as the runtime role.
 - `SecurityEvents` lists the security events the app recorded, in order.
+- `Logs`, `Spans` and `Metrics` hold the app's telemetry (see [The app's telemetry](#the-apps-telemetry)).
 - A derived factory that overrides `ConfigureWebHost` calls the base method.
+
+### The app's telemetry
+
+The factory collects what the app writes, from its start until it stops. Reading any of the three starts the app.
+
+- `Logs` is a `FakeLogCollector` with every record of every category from `Debug` up, whatever the app's own log levels. Assert on it with `LogAssert.ContainsNo`.
+- `Spans` lists the finished spans of the `YAF.*` activity sources that ended in one of the app's requests or in `SeedAsync`, in the order they ended; a copy, taken at each read. Activity sources are shared by the whole process, so a span the app starts outside a request or `SeedAsync` is not listed, and neither is a span of another source, such as ASP.NET Core's or Npgsql's. Two factories in one process do not share spans.
+- `Metrics`, a <xref:YAF.Testing.Integration.Telemetry.MetricsCollector>, holds the measurements of the `YAF.*` meters that the app created through its `IMeterFactory`. `GetMeasurements<T>(instrumentName)` returns a copy of those recorded so far, with their tags: `Metrics.GetMeasurements<double>("yaf.request.duration")`. A meter created with `new Meter(…)` belongs to no host and is not collected; observable instruments are not polled.
+
+### Waiting for background work
+
+<xref:YAF.Testing.Integration.Eventually>`.Async(assert, timeout, ct)` runs an assertion about work that completes in the background, such as a relayed message or a projection, until it passes. The assertion runs at least once and then every 50 milliseconds; once the timeout has passed, the failure of the last attempt is thrown as it was. A zero timeout runs it once, and a negative one throws. The wait is real time, not the factory's `Clock`: moving the test clock does not shorten it. Cancelling `ct` stops the polling with an `OperationCanceledException`.
 
 ## Control tags
 
@@ -146,8 +165,28 @@ Only the references that the compiled assembly records count: those whose types 
 | <xref:YAF.Testing.Integration.Security.PrivilegeRevocation%602> | A revoked permission is refused at once when privileged, and once the cache's lifetime has passed when not | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.CrossTenantRequests%602> | A request that names the wrong tenant is refused and changes no row | [Tenancy](tenancy.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.InputGuard%602> | A command with a control character or an unpaired surrogate is refused with `core.input.invalid_characters`, and `<`, `>` and `&` come back unchanged | [The pipeline](application-pipeline.md#the-pipeline) |
+| <xref:YAF.Testing.Integration.Security.LogLeaks%602> | Personal data and a secret sent to the app appear in no log record, span or metric tag, and no bearer token in a log record | [Log leaks](#log-leaks) |
+| <xref:YAF.Testing.Integration.Security.StartupGuards%602> | In Production the app refuses to start with an unsafe option on and not acknowledged, or without a privilege source, and names it | [Startup guards](#startup-guards) |
 
 <xref:YAF.Testing.Integration.Security.RowLevelSecurityAssert>`.AllTenantTablesProtectedAsync(db)` fails unless every tenant-owned table of the context's model is under row-level security (see [Testing it](tenancy.md#testing-it) in the tenancy article).
+
+### Log leaks
+
+`LogLeaks<TEntryPoint, TDbContext>` takes the app's factory. A service overrides `Probes(markers)`, which returns new requests that carry the markers wherever the app takes personal data or secrets: a body, a route, a query or a header. If the probes need permissions, it overrides `Permissions` too; there are none by default. <xref:YAF.Testing.Integration.Security.LeakMarkers> holds a synthetic e-mail address, a synthetic name and a random secret, each with a random part of its own that the suite looks for, so a marker that was escaped, encoded or cut short is found too.
+
+Each test sends every probe as a new user in a new tenant who holds `Permissions`, with a token of the test issuer. The suite reads the records from `Logs` with `LogAssert.ContainsNo`, the spans from `Spans`, and the tags of every metric the app records while the probes run. Its four tests are `MarkersAreInNoLogRecord`, `MarkersAreInNoSpanAttribute`, `MarkersAreInNoMetricTag` and `BearerTokenIsInNoLogRecord`; the last also sends the first probe with a token signed by another key, which the app refuses. Every record counts, ASP.NET Core's too. A failure names the kind of marker and where it was found, never the value. The sample's Catalog API runs it on the request that creates a session, once accepted and once refused by the validator:
+
+[!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/Security/CatalogLogLeaks.cs)]
+
+### Startup guards
+
+`StartupGuards<TEntryPoint, TDbContext>` needs nothing from the service: a test class derives from it with the app's entry point and context, overrides nothing and takes no factory. `YafWebApplicationFactory` refuses Production, so each test starts the app in a plain `WebApplicationFactory<TEntryPoint>` of its own, in Production, with the app's own services, no test double and no database. Each host gets a generated `Redaction:Hmac:Key`, and a privilege source that grants nothing when the app registers none, so that it gets as far as the startup checks.
+
+- `EachUnsafeOptionOnFailsNamingIt` turns on each unsafe option the app registered, alone and not acknowledged, and expects an `OptionsValidationException`, or an `AggregateException` holding one, with a failure that names its key. The app must register at least one, as `AddYafDbContext` does with `Persistence:DisableRowLevelSecurity`.
+- `EachRequiredExtensionPointMissingFailsNamingIt` removes the privilege source and expects the `InvalidOperationException` of `UseYafHttp` that names `IPrivilegeSource`.
+- `AcknowledgedUnsafeOptionsFailNothingNamingThem` turns on every unsafe option and lists each in `Security:AcknowledgedUnsafe`, and expects no failure to name one.
+
+Other failures of an unconfigured Production host, such as a missing connection string, do not count.
 
 ## Rules
 
@@ -164,6 +203,8 @@ Only the references that the compiled assembly records count: those whose types 
 11. Every data class that `[MementoData]` generates has a `RoundTrips<TData>()` test.
 12. An integration test uses a tenant of its own from `NewTenant()`, and sends its requests as a user with `client.As`.
 13. Every service runs the security test pack and `RowLevelSecurityAssert` against its app. A test that proves a control carries `[Control]`.
+14. A test that sends personal data or a secret asserts with `LogAssert.ContainsNo` that no log record holds it.
+15. A test of background work waits with `Eventually.Async`, never with a fixed delay.
 
 ## Configuration
 
@@ -171,6 +212,6 @@ Only the references that the compiled assembly records count: those whose types 
 
 ## Testing it
 
-Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval and the architecture rules are tested there too. The container fixture and the web application factory are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
+Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval and the architecture rules are tested there too. `LogAssert` is tested there with a failing case for each place a value can hide and a passing one. The container fixture, the web application factory with its telemetry, `Eventually` and the log leak and startup guard suites are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
 
 [!code-csharp[](../../tests/Domain.Tests/Mementos/OrderMementoTests.cs#round-trip-test)]

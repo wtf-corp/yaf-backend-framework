@@ -97,6 +97,19 @@ The failure is an `InvalidOperationException` that names the role or the table, 
 
 The migrator's role owns the tables, and `FORCE` binds it, and a migration sends no settings. A migration that reads or changes rows of a tenant table therefore sees none. No migration of this release changes rows; a data step in a migration is a question for the milestone that first needs one.
 
+### Turning row-level security off
+
+`Persistence:DisableRowLevelSecurity` (<xref:YAF.Persistence.EfCore.PersistenceOptions>) is `false` by default. It is for a database whose tenant-owned tables do not all have row-level security yet. When it is `true`, the migrator reports a tenant-owned table whose row-level security is not enabled, not forced or without the policy `yaf_tenant` as a warning that names the table (event 2006 `RowLevelSecurityNotEnforced`) instead of refusing to finish. Only the query filter then isolates the tenants of that table.
+
+What it does not do:
+
+- It does not switch row-level security off on any table, drop a policy or change a migration. A table that has the policy keeps filtering.
+- It does not stop the interceptor from sending the tenant settings, and `yaf.bypass_rls` stays limited to cross-tenant elevation.
+- It does not touch the query filter, which stays on for every tenant-owned entity.
+- It does not relax the checks of the runtime role, and a tenant-owned table that does not exist still fails the migrator.
+
+It is an unsafe option. `AddYafDbContext`, and so `AddYafPostgres`, registers it in the host's unsafe-options registry. Outside Development a host with the switch on does not start unless `Security:AcknowledgedUnsafe` lists the key; the failure names the key. When the switch is on and allowed, the start logs a warning and records a `config.insecure_flag` security event. Turning it on is a decision about a weaker control, to be made and recorded by whoever runs the service.
+
 ## Elevation
 
 A request that must see more than its tenant opens a cross-tenant elevation with `ITenantElevation.CrossTenantAsync`, with a reason. Who may open one, the events it records and the sample's operator report are in [Elevation](authorization.md#elevation). While it is open:
@@ -111,7 +124,7 @@ When the elevation is disposed, the filter and the settings return to the reques
 
 Row-level security protects against a bug in the application: a missing filter, a raw query, a wrong context. It does **not** protect against arbitrary SQL run as the runtime role. Such SQL can call `set_config` itself, set `yaf.tenant_ids` to any tenant or `yaf.bypass_rls` to `on`, and then read and write the rows of every tenant. The policy trusts the settings; it cannot tell who set them.
 
-SQL injection is therefore prevented by other controls: access is through LINQ or parameterised SQL only (see the rules of [persistence](persistence.md#rules)). Neither does row-level security bind a superuser, a role with `BYPASSRLS` or a migration (see [Two roles](#two-roles)), and it does not cover a table marked `[SharedAcrossTenants]`.
+SQL injection is therefore prevented by other controls: access is through LINQ or parameterised SQL only (see the rules of [persistence](persistence.md#rules)). Neither does row-level security bind a superuser, a role with `BYPASSRLS` or a migration (see [Two roles](#two-roles)), and it does not cover a table marked `[SharedAcrossTenants]`, or a table without the policy while `Persistence:DisableRowLevelSecurity` is on (see [Turning row-level security off](#turning-row-level-security-off)).
 
 ## Rules
 
@@ -123,6 +136,7 @@ SQL injection is therefore prevented by other controls: access is through LINQ o
 6. Do not call `IgnoreQueryFilters`. Widen visibility only with `ITenantElevation.CrossTenantAsync`, and dispose the elevation as soon as the read is done.
 7. Mark an endpoint `[CrossTenant]` only when its address names another tenant on purpose; it grants nothing.
 8. Do not change rows of a tenant table in a migration.
+9. Leave `Persistence:DisableRowLevelSecurity` off. Where it must be on, list it in `Security:AcknowledgedUnsafe`, and turn it off again once every tenant table has its policy.
 
 ## Configuration
 
@@ -137,6 +151,7 @@ SQL injection is therefore prevented by other controls: access is through LINQ o
 | `ConnectionStrings:<name>` | none | The runtime role's connection string, which the service reads. |
 | `ConnectionStrings:<name>-migrator` | none | The migrator role's connection string, which only the migrator reads. |
 | `Postgres:Roles:<name>:Runtime` | none | The name of the runtime role the migrator grants and checks. Only the migrator reads it. |
+| `Persistence:DisableRowLevelSecurity` | `false` | An unsafe option: when `true`, the migrator warns about a tenant table without row-level security instead of failing (see [Turning row-level security off](#turning-row-level-security-off)). Outside Development it needs `Security:AcknowledgedUnsafe`. |
 
 The migrator throws an `InvalidOperationException` that names the key when its connection string or the runtime role's key is missing. For example, the migrator of the Catalog service, with placeholder values:
 
@@ -153,7 +168,7 @@ The migrator throws an `InvalidOperationException` that names the key when its c
 }
 ```
 
-There is no setting that switches the query filter or row-level security off.
+There is no setting that switches the query filter off. `Persistence:DisableRowLevelSecurity` switches no policy off either: it only lets the migrator finish without one.
 
 ## Testing it
 
@@ -172,3 +187,4 @@ The cross-tenant request suite, <xref:YAF.Testing.Integration.Security.CrossTena
 - Run `TenantIsolationTests`' three kinds of test and the cross-tenant request suite against every service.
 - Use a tenant of your own per test, from `NewTenant()`.
 - Test a tenant refusal by its status and its `code`, and a write to another tenant by its `tenant.violation` event.
+- Run the startup guard suite, `StartupGuards`, against every service: in Production it proves that the app refuses to start with `Persistence:DisableRowLevelSecurity` on and not acknowledged (see [Startup guards](testing.md#startup-guards)).
