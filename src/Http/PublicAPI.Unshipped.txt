@@ -66,6 +66,10 @@ YAF.Http.HttpOptions.ValidationStatusCode.get -> int
 YAF.Http.HttpOptions.ValidationStatusCode.set -> void
 YAF.Http.HttpResultMapper
 YAF.Http.IProblemDetailsMapper
+YAF.Http.Logging.LogBufferingOptions
+YAF.Http.Logging.LogBufferingOptions.Enabled.get -> bool
+YAF.Http.Logging.LogBufferingOptions.Enabled.set -> void
+YAF.Http.Logging.LogBufferingOptions.LogBufferingOptions() -> void
 YAF.Http.Logging.YafHttpLoggingExtensions
 YAF.Http.IProblemDetailsMapper.Map(System.Collections.Generic.IReadOnlyList<YAF.Core.Results.Error!>! errors, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> Microsoft.AspNetCore.Mvc.ProblemDetails!
 YAF.Http.ProblemDetailsOptions
