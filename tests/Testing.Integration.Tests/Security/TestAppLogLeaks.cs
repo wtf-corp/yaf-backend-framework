@@ -19,9 +19,8 @@ namespace Testing.Integration.Tests.Security;
 // The log leak suite on the test app (15 §5; 12 §2, §3; plan 0020, T44). xUnit runs public classes only, and a public class cannot derive
 // from the suite over the app's internal context (CA1515), so each test runs one of the suite's tests on a suite of its own, as
 // TestAppTokenAttacks does. The probes go to GET /notes/{id} (notes.view; an unknown note is 404, past the check, through the YAF pipeline)
-// with the markers in a JSON body and in a header of their own. Not in the route or the query: ASP.NET Core's hosting writes the path and
-// the query in its "Request starting" record (Information) and the path in the scope it opens for every record of the request, and the
-// suite finds a marker there (plan 0020, T44, the pull request's deviation; #1068).
+// with the markers in a JSON body and in a header of their own, and to GET /notes/{markers}?leak={markers}, which matches no route, with
+// the markers in the route and the query: AddYafHttp keeps them out of ASP.NET Core's hosting and routing records (#1068).
 // The *_Leaked_* tests are the negative controls: the same suite on the test app with a leak planted on purpose must fail each check, and
 // name the kind of marker, never its value.
 [Trait("Category", "Docker")]
@@ -98,6 +97,9 @@ public sealed partial class TestAppLogLeaks
             var header = new HttpRequestMessage(HttpMethod.Get, Note());
             header.Headers.Add("X-Leak", markers.All);
             yield return header;
+
+            var value = Uri.EscapeDataString(string.Join(" ", markers.All));
+            yield return new HttpRequestMessage(HttpMethod.Get, new Uri($"/notes/{value}?leak={value}", UriKind.Relative));
         }
 
         private static Uri Note() => new($"/notes/{Guid.CreateVersion7()}", UriKind.Relative);
