@@ -43,13 +43,15 @@ internal sealed class RecordingLogger<T> : ILogger<T>
 
 /// <summary>
 /// Creates meters owned by itself, as the host's factory does, and collects this factory's <c>yaf.request.duration</c> measurements and
-/// every stopped activity of source <c>YAF.Application</c>.
+/// every activity of source <c>YAF.Application</c> that stops in the async flow that created the capture. The source is static, so
+/// without that filter the capture would also record the spans of tests running in parallel.
 /// </summary>
 internal sealed class TelemetryCapture : IMeterFactory
 {
     private readonly List<Meter> _meters = [];
     private readonly ActivityListener _activities;
     private readonly MeterListener _measurements = new();
+    private readonly AsyncLocal<bool> _ownFlow = new() { Value = true };
 
     public TelemetryCapture()
     {
@@ -59,6 +61,11 @@ internal sealed class TelemetryCapture : IMeterFactory
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
             {
+                if (!_ownFlow.Value)
+                {
+                    return;
+                }
+
                 lock (Activities)
                 {
                     Activities.Add(activity);
@@ -84,7 +91,7 @@ internal sealed class TelemetryCapture : IMeterFactory
 
     public string? Unit { get; private set; }
 
-    /// <summary>The activities of one request type, so that tests running in parallel do not see each other's.</summary>
+    /// <summary>The activities of one request type.</summary>
     public Activity[] Of(string requestName)
     {
         lock (Activities)
