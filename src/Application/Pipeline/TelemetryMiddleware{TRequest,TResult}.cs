@@ -14,7 +14,7 @@ namespace YAF.Application.Pipeline;
 /// <c>Handled</c> and <c>Failed {ErrorCodes}</c> (event ids 1001–1003) with the request's name and error codes only. The activity carries
 /// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c> of the execution context, when there is one (<c>12</c> §1). A request marked
 /// <see cref="LogPayloadAttribute"/> is also logged at <c>Debug</c> (event 1004 <c>Payload</c>) through <see cref="IRedactingFormatter"/>,
-/// only when a formatter is registered.
+/// only when a formatter is registered. When the formatter throws, the request runs without that record.
 /// </summary>
 /// <typeparam name="TRequest">The request type.</typeparam>
 /// <typeparam name="TResult">The request's result type.</typeparam>
@@ -87,9 +87,8 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         }
 
         TelemetryMiddleware.Log.Handling(_logger, s_name);
-        if (s_logPayload && _formatter is not null && _logger.IsEnabled(LogLevel.Debug))
+        if (s_logPayload && _formatter is not null && _logger.IsEnabled(LogLevel.Debug) && TryFormat(_formatter, request) is { } payload)
         {
-            var payload = _formatter.Format(s_payload(request));
             TelemetryMiddleware.Log.Payload(_logger, s_name, payload);
         }
 
@@ -114,6 +113,20 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
                 new("yaf.request.name", s_name),
                 new("yaf.request.kind", s_kind),
                 new("yaf.request.outcome", outcome));
+        }
+    }
+
+    // Formats the payload, or returns null when the formatter fails: the request then runs as an unmarked one. The exception is not
+    // logged, since its message may hold the value (12 §2 rule 3); an OutOfMemoryException is not caught.
+    private static string? TryFormat(IRedactingFormatter formatter, TRequest request)
+    {
+        try
+        {
+            return formatter.Format(s_payload(request));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
         }
     }
 

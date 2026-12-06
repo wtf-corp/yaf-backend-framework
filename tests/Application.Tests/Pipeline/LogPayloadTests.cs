@@ -73,6 +73,37 @@ public sealed class LogPayloadTests : IDisposable
     }
 
     [Fact]
+    public async Task FormatterThrows_RequestRunsWithoutThePayloadRecord()
+    {
+        var log = new RecordingLogger<TelemetryMiddleware<RenameRoomCommand, Result>>();
+
+        var result = await new TelemetryMiddleware<RenameRoomCommand, Result>(
+                log, _capture, _yafActivity, Accessor(), new ThrowingFormatter(new InvalidOperationException(SecretName)))
+            .InvokeAsync(new RenameRoomCommand(SecretName), _ => ValueTask.FromResult(Result.Success()), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.Should().BeTrue();
+        log.Records.Select(record => record.Id.Id).Should().Equal(1001, 1002);
+        log.Records.Should().NotContain(record => record.Message.Contains(SecretName, StringComparison.Ordinal)
+            || record.State.Any(value => (value.Value as string ?? string.Empty).Contains(SecretName, StringComparison.Ordinal)));
+        _capture.Of(nameof(RenameRoomCommand)).Should().ContainSingle().Which.GetTagItem("yaf.request.outcome").Should().Be("success");
+        _capture.Durations.Should().ContainSingle().Which.Tags.Should().Contain(new KeyValuePair<string, object?>("yaf.request.outcome", "success"));
+    }
+
+    // InsufficientMemoryException derives from OutOfMemoryException, which only the runtime throws (CA2201).
+    [Fact]
+    public async Task FormatterOutOfMemory_ReachesTheCaller()
+    {
+        var middleware = new TelemetryMiddleware<RenameRoomCommand, Result>(
+            new RecordingLogger<TelemetryMiddleware<RenameRoomCommand, Result>>(), _capture, _yafActivity, Accessor(),
+            new ThrowingFormatter(new InsufficientMemoryException()));
+
+        var invoke = () => middleware.InvokeAsync(
+            new RenameRoomCommand(SecretName), _ => ValueTask.FromResult(Result.Success()), TestContext.Current.CancellationToken).AsTask();
+
+        await invoke.Should().ThrowExactlyAsync<InsufficientMemoryException>().ConfigureAwait(true);
+    }
+
+    [Fact]
     public async Task MarkedStreamQuery_IsLoggedThroughTheFormatter()
     {
         var query = new WatchRoomQuery(SecretName);
@@ -175,6 +206,11 @@ public sealed class LogPayloadTests : IDisposable
         public IAsyncEnumerable<string> HandleAsync(WatchRoomQuery query, CancellationToken ct) => new[] { nameof(WatchRoomQuery) }.ToAsyncEnumerable();
 
         public IAsyncEnumerable<string> HandleAsync(WatchSpeakerQuery query, CancellationToken ct) => new[] { nameof(WatchSpeakerQuery) }.ToAsyncEnumerable();
+    }
+
+    private sealed class ThrowingFormatter(Exception exception) : IRedactingFormatter
+    {
+        public string Format(object value) => throw exception;
     }
 
     private sealed class RecordingFormatter : IRedactingFormatter
