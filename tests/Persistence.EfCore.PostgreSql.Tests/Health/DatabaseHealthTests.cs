@@ -15,6 +15,8 @@ namespace Persistence.EfCore.PostgreSql.Tests.Health;
 [Trait("Category", "Docker")]
 public sealed class DatabaseHealthTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
+    private const string DatabaseCheck = "yaf.database.CourseContext";
+
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
     [Fact]
@@ -29,23 +31,26 @@ public sealed class DatabaseHealthTests(YafPostgreSqlFixture postgres) : IClassF
         var live = await CheckAsync(services, YafHealthTags.Live);
 
         ready.Status.Should().Be(HealthStatus.Unhealthy);
-        var entry = ready.Entries.Should().ContainSingle().Which.Value;
-        entry.Description.Should().BeNull();
-        entry.Exception.Should().BeNull();
-        entry.Data.Should().BeEmpty();
+        ready.Entries.Values.Should().HaveCount(2).And.AllSatisfy(entry =>
+        {
+            entry.Status.Should().Be(HealthStatus.Unhealthy);
+            entry.Description.Should().BeNull();
+            entry.Exception.Should().BeNull();
+            entry.Data.Should().BeEmpty();
+        });
         live.Status.Should().Be(HealthStatus.Healthy);
     }
 
     [Fact]
     public async Task DatabaseUp_ReadinessHealthy()
     {
-        var database = await postgres.CreateDatabaseWithRolesAsync($"health_up_{Guid.CreateVersion7():N}");
+        var database = await MigratedDatabase.CreateAsync(postgres, $"health_up_{Guid.CreateVersion7():N}", _ct);
         await using var services = MigratedDatabase.Services(database, database.RuntimeRole);
 
         var ready = await CheckAsync(services, YafHealthTags.Ready);
 
         ready.Status.Should().Be(HealthStatus.Healthy);
-        ready.Entries.Should().ContainSingle().Which.Value.Tags.Should().Equal(YafHealthTags.Ready);
+        ready.Entries[DatabaseCheck].Tags.Should().Equal(YafHealthTags.Ready);
     }
 
     [Fact]
@@ -59,7 +64,8 @@ public sealed class DatabaseHealthTests(YafPostgreSqlFixture postgres) : IClassF
         var ready = await CheckAsync(services, YafHealthTags.Ready);
 
         ready.Status.Should().Be(HealthStatus.Unhealthy);
-        var entry = ready.Entries.Should().ContainSingle().Which.Value;
+        var entry = ready.Entries[DatabaseCheck];
+        entry.Status.Should().Be(HealthStatus.Unhealthy);
         entry.Description.Should().BeNull();
         entry.Exception.Should().BeNull();
     }

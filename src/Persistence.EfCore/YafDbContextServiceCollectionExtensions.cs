@@ -66,6 +66,12 @@ public static class YafDbContextServiceCollectionExtensions
     /// <typeparamref name="TContext"/>, so as the role the service runs as. It is unhealthy while the database cannot be reached, and writes
     /// no description, exception or data.
     /// </para>
+    /// <para>
+    /// It registers a health check tagged <see cref="YafHealthTags.Startup"/> and <see cref="YafHealthTags.Ready"/> (timeout 2 s) that reads
+    /// the migration history of <typeparamref name="TContext"/> through its connection, so as the role the service runs as, which needs
+    /// <c>SELECT</c> on the history table. It is unhealthy while a migration of the context has not been applied, or the history cannot be
+    /// read, and writes no description, exception or data.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -99,6 +105,12 @@ public static class YafDbContextServiceCollectionExtensions
             $"yaf.database.{typeof(TContext).Name}",
             failureStatus: null,
             tags: [YafHealthTags.Ready],
+            timeout: TimeSpan.FromSeconds(2),
+            typeof(TContext));
+        services.AddHealthChecks().AddTypeActivatedCheck<PendingMigrationsHealthCheck>(
+            $"yaf.migrations.{typeof(TContext).Name}",
+            failureStatus: null,
+            tags: [YafHealthTags.Startup, YafHealthTags.Ready],
             timeout: TimeSpan.FromSeconds(2),
             typeof(TContext));
         services.AddDbContext<TContext>((provider, options) =>
