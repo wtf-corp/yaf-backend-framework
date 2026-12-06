@@ -76,7 +76,10 @@ Do none of these to make a check pass:
 - delete an `*.approved.*` file or a lock file, or edit existing lines of one;
 - add to a banned-API, secret-scan or architecture-test allow-list;
 - lower a coverage, audit or validation threshold;
-- apply `guard-change`, `size-accepted` or `major-release`, lower a `tier:*` label, or edit the policy file, `CODEOWNERS`, a workflow, an agent definition or a status line so that a gate passes.
+- apply `guard-change`, `size-accepted` or `major-release`, lower a `tier:*` label, or edit the policy file, `CODEOWNERS`, a workflow, an agent definition or a status line so that a gate passes;
+- build a text at run time, or split it, so that a guard does not match it.
+
+A test that must hold a text a guard matches (`<NoWarn>`, `#pragma warning disable`, …) writes it plainly. The pull request says that the finding is test text, and the owner decides on `guard-change`.
 
 When a guard fires:
 
