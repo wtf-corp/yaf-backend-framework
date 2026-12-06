@@ -51,6 +51,10 @@ internal static partial class TelemetryMiddleware
             Level = LogLevel.Debug, Message = "Handled {RequestName}")]
         public static partial void Handled(ILogger logger, string requestName);
 
+        [LoggerMessage(EventId = TelemetryCatalog.Payload, EventName = nameof(TelemetryCatalog.Payload),
+            Level = LogLevel.Debug, Message = "Payload of {RequestName}: {Payload}")]
+        public static partial void Payload(ILogger logger, string requestName, string payload);
+
         [LoggerMessage(EventId = TelemetryCatalog.Failed, EventName = nameof(TelemetryCatalog.Failed),
             Message = "Failed {RequestName} with {ErrorCodes}")]
         public static partial void Failed(ILogger logger, LogLevel level, string requestName, string errorCodes);

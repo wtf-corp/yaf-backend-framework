@@ -12,7 +12,9 @@ namespace YAF.Application.Pipeline;
 /// The outermost step of the default pipeline: runs the rest in an activity <c>yaf.request {RequestName}</c> of source
 /// <c>YAF.Application</c>, records <c>yaf.request.duration</c> (s; request name, kind, outcome), and logs <c>Handling</c>,
 /// <c>Handled</c> and <c>Failed {ErrorCodes}</c> (event ids 1001–1003) with the request's name and error codes only. The activity carries
-/// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c> of the execution context, when there is one (<c>12</c> §1).
+/// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c> of the execution context, when there is one (<c>12</c> §1). A request marked
+/// <see cref="LogPayloadAttribute"/> is also logged at <c>Debug</c> (event 1004 <c>Payload</c>) through <see cref="IRedactingFormatter"/>,
+/// only when a formatter is registered.
 /// </summary>
 /// <typeparam name="TRequest">The request type.</typeparam>
 /// <typeparam name="TResult">The request's result type.</typeparam>
@@ -32,22 +34,27 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         : typeof(IQuery<TResult>).IsAssignableFrom(typeof(TRequest)) ? "query"
         : "request";
 
+    private static readonly bool s_logPayload = typeof(TRequest).IsDefined(typeof(LogPayloadAttribute), inherit: false);
+
     private readonly ILogger<TelemetryMiddleware<TRequest, TResult>> _logger;
     private readonly YafActivity _yafActivity;
     private readonly IExecutionContextAccessor _accessor;
     private readonly Meter _meter;
     private readonly Histogram<double> _duration;
+    private readonly IRedactingFormatter? _formatter;
 
     /// <summary>Creates the middleware; the dispatcher creates it per request from the scope.</summary>
     /// <param name="logger">The logger of the three request events.</param>
     /// <param name="meterFactory">The factory of meter <c>YAF.Application</c>.</param>
     /// <param name="yafActivity">Sets the span's attributes through the redaction policy.</param>
     /// <param name="accessor">The accessor of the execution context whose correlation id and tenant the span carries.</param>
+    /// <param name="formatter">Formats a request marked <see cref="LogPayloadAttribute"/>; without one, no payload is logged.</param>
     public TelemetryMiddleware(
         ILogger<TelemetryMiddleware<TRequest, TResult>> logger,
         IMeterFactory meterFactory,
         YafActivity yafActivity,
-        IExecutionContextAccessor accessor)
+        IExecutionContextAccessor accessor,
+        IRedactingFormatter? formatter = null)
     {
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(meterFactory);
@@ -56,12 +63,13 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         _logger = logger;
         _yafActivity = yafActivity;
         _accessor = accessor;
+        _formatter = formatter;
         _meter = TelemetryMiddleware.CreateMeter(meterFactory);
         _duration = _meter.CreateHistogram<double>(TelemetryCatalog.RequestDurationMetric, "s", "How long requests take in the pipeline.");
     }
 
     /// <summary>Runs the rest of the pipeline inside the request's activity and records its duration and outcome.</summary>
-    /// <param name="request">The request; only its type is recorded.</param>
+    /// <param name="request">The request; only its type is recorded, and its redacted text when it is marked <see cref="LogPayloadAttribute"/>.</param>
     /// <param name="next">The rest of the pipeline.</param>
     /// <param name="ct">Cancels the request.</param>
     /// <returns>The result of <paramref name="next"/>, unchanged.</returns>
@@ -77,6 +85,11 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         }
 
         TelemetryMiddleware.Log.Handling(_logger, s_name);
+        if (s_logPayload && _formatter is not null && _logger.IsEnabled(LogLevel.Debug))
+        {
+            var payload = _formatter.Format(request);
+            TelemetryMiddleware.Log.Payload(_logger, s_name, payload);
+        }
 
         var started = Stopwatch.GetTimestamp();
         var outcome = "exception";
