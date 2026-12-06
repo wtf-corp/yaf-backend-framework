@@ -40,8 +40,8 @@ public sealed class PipelineBuilder
 
     /// <summary>
     /// Appends the built-in steps, outermost first: <see cref="TelemetryMiddleware{TRequest, TResult}"/>,
-    /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/> and <see cref="AuthorizationMiddleware{TRequest, TResult}"/> for every
-    /// request, <see cref="InputGuardMiddleware{TRequest, TResult}"/> for commands, <see cref="ValidationMiddleware{TRequest, TResult}"/> for
+    /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/>, <see cref="TimeoutMiddleware{TRequest, TResult}"/> and
+    /// <see cref="AuthorizationMiddleware{TRequest, TResult}"/> for every request, <see cref="InputGuardMiddleware{TRequest, TResult}"/> for commands, <see cref="ValidationMiddleware{TRequest, TResult}"/> for
     /// every request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for commands and
     /// <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries.
     /// </summary>
@@ -55,6 +55,7 @@ public sealed class PipelineBuilder
     public PipelineBuilder UseDefaults() => this
         .Use(typeof(TelemetryMiddleware<,>))
         .Use(typeof(ExceptionBoundaryMiddleware<,>))
+        .Use(typeof(TimeoutMiddleware<,>))
         .Use(typeof(AuthorizationMiddleware<,>))
         .ForCommands(commands => commands.Use(typeof(InputGuardMiddleware<,>)))
         .Use(typeof(ValidationMiddleware<,>))
