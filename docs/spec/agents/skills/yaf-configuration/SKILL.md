@@ -41,7 +41,7 @@ Typed options are the only access path. Every options class is validated before 
 8. **REQUIRED** A switch that weakens a control is named `Allow…` or `Disable…`, defaults to `false`, is added to `UnsafeOptionsRegistry`, and is refused outside Development unless listed in `Security:AcknowledgedUnsafe`. Prefer a design that needs no switch: local runs use signed development tokens (`dotnet user-jwts`) instead of an option that turns signature validation off.
 9. **REQUIRED** No hard-coded default time zone, region, issuer, tenant or URL. If the feature needs one, the option is required.
 10. **REQUIRED** Options are fixed for the process unless documented as reloadable; reloadable ones use `IOptionsMonitor<T>` and reject an invalid reload, keeping the previous value.
-11. **REQUIRED** A new or changed key updates XML docs on the member and the generated `docs/articles/configuration-reference.md` in the same pull request; a renamed or removed key is a breaking change.
+11. **REQUIRED** A new or changed key updates XML docs on the member and the generated `docs/reference/configuration-reference.md` in the same pull request; a renamed or removed key is a breaking change.
 12. **REQUIRED** The environment is selected only by `DOTNET_ENVIRONMENT` / `ASPNETCORE_ENVIRONMENT`; never infer it from host names or branches.
 13. **RECOMMENDED** One options class per feature, section name = feature name; durations as `TimeSpan`, sizes in bytes with the unit in the name.
 14. **RECOMMENDED** Defaults should be the safe, production-suitable values; Development relaxations live in `appsettings.Development.json`.
@@ -50,7 +50,7 @@ Typed options are the only access path. Every options class is validated before 
 
 1. Test first: default instance valid (or invalid until configured, on purpose); each rule; host test that a bad section fails startup with the key in the message.
 2. Options class + validator + `AddYafOptions`.
-3. Regenerate the configuration reference.
+3. Regenerate the configuration reference: `dotnet run --project tools/Compliance -- generate`.
 
 ```csharp
 /// <summary>Seat reservation behaviour of the Catalog service.</summary>
@@ -83,10 +83,12 @@ services.AddYafOptions<ReservationOptions>(ReservationOptions.Section);
 ```csharp
 internal sealed class VenueReachableCheck(IOptions<ReservationOptions> options, VenueClient client) : IStartupCheck
 {
+    public string Name => "venue-reachable";
+
     public async ValueTask<StartupCheckResult> RunAsync(CancellationToken ct)
         => !options.Value.NotifyVenue || await client.PingAsync(ct)
             ? StartupCheckResult.Ok()
-            : StartupCheckResult.Fail("Catalog:Reservations:NotifyVenue is on but the venue system is unreachable.");
+            : StartupCheckResult.Failed("NotifyVenue is on but the venue system is unreachable.", "Catalog:Reservations:NotifyVenue");
 }
 ```
 
@@ -115,12 +117,12 @@ dotnet run --project samples/conference/src/Services/Catalog/Api -- --yaf-check
 - `dotnet build YAF.slnx` (YAF10001, YAF2001).
 - `dotnet test --project <project>/tests/…` — options tests; host test with several invalid sections reports all of them.
 - `-- --yaf-check` exits 0 for each service with the committed settings plus test secrets.
-- Generated `configuration-reference.md` and `unsafe-options.md` in sync (CI step); startup dump shows the new secret masked.
+- Generated `docs/reference/configuration-reference.md` and `unsafe-options.md` in sync (`tests/Compliance.Tests`); startup dump shows the new secret masked.
 
 ## References
 
 - `docs/articles/configuration.md` — rules, precedence, startup checks, feature flags.
-- `docs/articles/configuration-reference.md` (generated) — every section and key.
+- `docs/reference/configuration-reference.md` (generated) — every section and key.
 - `adr/0017-configuration.md` — read before proposing another access path.
 - `samples/conference/src/Services/Catalog/Application/` — options classes; `src/AppHost` — secret parameters.
 - Skills: `yaf-security` (unsafe options, secrets), `yaf-public-api-change` (keys are public API).
