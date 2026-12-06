@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using YAF.Application;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
 using YAF.Application.UnitOfWork;
@@ -21,6 +22,8 @@ namespace YAF.Persistence.EfCore;
 public static class YafDbContextServiceCollectionExtensions
 {
     private const string PagingSection = "Paging";
+    private const string PersistenceSection = "Persistence";
+    private const string DisableRowLevelSecurityKey = "Persistence:DisableRowLevelSecurity";
 
     /// <summary>
     /// Registers <typeparamref name="TContext"/> per scope, with YAF's conventions, the interceptors that turn the removal of a
@@ -56,6 +59,12 @@ public static class YafDbContextServiceCollectionExtensions
     /// <para>
     /// It registers <see cref="PagingOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the
     /// section <c>Paging</c> of the host's configuration; a <c>Paging:MaxLimit</c> that is not a whole number of at least 1 fails startup.
+    /// </para>
+    /// <para>
+    /// It registers <see cref="PersistenceOptions"/> the same way, from the section <c>Persistence</c>, and its switch
+    /// <c>Persistence:DisableRowLevelSecurity</c> as an unsafe option with
+    /// <see cref="YafApplicationServiceCollectionExtensions.AddYafUnsafeOption"/>: outside Development a host that turns it on without
+    /// listing it in <c>Security:AcknowledgedUnsafe</c> does not start.
     /// </para>
     /// <para>
     /// It calls <see cref="YafInfrastructureServiceCollectionExtensions.AddYafInfrastructure"/>, so the service records security events to
@@ -101,6 +110,11 @@ public static class YafDbContextServiceCollectionExtensions
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork<TContext>>();
         services.TryAddScoped<IQueryTransaction, EfQueryTransaction<TContext>>();
         services.AddYafOptions<PagingOptions>(PagingSection);
+        services.AddYafOptions<PersistenceOptions>(PersistenceSection);
+        services.AddYafUnsafeOption(
+            DisableRowLevelSecurityKey,
+            "Serves a database whose tenant-owned tables have no row-level security policy: the migrator warns about such a table instead of "
+            + "refusing to finish, so only the query filters isolate its tenants.");
         services.AddHealthChecks().AddTypeActivatedCheck<DatabaseHealthCheck>(
             $"yaf.database.{typeof(TContext).Name}",
             failureStatus: null,

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
@@ -24,7 +25,8 @@ namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
 /// exists; a second migrator that finds the database created meanwhile goes on to the lock. Outside Development it refuses, before any
 /// connection, a connection string that does not set <c>SSL Mode=VerifyFull</c> (05 §10; 09 §1; plan 0019, T6). Its composition root
 /// reads the connection string and the runtime role from the configuration and passes them in, <see langword="null"/> when a key is missing
-/// (10 §1 rule 1; plan 0020, T29); <c>connectionName</c> names the keys in its messages.
+/// (10 §1 rule 1; plan 0020, T29); <c>connectionName</c> names the keys in its messages. With <c>Persistence:DisableRowLevelSecurity</c> on,
+/// the isolation check warns about a tenant-owned table without row-level security instead of failing (plan 0020, T31, Q5).
 /// </remarks>
 internal sealed class PostgresDatabaseMigrator<TContext>(
     IServiceScopeFactory scopes,
@@ -32,7 +34,9 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
     string? runtimeRole,
     TimeProvider timeProvider,
     string connectionName,
-    bool development) : IDatabaseMigrator<TContext>
+    bool development,
+    bool disableRowLevelSecurity,
+    ILogger<PostgresDatabaseMigrator<TContext>> logger) : IDatabaseMigrator<TContext>
     where TContext : YafDbContext
 {
     private const int CreateTries = 5;
@@ -83,7 +87,8 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
                     await context.Database.MigrateAsync(ct).ConfigureAwait(false);
                     await RoleGrants.GrantAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, ct)
                         .ConfigureAwait(false);
-                    await IsolationCheck.CheckAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, ct)
+                    await IsolationCheck.CheckAsync(
+                            (NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, disableRowLevelSecurity, logger, ct)
                         .ConfigureAwait(false);
                 }
                 finally

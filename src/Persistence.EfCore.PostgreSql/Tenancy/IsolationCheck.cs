@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
 using Npgsql;
+using YAF.Application.Telemetry;
 using YAF.Domain.Mementos;
 
 namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
@@ -16,7 +18,7 @@ namespace YAF.Persistence.EfCore.PostgreSql.Tenancy;
 /// property the model adds. A table without a schema of its own is in the connection's current schema. A message names a table as
 /// <c>schema.table</c>, with the schema the database resolved.
 /// </remarks>
-internal static class IsolationCheck
+internal static partial class IsolationCheck
 {
     private const string Role =
         """
@@ -35,8 +37,17 @@ internal static class IsolationCheck
             LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = $2 AND c.relkind IN ('r', 'p')
         """;
 
+    /// <param name="connection">An open connection to the database.</param>
+    /// <param name="model">The model whose tenant-owned tables are checked.</param>
+    /// <param name="runtimeRole">The role the service runs as.</param>
+    /// <param name="disableRowLevelSecurity">The switch <c>Persistence:DisableRowLevelSecurity</c> (plan 0020, Q5): when
+    /// <see langword="true"/>, a table that exists without row-level security enabled, forced or its policy is logged as a warning naming
+    /// it instead of failing the check. The role's checks and a missing table still fail.</param>
+    /// <param name="logger">Where that warning goes.</param>
+    /// <param name="ct">Cancels the check.</param>
     /// <exception cref="InvalidOperationException">The role or a table fails the check; the message names it.</exception>
-    public static async Task CheckAsync(NpgsqlConnection connection, IModel model, string runtimeRole, CancellationToken ct)
+    public static async Task CheckAsync(
+        NpgsqlConnection connection, IModel model, string runtimeRole, bool disableRowLevelSecurity, ILogger logger, CancellationToken ct)
     {
         var role = new NpgsqlCommand(Role, connection) { Parameters = { new() { Value = runtimeRole } } };
         await using (role.ConfigureAwait(false))
@@ -69,12 +80,17 @@ internal static class IsolationCheck
                 await using (reader.ConfigureAwait(false))
                 {
                     await reader.ReadAsync(ct).ConfigureAwait(false);
-                    var problem = await reader.IsDBNullAsync(1, ct).ConfigureAwait(false) ? "does not exist"
+                    var missing = await reader.IsDBNullAsync(1, ct).ConfigureAwait(false);
+                    var problem = missing ? "does not exist"
                         : !reader.GetBoolean(1) ? "does not have row-level security enabled"
                         : !reader.GetBoolean(2) ? "does not have row-level security forced"
                         : !reader.GetBoolean(3) ? "has no policy yaf_tenant"
                         : null;
-                    if (problem is not null)
+                    if (problem is not null && !missing && disableRowLevelSecurity)
+                    {
+                        Log.RowLevelSecurityNotEnforced(logger, $"{reader.GetString(0)}.{table}", problem);
+                    }
+                    else if (problem is not null)
                     {
                         throw new InvalidOperationException(
                             $"The tenant-owned table '{reader.GetString(0)}.{table}' {problem}: "
@@ -83,5 +99,14 @@ internal static class IsolationCheck
                 }
             }
         }
+    }
+
+    // Event id from TelemetryCatalog. The table is a name of the schema, never data.
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = TelemetryCatalog.RowLevelSecurityNotEnforced, EventName = nameof(TelemetryCatalog.RowLevelSecurityNotEnforced),
+            Level = LogLevel.Warning,
+            Message = "The tenant-owned table {Table} {Problem}, and Persistence:DisableRowLevelSecurity is on: row-level security does not isolate its tenants")]
+        public static partial void RowLevelSecurityNotEnforced(ILogger logger, string table, string problem);
     }
 }

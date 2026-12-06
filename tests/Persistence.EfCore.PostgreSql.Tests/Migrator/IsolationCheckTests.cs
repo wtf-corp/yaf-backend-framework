@@ -1,7 +1,16 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
+using YAF.Application.Context;
+using YAF.Application.Telemetry;
+using YAF.Core.Ids;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 using YAF.Testing;
 using YAF.Testing.Integration;
@@ -64,6 +73,7 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
     }
 
     // Called directly: in the migrator, granting fails first on a missing role, and the check must not rely on that order (plan 0019, T8).
+    // The switch is on: it turns only a table's missing row-level security into a warning, never the role's checks (plan 0020, T31).
     [Fact]
     public async Task RuntimeRole_Missing_FailsTheCheck()
     {
@@ -78,7 +88,8 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
             {
                 await connection.OpenAsync(_ct).ConfigureAwait(true);
 
-                var check = async () => await IsolationCheck.CheckAsync(connection, context.Model, missing, _ct).ConfigureAwait(true);
+                var check = async () => await IsolationCheck.CheckAsync(
+                    connection, context.Model, missing, disableRowLevelSecurity: true, NullLogger.Instance, _ct).ConfigureAwait(true);
 
                 (await check.Should().ThrowAsync<InvalidOperationException>()).WithMessage($"*'{missing}'*does not exist*");
             }
@@ -92,6 +103,32 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
         await AsMigratorAsync(database, connection => new("DROP POLICY yaf_tenant ON lessons", connection));
 
         var migrate = () => MigrateAsync(database, database.RuntimeRole);
+
+        (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'public.lessons'*yaf_tenant*");
+    }
+
+    // With Persistence:DisableRowLevelSecurity on, the app chose a database without policies: the migrator finishes and warns, naming the
+    // table (05 §4 item 2, as amended by plan 0020, Q5).
+    [Fact]
+    public async Task SwitchOn_TenantTableWithoutPolicy_IsAWarning()
+    {
+        var database = await MigratedDatabase.CreateAsync(postgres, $"isolation_{Guid.CreateVersion7():N}", _ct);
+        await AsMigratorAsync(database, connection => new("DROP POLICY yaf_tenant ON lessons", connection));
+
+        var logs = await MigrateWithSwitchAsync(database, "true");
+
+        logs.Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.RowLevelSecurityNotEnforced)
+            .Which.Should().Match<FakeLogRecord>(record => record.Level == LogLevel.Warning
+                && record.GetStructuredStateValue("Table") == "public.lessons");
+    }
+
+    [Fact]
+    public async Task SwitchOff_TenantTableWithoutPolicy_StillFails()
+    {
+        var database = await MigratedDatabase.CreateAsync(postgres, $"isolation_{Guid.CreateVersion7():N}", _ct);
+        await AsMigratorAsync(database, connection => new("DROP POLICY yaf_tenant ON lessons", connection));
+
+        var migrate = () => MigrateWithSwitchAsync(database, "false");
 
         (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'public.lessons'*yaf_tenant*");
     }
@@ -123,6 +160,29 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
         await using (services.ConfigureAwait(true))
         {
             await services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct).ConfigureAwait(true);
+        }
+    }
+
+    // The services of MigratedDatabase.Services with the switch set to the value and the logs collected; returns the records.
+    private async Task<IReadOnlyList<FakeLogRecord>> MigrateWithSwitchAsync(YafTestDatabase database, string disableRowLevelSecurity)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        builder.Configuration.AddInMemoryCollection(
+        [
+            KeyValuePair.Create<string, string?>("ConnectionStrings:courses", database.RuntimeConnectionString),
+            KeyValuePair.Create<string, string?>("ConnectionStrings:courses-migrator", database.MigratorConnectionString),
+            KeyValuePair.Create<string, string?>("Postgres:Roles:courses:Runtime", database.RuntimeRole),
+            KeyValuePair.Create<string, string?>("Persistence:DisableRowLevelSecurity", disableRowLevelSecurity),
+        ]);
+        builder.Logging.AddFakeLogging();
+        builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+        builder.Services.AddSingleton(new TestClock().TimeProvider);
+        builder.AddYafPostgres<CourseContext>("courses");
+        var services = builder.Services.BuildServiceProvider();
+        await using (services.ConfigureAwait(true))
+        {
+            await services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct).ConfigureAwait(true);
+            return services.GetRequiredService<FakeLogCollector>().GetSnapshot();
         }
     }
 

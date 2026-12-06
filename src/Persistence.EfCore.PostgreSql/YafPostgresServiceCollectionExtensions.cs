@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
@@ -51,7 +53,9 @@ public static class YafPostgresServiceCollectionExtensions
     /// role's key is missing, or when, outside Development, the migrator's connection string does not set <c>SSL Mode=VerifyFull</c>; it
     /// checks before it connects, and Development allows any SSL mode there too. It throws
     /// naming the database and <c>CREATEDB</c> when the database is missing and its role may not create it. A service that does not migrate
-    /// needs no migrator connection string: nothing checks it at startup.
+    /// needs no migrator connection string: nothing checks it at startup. With
+    /// <see cref="PersistenceOptions.DisableRowLevelSecurity"/> on, the migrator logs a warning naming a tenant-owned table without
+    /// row-level security instead of failing on it.
     /// </para>
     /// </remarks>
     /// <example>
@@ -86,7 +90,9 @@ public static class YafPostgresServiceCollectionExtensions
             configuration[$"Postgres:Roles:{connectionName}:Runtime"],
             services.GetRequiredService<TimeProvider>(),
             connectionName,
-            development));
+            development,
+            services.GetRequiredService<IOptions<PersistenceOptions>>().Value.DisableRowLevelSecurity,
+            services.GetRequiredService<ILogger<PostgresDatabaseMigrator<TContext>>>()));
         var key = $"ConnectionStrings:{connectionName}";
         builder.Services.AddOptions<PostgresConnectionCheck>(typeof(TContext).FullName)
             .Validate(_ => configuration.GetConnectionString(connectionName) is { Length: > 0 }, $"{key} is missing.")
