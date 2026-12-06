@@ -25,7 +25,8 @@ namespace YAF.Testing.Integration.Security;
 /// every metric the app records through its <see cref="IMeterFactory"/> while the probes run are copied as they are recorded. A failure names
 /// the kind of marker and where it was found, never the value. All records count, ASP.NET Core's too: its hosting writes a request's path
 /// and query in its <c>Request starting</c> record and the path in the scope of every record of the request, so a marker in a route or a
-/// query is found there.
+/// query is found there. Hosting writes its <c>Request finished</c> record and <c>http.server.request.duration</c> after the client has the
+/// response, so the suite waits for both before it reads.
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -51,6 +52,11 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     where TEntryPoint : class
     where TDbContext : YafDbContext
 {
+    private const string HostingCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
+    private const int RequestFinishedEvent = 2;
+    private const string RequestDuration = "http.server.request.duration";
+    private static readonly TimeSpan s_finishing = TimeSpan.FromSeconds(10);
+
     private readonly YafWebApplicationFactory<TEntryPoint, TDbContext> _factory;
 
     /// <summary>Initializes the suite for the app of <paramref name="factory"/>.</summary>
@@ -64,8 +70,8 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     /// <summary>Gets the permissions the probes need, granted to the suite's user in the suite's tenant; none by default.</summary>
     protected virtual IReadOnlyCollection<Permission> Permissions => [];
 
-    /// <summary>Creates the requests that carry <paramref name="markers"/> to the app: in a body, a route, a query or a header, wherever
-    /// the app takes personal data or secrets.</summary>
+    /// <summary>Creates the requests that carry <paramref name="markers"/> to the app: in a body or a header, wherever the app takes personal
+    /// data or secrets. Not in a route or a query, which ASP.NET Core's hosting writes to its own records (see the remarks).</summary>
     /// <param name="markers">The markers of this test.</param>
     /// <returns>At least one request, without a token or a tenant, which the suite adds; new ones at each call.</returns>
     protected abstract IEnumerable<HttpRequestMessage> Probes(LeakMarkers markers);
@@ -113,14 +119,17 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     private async Task NoMarkerInMetricTagsAsync()
     {
         var markers = new LeakMarkers();
-        var tags = new ConcurrentQueue<(string Instrument, string Text)>();
+        var measurements = new ConcurrentQueue<(string Instrument, List<string> Tags)>();
 
-        using (Listen(tags))
+        using (Listen(measurements))
         {
-            await SendProbesAsync(markers).ConfigureAwait(false);
+            var (_, requests) = await SendProbesAsync(markers).ConfigureAwait(false);
+            await FinishedAsync(() => measurements.Count(measurement => measurement.Instrument == RequestDuration), requests, RequestDuration)
+                .ConfigureAwait(false);
         }
 
-        var found = tags
+        var found = measurements
+            .SelectMany(measurement => measurement.Tags.Select(tag => (measurement.Instrument, Text: tag)))
             .SelectMany(tag => markers.Parts.Where(marker => Has(tag.Text, marker.Part))
                 .Select(marker => $"the {marker.Kind} marker in a tag of '{tag.Instrument}'"))
             .Distinct()
@@ -137,7 +146,7 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     {
         var refused = AttackTokens.OtherKey();
 
-        var accepted = await SendProbesAsync(new LeakMarkers(), refused).ConfigureAwait(false);
+        var (accepted, _) = await SendProbesAsync(new LeakMarkers(), refused).ConfigureAwait(false);
 
         foreach (var (which, token) in new[] { ("accepted", accepted), ("refused", refused) })
         {
@@ -148,10 +157,12 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
         }
     }
 
-    // Sends every probe as a new user in a new tenant, the first also with the refused token if one is given; returns the user's token.
-    private async Task<string> SendProbesAsync(LeakMarkers markers, string? refused = null)
+    // Sends every probe as a new user in a new tenant, the first also with the refused token if one is given, and waits for hosting's
+    // records of them; returns the user's token and the number of requests.
+    private async Task<(string Token, int Requests)> SendProbesAsync(LeakMarkers markers, string? refused = null)
     {
         var ct = TestContext.Current.CancellationToken;
+        var finished = RequestsFinished();
         var (user, tenant) = (UserId.New(), _factory.NewTenant());
         _factory.Auth.User(user).InTenant(tenant).With(Permissions);
         using var client = _factory.CreateClient().As(user, tenant);
@@ -176,10 +187,24 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
         {
             using var probe = Probes(markers).First();
             probe.Headers.Authorization = new AuthenticationHeaderValue("Bearer", refused);
-            using var response = await client.SendAsync(probe, ct).ConfigureAwait(false);        }
+            using var response = await client.SendAsync(probe, ct).ConfigureAwait(false);
+        }
 
-        return client.DefaultRequestHeaders.Authorization!.Parameter!;
+        var requests = sent + (refused is null ? 0 : 1);
+        await FinishedAsync(() => RequestsFinished() - finished, requests, "'Request finished' records").ConfigureAwait(false);
+        return (client.DefaultRequestHeaders.Authorization!.Parameter!, requests);
     }
+
+    private int RequestsFinished() =>
+        _factory.Logs.GetSnapshot().Count(record => record.Category == HostingCategory && record.Id.Id == RequestFinishedEvent);
+
+    // Waits until count() reaches the number of requests: hosting writes these signals after the client has the response.
+    private static Task FinishedAsync(Func<int> count, int requests, string what) => Eventually.Async(
+        () => count() >= requests
+            ? Task.CompletedTask
+            : throw new YafAssertionException($"Expected {requests} {what} of the probes, but found {count()}."),
+        s_finishing,
+        TestContext.Current.CancellationToken);
 
     private void InLogs(string what, string value)
     {
@@ -194,7 +219,7 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
     }
 
     // Copies the tags of every measurement of the host's meters as it is recorded: the tags exist only during the callback.
-    private MeterListener Listen(ConcurrentQueue<(string Instrument, string Text)> tags)
+    private MeterListener Listen(ConcurrentQueue<(string Instrument, List<string> Tags)> measurements)
     {
         var meterFactory = _factory.Services.GetRequiredService<IMeterFactory>();
         var listener = new MeterListener
@@ -207,23 +232,27 @@ public abstract class LogLeaks<TEntryPoint, TDbContext>
                 }
             },
         };
-        listener.SetMeasurementEventCallback<byte>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
-        listener.SetMeasurementEventCallback<short>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
-        listener.SetMeasurementEventCallback<int>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
-        listener.SetMeasurementEventCallback<long>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
-        listener.SetMeasurementEventCallback<float>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
-        listener.SetMeasurementEventCallback<double>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
-        listener.SetMeasurementEventCallback<decimal>((instrument, _, recorded, _) => Copy(tags, instrument, recorded));
+        listener.SetMeasurementEventCallback<byte>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
+        listener.SetMeasurementEventCallback<short>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
+        listener.SetMeasurementEventCallback<int>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
+        listener.SetMeasurementEventCallback<long>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
+        listener.SetMeasurementEventCallback<float>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
+        listener.SetMeasurementEventCallback<double>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
+        listener.SetMeasurementEventCallback<decimal>((instrument, _, recorded, _) => Copy(measurements, instrument, recorded));
         listener.Start();
         return listener;
     }
 
-    private static void Copy(ConcurrentQueue<(string, string)> tags, Instrument instrument, ReadOnlySpan<KeyValuePair<string, object?>> recorded)
+    private static void Copy(
+        ConcurrentQueue<(string, List<string>)> measurements, Instrument instrument, ReadOnlySpan<KeyValuePair<string, object?>> recorded)
     {
+        var tags = new List<string>(recorded.Length);
         foreach (var tag in recorded)
         {
-            tags.Enqueue((instrument.Name, $"{tag.Key}={Text(tag.Value)}"));
+            tags.Add($"{tag.Key}={Text(tag.Value)}");
         }
+
+        measurements.Enqueue((instrument.Name, tags));
     }
 
     private static IEnumerable<string?> SpanTexts(Activity span) =>
