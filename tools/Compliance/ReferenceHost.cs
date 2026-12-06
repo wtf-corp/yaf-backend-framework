@@ -30,7 +30,17 @@ internal static class ReferenceHost
 
     /// <summary>Registers every package and returns its options registrations, ordered by section.</summary>
     /// <returns>One <see cref="YafOptionsSection"/> per options class.</returns>
-    internal static IReadOnlyList<YafOptionsSection> Sections()
+    internal static IReadOnlyList<YafOptionsSection> Sections() =>
+        [
+            .. Services()
+                .Select(descriptor => descriptor.IsKeyedService ? null : descriptor.ImplementationInstance)
+                .OfType<YafOptionsSection>()
+                .OrderBy(section => section.Section, StringComparer.Ordinal),
+        ];
+
+    /// <summary>Registers every package, as an app does.</summary>
+    /// <returns>The registrations; the container is never built.</returns>
+    internal static IServiceCollection Services()
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddYafApplication(static _ => { });
@@ -38,14 +48,7 @@ internal static class ReferenceHost
         builder.AddYafPostgres<ReferenceDbContext>("reference");
         builder.AddYafHttp(static http => http.AddAuthentication());
         builder.AddYafHttpLogging();
-
-        return
-        [
-            .. builder.Services
-                .Select(descriptor => descriptor.IsKeyedService ? null : descriptor.ImplementationInstance)
-                .OfType<YafOptionsSection>()
-                .OrderBy(section => section.Section, StringComparer.Ordinal),
-        ];
+        return builder.Services;
     }
 
     // The context AddYafPostgres needs a type for; it is never created.
