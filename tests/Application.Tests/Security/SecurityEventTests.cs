@@ -21,6 +21,7 @@ public sealed class SecurityEventTests
             ["TenantViolation"] = "tenant.violation",
             ["ElevationStarted"] = "elevation.started",
             ["ElevationEnded"] = "elevation.ended",
+            ["ConfigInsecureFlag"] = "config.insecure_flag",
         });
     }
 

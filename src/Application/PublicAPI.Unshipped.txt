@@ -445,3 +445,12 @@ YAF.Application.Pipeline.TimeoutAttribute.TimeoutAttribute(int seconds) -> void
 YAF.Application.Pipeline.TimeoutMiddleware<TRequest, TResult>
 YAF.Application.Pipeline.TimeoutMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 YAF.Application.Pipeline.TimeoutMiddleware<TRequest, TResult>.TimeoutMiddleware(System.TimeProvider! timeProvider, Microsoft.Extensions.Options.IOptions<YAF.Application.Pipeline.PipelineOptions!>! options) -> void
+const YAF.Application.Security.SecurityEventTypes.ConfigInsecureFlag = "config.insecure_flag" -> string!
+static YAF.Application.YafApplicationServiceCollectionExtensions.AddYafUnsafeOption(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, string! reason) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+YAF.Application.Configuration.SecurityOptions
+YAF.Application.Configuration.SecurityOptions.AcknowledgedUnsafe.get -> System.Collections.Generic.IList<string!>!
+YAF.Application.Configuration.SecurityOptions.SecurityOptions() -> void
+YAF.Application.Configuration.UnsafeOptionsRegistry
+YAF.Application.Configuration.UnsafeOptionsRegistry.Entries.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+YAF.Application.Configuration.UnsafeOptionsRegistry.Register(string! key, string! reason) -> void
+YAF.Application.Configuration.UnsafeOptionsRegistry.UnsafeOptionsRegistry() -> void

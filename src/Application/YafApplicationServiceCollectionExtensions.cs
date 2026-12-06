@@ -3,7 +3,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.Enrichment;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
@@ -23,6 +25,7 @@ public static class YafApplicationServiceCollectionExtensions
     private const string PrivilegeCacheSection = "Authorization:PrivilegeCache";
     private const string StepUpSection = "Auth:StepUp";
     private const string PipelineSection = "Yaf:Pipeline";
+    private const string SecuritySection = "Security";
 
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
@@ -136,6 +139,58 @@ public static class YafApplicationServiceCollectionExtensions
         }
 
         configure(new YafApplicationBuilder(services, registrations));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a switch that weakens a control (<c>09</c> §9) in the <see cref="UnsafeOptionsRegistry"/>, and, once, the startup check that
+    /// reads it, <see cref="SecurityOptions"/> (section <c>Security</c>) and the startup runner, so that a host without
+    /// <see cref="AddYafApplication"/> refuses the switch as well.
+    /// </summary>
+    /// <remarks>
+    /// The check reads <paramref name="key"/> as a boolean; unset is <see langword="false"/>. Outside Development a switch that is on stops the
+    /// start unless <c>Security:AcknowledgedUnsafe</c> lists its key. A switch that is on and acknowledged, or on in Development, logs a startup
+    /// warning and records a <see cref="SecurityEventTypes.ConfigInsecureFlag"/> security event, which needs an
+    /// <see cref="ISecurityEventRecorder"/>: outside Development a host without one does not start, and its failure names
+    /// <see cref="AddYafApplication"/>. A value that is not <c>true</c> or <c>false</c> stops the start in every environment.
+    /// </remarks>
+    /// <param name="services">The application's services.</param>
+    /// <param name="key">The switch's configuration key, such as <c>Persistence:DisableRowLevelSecurity</c>; its last segment starts with
+    /// <c>Allow</c> or <c>Disable</c>.</param>
+    /// <param name="reason">What the switch is for and what it weakens.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not named <c>Allow…</c> or <c>Disable…</c> in its last segment, or
+    /// <paramref name="key"/> or <paramref name="reason"/> is empty.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// services.AddYafUnsafeOption("Persistence:DisableRowLevelSecurity", "Serves a database whose tenant tables have no row-level security policy.");
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddYafUnsafeOption(this IServiceCollection services, string key, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var registry = services
+            .Where(descriptor => descriptor.ServiceType == typeof(UnsafeOptionsRegistry) && !descriptor.IsKeyedService)
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<UnsafeOptionsRegistry>()
+            .FirstOrDefault();
+        var first = registry is null;
+        registry ??= new UnsafeOptionsRegistry();
+        registry.Register(key, reason);
+        if (first)
+        {
+            services.AddSingleton(registry);
+            services.AddSingleton<IStartupCheck>(provider => new UnsafeOptionsStartupCheck(
+                registry,
+                provider.GetRequiredService<IOptions<SecurityOptions>>(),
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                provider.GetService<IConfiguration>() is { } configuration ? name => configuration[name] : _ => null,
+                provider.GetService<IHostEnvironment>(),
+                provider.GetService<ILoggerFactory>()));
+            services.AddYafOptions<SecurityOptions>(SecuritySection);
+        }
+
         return services;
     }
 
