@@ -130,7 +130,7 @@ HTTP logging is off by default. `builder.AddYafHttpLogging()` turns it on: one r
 - route parameters are redacted in strict mode: each value goes through the redactor of its classification, and an unclassified one is redacted as unknown. Classify a parameter in `LoggingRedactionOptions.RouteParameterDataClasses`, `Public` to log it in clear. A request that matched no route is logged without its path;
 - a header is logged only when it is allow-listed in `LoggingRedactionOptions.RequestHeadersDataClasses` or `ResponseHeadersDataClasses`, through the redactor of its classification. Both lists are empty by default.
 
-`AddYafHttpLogging` also binds <xref:YAF.Http.Logging.LogBufferingOptions>. With `Telemetry:LogBuffering:Enabled`, the `Debug` and `Trace` records a request writes are held back: the exception handler writes them, with the values of the request's execution context, when the request fails with an unhandled exception, and they are dropped when it ends otherwise. `Information` and above are written as usual.
+`AddYafHttpLogging` also binds <xref:YAF.Http.Logging.LogBufferingOptions>. With `Telemetry:LogBuffering:Enabled`, the `Debug` and `Trace` records a request writes are held back: they are written, with the values of the request's execution context, when the request ends with a status of 500 or above, whatever caused it (an unhandled exception, or a `Failure` or `Unavailable` result), and dropped when it ends otherwise, a `4xx` included. `Information` and above are written as usual.
 
 ## Rules
 
@@ -148,7 +148,7 @@ HTTP logging is off by default. `builder.AddYafHttpLogging()` turns it on: one r
 | Key | Default | Meaning |
 |---|---|---|
 | `Telemetry:Sampling:Enabled` | `false` | Drop `Information` and below inside a trace that is not sampled. Registered by `AddYafTelemetry`. |
-| `Telemetry:LogBuffering:Enabled` | `false` | Hold back a request's `Debug` and `Trace` records and write them only when it fails. Registered by `AddYafHttpLogging`. |
+| `Telemetry:LogBuffering:Enabled` | `false` | Hold back a request's `Debug` and `Trace` records and write them only when it ends with a status of 500 or above. Registered by `AddYafHttpLogging`. |
 | `Redaction:Hmac:Key` | none | The HMAC key for `[PersonalData]`: base64, at least 44 characters. A secret from the secret store; required outside Development. |
 | `Redaction:Hmac:KeyId` | none | The id written before each hash; required when the key is set. |
 

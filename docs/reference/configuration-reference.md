@@ -107,7 +107,7 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 
 | Key | Type | Default | Required | Secret | Reloadable | Description |
 |---|---|---|---|---|---|---|
-| `Telemetry:LogBuffering:Enabled` | bool | `false` | yes | no | no | Gets or sets whether the `Debug` and `Trace` records a request writes are held back (key `Telemetry:LogBuffering:Enabled`): written, with the values of the request's execution context, when the request fails with an unhandled exception, and dropped when it ends otherwise. `Information` and above are written as usual. The default is `false`: nothing is held back. |
+| `Telemetry:LogBuffering:Enabled` | bool | `false` | yes | no | no | Gets or sets whether the `Debug` and `Trace` records a request writes are held back (key `Telemetry:LogBuffering:Enabled`): written, with the values of the request's execution context, when the request ends with a status of 500 or above, whatever caused it, and dropped when it ends otherwise. `Information` and above are written as usual. The default is `false`: nothing is held back. |
 
 ## `TenantResolution`
 

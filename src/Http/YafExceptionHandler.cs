@@ -13,7 +13,8 @@ namespace YAF.Http;
 /// includes a JSON body that could not be bound, is <see cref="HttpErrors.MalformedRequest"/>; any other exception is
 /// <see cref="HttpErrors.Unhandled"/>, logged here once with the trace id, the one log of that exception over HTTP. Before that log it
 /// flushes the records the request's buffer holds back, when <c>AddYafHttpLogging</c> registered one (<see cref="Logging.LogBufferingOptions"/>,
-/// <c>12</c> §2 rule 8).
+/// <c>12</c> §2 rule 8); a request that ends with a status of 500 or above without an exception is flushed by
+/// <see cref="Logging.LogBufferFlushMiddleware"/>.
 /// </summary>
 /// <remarks>
 /// It answers every exception it is given, so the exception handler middleware writes no diagnostics of its own. A request the client
