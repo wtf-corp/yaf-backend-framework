@@ -432,3 +432,14 @@ YAF.Application.Telemetry.IRedactingFormatter.Format(object! value) -> string!
 YAF.Application.Telemetry.YafActivity
 YAF.Application.Telemetry.YafActivity.SetTag(string! name, object? value, Microsoft.Extensions.Compliance.Classification.DataClassification classification) -> void
 YAF.Application.Telemetry.YafActivity.YafActivity(Microsoft.Extensions.Compliance.Redaction.IRedactorProvider! redactors) -> void
+static readonly YAF.Application.Errors.ApplicationErrors.RequestTimeout -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Pipeline.PipelineOptions
+YAF.Application.Pipeline.PipelineOptions.DefaultTimeout.get -> System.TimeSpan?
+YAF.Application.Pipeline.PipelineOptions.DefaultTimeout.set -> void
+YAF.Application.Pipeline.PipelineOptions.PipelineOptions() -> void
+YAF.Application.Pipeline.TimeoutAttribute
+YAF.Application.Pipeline.TimeoutAttribute.Seconds.get -> int
+YAF.Application.Pipeline.TimeoutAttribute.TimeoutAttribute(int seconds) -> void
+YAF.Application.Pipeline.TimeoutMiddleware<TRequest, TResult>
+YAF.Application.Pipeline.TimeoutMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
+YAF.Application.Pipeline.TimeoutMiddleware<TRequest, TResult>.TimeoutMiddleware(System.TimeProvider! timeProvider, Microsoft.Extensions.Options.IOptions<YAF.Application.Pipeline.PipelineOptions!>! options) -> void

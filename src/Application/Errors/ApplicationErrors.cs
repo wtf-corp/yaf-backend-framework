@@ -28,6 +28,14 @@ public sealed class ApplicationErrors : IErrorCatalog
     [ErrorCode("core.unit_of_work.event_depth_exceeded")]
     public static readonly ErrorDescriptor DomainEventDepthExceeded = Error.Failure("Domain events kept raising further events beyond the limit of {Limit} rounds.");
 
+    /// <summary>
+    /// The error of a request that ran past its limit (<see cref="Pipeline.TimeoutAttribute"/> or
+    /// <see cref="Pipeline.PipelineOptions.DefaultTimeout"/>) and was cancelled by it, not by the caller: code <c>core.request.timeout</c>,
+    /// kind <see cref="ErrorKind.Unavailable"/>.
+    /// </summary>
+    [ErrorCode("core.request.timeout")]
+    public static readonly ErrorDescriptor RequestTimeout = Error.Unavailable("The request took too long and was stopped. Try again later.");
+
     private ApplicationErrors()
     {
     }

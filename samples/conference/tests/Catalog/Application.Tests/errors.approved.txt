@@ -24,5 +24,6 @@ core.input.invalid_characters | Validation | The text contains characters that a
 core.money.currency_mismatch | Validation | Amounts in {Left} and {Right} cannot be combined.
 core.percentage.out_of_range | Validation | A percentage is between 0 and 100.
 core.period.end_before_start | Validation | A period cannot end before it starts.
+core.request.timeout | Unavailable | The request took too long and was stopped. Try again later.
 core.uninitialised | Failure | The result was not initialised.
 core.unit_of_work.event_depth_exceeded | Failure | Domain events kept raising further events beyond the limit of {Limit} rounds.
