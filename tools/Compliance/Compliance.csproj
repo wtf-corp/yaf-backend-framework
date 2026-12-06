@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- yaf-compliance: writes and checks the generated references (ADR-0021 decision 5). Run through dotnet run with the argument generate
+       or check until M14 packs it as a local tool (plan 0020, deviation 2). Never packed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>yaf-compliance</AssemblyName>
+    <RootNamespace>YAF.Compliance</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Compliance.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Application/Application.csproj" />
+  </ItemGroup>
+
+</Project>

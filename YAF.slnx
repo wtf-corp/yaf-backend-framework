@@ -28,6 +28,7 @@
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
     <Project Path="tests/Benchmarks/Benchmarks.csproj" />
     <Project Path="tests/Benchmarks/Cases/Benchmarks.Cases.csproj" />
+    <Project Path="tests/Compliance.Tests/Compliance.Tests.csproj" />
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/Domain.Tests/Domain.Tests.csproj" />
     <Project Path="tests/Fixtures/ErrorsAlpha/ErrorsAlpha.csproj" />
@@ -40,5 +41,8 @@
     <Project Path="tests/Persistence.EfCore.Tests/Persistence.EfCore.Tests.csproj" />
     <Project Path="tests/Testing.Integration.Tests/Testing.Integration.Tests.csproj" />
     <Project Path="tests/Testing.Tests/Testing.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Compliance/Compliance.csproj" />
   </Folder>
 </Solution>
