@@ -3,13 +3,13 @@ using System.Xml.Linq;
 
 namespace Architecture.Tests;
 
-// ADR-0039 decision 1 and "Enforcement": experimental-API ids (EXTEXP*) are suppressed only with <NoWarn> in the two projects below.
+// ADR-0039 decision 1 and "Enforcement": experimental-API ids (EXTEXP*) are suppressed only with NoWarn in the two projects below.
 public sealed partial class ExperimentalDiagnosticsTests : IDisposable
 {
-    private const string NoWarnProject = """
+    private const string NoWarnProject = $"""
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
-            <NoWarn>$(NoWarn);EXTEXP0013</NoWarn>
+            {NoWarnOpen}$(NoWarn);EXTEXP0013</NoWarn>
           </PropertyGroup>
         </Project>
         """;
@@ -20,6 +20,9 @@ public sealed partial class ExperimentalDiagnosticsTests : IDisposable
 
     // Split so that this file does not hold the directive it looks for.
     private const string PragmaDisable = "#pragma warning" + " disable";
+
+    // Split for the same reason.
+    private const string NoWarnOpen = "<" + "NoWarn>";
 
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("yaf-extexp-");
 
@@ -72,7 +75,7 @@ public sealed partial class ExperimentalDiagnosticsTests : IDisposable
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             findings.AddRange(Ids(relative, File.ReadAllText(path))
-                .Select(id => $"{relative}: {id} is suppressed; ADR-0039 allows EXTEXP ids only with <NoWarn> in {string.Join(" and ", s_allowedProjects)}"));
+                .Select(id => $"{relative}: {id} is suppressed; ADR-0039 allows EXTEXP ids only with NoWarn in {string.Join(" and ", s_allowedProjects)}"));
         }
 
         return findings;
@@ -111,7 +114,7 @@ public sealed partial class ExperimentalDiagnosticsTests : IDisposable
     [GeneratedRegex(@"EXTEXP\d+")]
     private static partial Regex ExperimentalId();
 
-    [GeneratedRegex(@"^\s*#pragma\s+warning\s+disable\b[^\r\n]*?(?<id>EXTEXP\d+)|SuppressMessage(?:Attribute)?\s*\([^)]*?(?<id>EXTEXP\d+)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^\s*#pragma\s+warning\s+disable\b[^\r\n]*?(?<id>EXTEXP\d+)|" + "Suppress" + @"Message(?:Attribute)?\s*\([^)]*?(?<id>EXTEXP\d+)", RegexOptions.Multiline)]
     private static partial Regex SourceSuppression();
 
     private static string RepositoryRoot()
