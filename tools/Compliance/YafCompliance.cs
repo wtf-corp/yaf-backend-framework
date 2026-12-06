@@ -9,6 +9,7 @@ internal static class YafCompliance
     private static readonly (string Path, Func<string> Render)[] s_references =
     [
         (TelemetryReference.Path, TelemetryReference.Render),
+        (ConfigurationReference.Path, ConfigurationReference.Render),
     ];
 
     /// <summary>Runs the tool in the repository that contains the working directory.</summary>
