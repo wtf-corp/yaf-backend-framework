@@ -59,6 +59,21 @@ public sealed class UnsafeOptionsTests
         _events.Should().ContainSingle().Which.Type.Should().Be(SecurityEventTypes.ConfigInsecureFlag);
     }
 
+    // #1073: in Development a missing recorder does not fail startup; the warning is the only trace.
+    [Fact]
+    [Control("S7")]
+    public async Task Development_SwitchOnNoRecorder_StartsWithTheWarningOnly()
+    {
+        var builder = NewBuilder(Environments.Development, (Switch, "true"));
+        builder.Services.AddYafUnsafeOption(Switch, "Lets a local run skip the venue system.");
+        using var host = builder.Build();
+
+        await host.StartAsync(TestContext.Current.CancellationToken);
+
+        host.Services.GetService<ISecurityEventRecorder>().Should().BeNull();
+        WarningsOf(host).Should().ContainSingle().Which.GetStructuredStateValue("ConfigurationKey").Should().Be(Switch);
+    }
+
     [Theory]
     [InlineData("Venue:SeatCheckOff")]
     [InlineData("AllowVenue:SeatCheck")]
