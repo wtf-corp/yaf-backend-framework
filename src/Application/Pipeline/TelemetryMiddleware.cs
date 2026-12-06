@@ -22,10 +22,29 @@ internal static partial class TelemetryMiddleware
         meterFactory.Create(new MeterOptions(Name) { Version = s_version, TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl });
 
     /// <summary>The request's type name; for a stream query the query's rather than that of the request that carries it.</summary>
-    public static string RequestName(Type request) =>
+    public static string RequestName(Type request) => Declaring(request).Name;
+
+    /// <summary>Whether the request is marked <see cref="LogPayloadAttribute"/>; for a stream query, whether the query is.</summary>
+    public static bool LogsPayload(Type request) => Declaring(request).IsDefined(typeof(LogPayloadAttribute), inherit: false);
+
+    /// <summary>What the payload record formats: the request itself; for a stream query the query, not the request that carries it.</summary>
+    public static Func<TRequest, object> PayloadOf<TRequest>()
+        where TRequest : notnull
+    {
+        if (Declaring(typeof(TRequest)) == typeof(TRequest))
+        {
+            return request => request;
+        }
+
+        var query = typeof(TRequest).GetProperty(nameof(StreamQueryRequest<object>.Query))!;
+        return request => query.GetValue(request)!;
+    }
+
+    // The type that declares the request's name and markers: the request's own, or for a stream query the query's.
+    private static Type Declaring(Type request) =>
         request.IsGenericType && request.GetGenericTypeDefinition() == typeof(StreamQueryRequest<>)
-            ? request.GetGenericArguments()[0].Name
-            : request.Name;
+            ? request.GetGenericArguments()[0]
+            : request;
 
     /// <summary>The outcome of a failure: the kind of its first error, in lower case with underscores.</summary>
     public static string Outcome(ErrorKind kind) => kind switch
