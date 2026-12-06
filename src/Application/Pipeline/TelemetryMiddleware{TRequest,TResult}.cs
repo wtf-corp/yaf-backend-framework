@@ -34,7 +34,9 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         : typeof(IQuery<TResult>).IsAssignableFrom(typeof(TRequest)) ? "query"
         : "request";
 
-    private static readonly bool s_logPayload = typeof(TRequest).IsDefined(typeof(LogPayloadAttribute), inherit: false);
+    private static readonly bool s_logPayload = TelemetryMiddleware.LogsPayload(typeof(TRequest));
+
+    private static readonly Func<TRequest, object> s_payload = TelemetryMiddleware.PayloadOf<TRequest>();
 
     private readonly ILogger<TelemetryMiddleware<TRequest, TResult>> _logger;
     private readonly YafActivity _yafActivity;
@@ -87,7 +89,7 @@ public sealed class TelemetryMiddleware<TRequest, TResult> : IRequestMiddleware<
         TelemetryMiddleware.Log.Handling(_logger, s_name);
         if (s_logPayload && _formatter is not null && _logger.IsEnabled(LogLevel.Debug))
         {
-            var payload = _formatter.Format(request);
+            var payload = _formatter.Format(s_payload(request));
             TelemetryMiddleware.Log.Payload(_logger, s_name, payload);
         }
 
