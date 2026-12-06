@@ -76,6 +76,10 @@ YAF.Persistence.EfCore.Paging.PagingOptions
 YAF.Persistence.EfCore.Paging.PagingOptions.MaxLimit.get -> int
 YAF.Persistence.EfCore.Paging.PagingOptions.MaxLimit.set -> void
 YAF.Persistence.EfCore.Paging.PagingOptions.PagingOptions() -> void
+YAF.Persistence.EfCore.PersistenceOptions
+YAF.Persistence.EfCore.PersistenceOptions.DisableRowLevelSecurity.get -> bool
+YAF.Persistence.EfCore.PersistenceOptions.DisableRowLevelSecurity.set -> void
+YAF.Persistence.EfCore.PersistenceOptions.PersistenceOptions() -> void
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.Reason.get -> string!
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.SharedAcrossTenantsAttribute(string! reason) -> void
