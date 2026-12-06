@@ -170,6 +170,38 @@ public sealed class RedactingFormatterTests
         json.GetProperty("Track").GetString().Should().BeEmpty();
     }
 
+    [Fact]
+    public void Format_PublicDictionary_KeepsKeysAndValues()
+    {
+        var text = Formatter().Format(new Tracks(new Dictionary<string, string> { ["track-0001"] = "room-0001" }));
+
+        var entry = JsonElement.Parse(text).GetProperty("Rooms")[0];
+        entry.GetProperty("Key").GetString().Should().Be("track-0001");
+        entry.GetProperty("Value").GetString().Should().Be("room-0001");
+    }
+
+    [Fact]
+    public void Format_PersonalDictionary_HashesKeysAndValues()
+    {
+        var text = Formatter().Format(new Phones(new Dictionary<string, string> { [Email] = "+00 0000 0001" }));
+
+        var entry = JsonElement.Parse(text).GetProperty("ByEmail")[0];
+        entry.GetProperty("Key").GetString().Should().StartWith("7:");
+        entry.GetProperty("Value").GetString().Should().StartWith("7:");
+        text.Should().NotContain(Email).And.NotContain("+00 0000 0001");
+    }
+
+    [Fact]
+    public void Format_UnclassifiedDictionary_ErasesKeysAndValues()
+    {
+        var text = Formatter().Format(new Lookup(new Dictionary<string, string> { [Email] = Health }));
+
+        var entry = JsonElement.Parse(text).GetProperty("Entries")[0];
+        entry.GetProperty("Key").GetString().Should().BeEmpty();
+        entry.GetProperty("Value").GetString().Should().BeEmpty();
+        text.Should().NotContain(Email).And.NotContain(Health);
+    }
+
     private static IEnumerable<int> Endless()
     {
         for (var i = 0; ; i++)
@@ -244,4 +276,10 @@ public sealed class RedactingFormatterTests
     private sealed record Numbers([property: PublicData] IEnumerable<int> Items, int After);
 
     private sealed record Table([property: PublicData] int[][] Rows, [property: PublicData] string Track);
+
+    private sealed record Tracks([property: PublicData] Dictionary<string, string> Rooms);
+
+    private sealed record Phones([property: PersonalData(PersonalDataCategory.Contact)] Dictionary<string, string> ByEmail);
+
+    private sealed record Lookup(Dictionary<string, string> Entries);
 }
