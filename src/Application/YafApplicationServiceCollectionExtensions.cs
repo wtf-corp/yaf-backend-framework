@@ -22,6 +22,7 @@ public static class YafApplicationServiceCollectionExtensions
 {
     private const string PrivilegeCacheSection = "Authorization:PrivilegeCache";
     private const string StepUpSection = "Auth:StepUp";
+    private const string PipelineSection = "Yaf:Pipeline";
 
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
@@ -57,6 +58,12 @@ public static class YafApplicationServiceCollectionExtensions
     /// It registers <see cref="StepUpOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the section
     /// <c>Auth:StepUp</c>: its lists are the values of the children of the keys <c>Auth:StepUp:RequiredAmr</c> and <c>Auth:StepUp:RequiredAcr</c>;
     /// without them, or without an <see cref="IConfiguration"/>, no step-up is required.
+    /// </para>
+    /// <para>
+    /// It registers <see cref="PipelineOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the
+    /// section <c>Yaf:Pipeline</c>: <c>Yaf:Pipeline:DefaultTimeout</c> is the limit of <see cref="TimeoutMiddleware{TRequest, TResult}"/> for a
+    /// request without <see cref="TimeoutAttribute"/>; unset, such a request has no limit. A value that is not a positive time span of at most
+    /// about 49 days fails startup with a message that names the key.
     /// </para>
     /// <para>
     /// It registers <see cref="YafActivity"/> (a singleton) and, only when no <see cref="IRedactorProvider"/> is registered yet, an erasing fallback:
@@ -118,6 +125,7 @@ public static class YafApplicationServiceCollectionExtensions
             services.TryAddScoped<IPermissionEvaluator, PermissionEvaluator>();
             AddPrivilegeCacheOptions(services);
             AddStepUpOptions(services);
+            AddPipelineOptions(services);
             services.TryAddSingleton<IRedactorProvider, ErasingRedactorProvider>();
             services.TryAddSingleton<YafActivity>();
             services.TryAddSingleton<ExecutionContextLogEnricher>();
@@ -142,4 +150,7 @@ public static class YafApplicationServiceCollectionExtensions
 
     // The two lists are the values of their sections' children, such as Auth:StepUp:RequiredAmr:0 (plan 0018, T86 and T13).
     private static void AddStepUpOptions(IServiceCollection services) => services.AddYafOptions<StepUpOptions>(StepUpSection);
+
+    // Unset means no limit for a request without [Timeout] (plan 0020, Q6).
+    private static void AddPipelineOptions(IServiceCollection services) => services.AddYafOptions<PipelineOptions>(PipelineSection);
 }
