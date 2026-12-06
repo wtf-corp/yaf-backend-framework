@@ -23,4 +23,7 @@ public static class SecurityEventTypes
 
     /// <summary><c>elevation.ended</c>: a cross-tenant or system elevation ended.</summary>
     public const string ElevationEnded = "elevation.ended";
+
+    /// <summary><c>config.insecure_flag</c>: an unsafe option is switched on, acknowledged or in Development (<c>09</c> §9).</summary>
+    public const string ConfigInsecureFlag = "config.insecure_flag";
 }
