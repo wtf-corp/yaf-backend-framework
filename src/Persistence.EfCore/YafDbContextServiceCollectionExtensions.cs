@@ -7,7 +7,9 @@ using YAF.Application.Context;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Infrastructure;
+using YAF.Infrastructure.Health;
 using YAF.Persistence.EfCore.Conventions;
+using YAF.Persistence.EfCore.Health;
 using YAF.Persistence.EfCore.Interceptors;
 using YAF.Persistence.EfCore.Paging;
 using YAF.Persistence.EfCore.Tenancy;
@@ -59,6 +61,11 @@ public static class YafDbContextServiceCollectionExtensions
     /// It calls <see cref="YafInfrastructureServiceCollectionExtensions.AddYafInfrastructure"/>, so the service records security events to
     /// every registered sink as well.
     /// </para>
+    /// <para>
+    /// It registers a health check tagged <see cref="YafHealthTags.Ready"/> (timeout 2 s) that runs <c>SELECT 1</c> through a connection of
+    /// <typeparamref name="TContext"/>, so as the role the service runs as. It is unhealthy while the database cannot be reached, and writes
+    /// no description, exception or data.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -88,6 +95,12 @@ public static class YafDbContextServiceCollectionExtensions
         services.TryAddScoped<IUnitOfWork, EfUnitOfWork<TContext>>();
         services.TryAddScoped<IQueryTransaction, EfQueryTransaction<TContext>>();
         services.AddYafOptions<PagingOptions>(PagingSection);
+        services.AddHealthChecks().AddTypeActivatedCheck<DatabaseHealthCheck>(
+            $"yaf.database.{typeof(TContext).Name}",
+            failureStatus: null,
+            tags: [YafHealthTags.Ready],
+            timeout: TimeSpan.FromSeconds(2),
+            typeof(TContext));
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
