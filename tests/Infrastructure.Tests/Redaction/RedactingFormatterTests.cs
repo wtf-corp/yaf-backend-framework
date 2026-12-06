@@ -100,6 +100,91 @@ public sealed class RedactingFormatterTests
     public void Format_Null_IsNull()
         => Formatter().Format(null!).Should().Be("null");
 
+    [Fact]
+    public void Format_ObjectThatPointsBack_ErasesTheRepeatedReference()
+    {
+        var parent = new Node { Name = "parent" };
+        parent.Child = new Node { Name = "child", Child = parent };
+
+        var text = Formatter().Format(parent);
+
+        var child = JsonElement.Parse(text).GetProperty("Child");
+        child.GetProperty("Name").GetString().Should().Be("child");
+        child.GetProperty("Child").ValueKind.Should().Be(JsonValueKind.String);
+        child.GetProperty("Child").GetString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Format_SameObjectTwice_IsWrittenTwice()
+    {
+        var node = new Node { Name = "shared" };
+
+        var text = Formatter().Format(new Pair(node, node));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("First").GetProperty("Name").GetString().Should().Be("shared");
+        json.GetProperty("Second").GetProperty("Name").GetString().Should().Be("shared");
+    }
+
+    [Fact]
+    public void Format_GetterThatThrows_ErasesTheMember()
+    {
+        var text = Formatter().Format(new Faulty(Email, "track-0001"));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Broken").GetString().Should().BeEmpty();
+        json.GetProperty("Track").GetString().Should().Be("track-0001");
+        text.Should().NotContain(Email).And.NotContain(nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public void Format_EndlessCollection_StopsAtTheLimit()
+    {
+        var text = Formatter().Format(new Numbers(Endless(), 7));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Items").GetArrayLength().Should().Be(1000);
+        json.GetProperty("After").GetInt32().Should().Be(7);
+    }
+
+    [Fact]
+    public void Format_EnumeratorThatThrows_ClosesTheArray()
+    {
+        var text = Formatter().Format(new Numbers(Failing(Email), 7));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Items").EnumerateArray().Select(item => item.GetInt32()).Should().Equal(1, 2);
+        json.GetProperty("After").GetInt32().Should().Be(7);
+        text.Should().NotContain(Email);
+    }
+
+    [Fact]
+    public void Format_BeyondTheBudget_IsErased()
+    {
+        var rows = Enumerable.Range(0, 20).Select(_ => Enumerable.Range(0, 1000).ToArray()).ToArray();
+
+        var text = Formatter().Format(new Table(rows, "track-0001"));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Rows").EnumerateArray().Sum(row => row.GetArrayLength()).Should().BeInRange(1, 10_000);
+        json.GetProperty("Track").GetString().Should().BeEmpty();
+    }
+
+    private static IEnumerable<int> Endless()
+    {
+        for (var i = 0; ; i++)
+        {
+            yield return i;
+        }
+    }
+
+    private static IEnumerable<int> Failing(string message)
+    {
+        yield return 1;
+        yield return 2;
+        throw new InvalidOperationException(message);
+    }
+
     private static IRedactingFormatter Formatter()
     {
         var configuration = new ConfigurationBuilder()
@@ -138,4 +223,25 @@ public sealed class RedactingFormatterTests
         [property: PublicData] IReadOnlyList<Attendee> Guests,
         [property: PersonalData(PersonalDataCategory.Contact)] IReadOnlyList<string> Emails,
         ContactCard Contact);
+
+    private sealed class Node
+    {
+        [PublicData]
+        public required string Name { get; init; }
+
+        [PublicData]
+        public Node? Child { get; set; }
+    }
+
+    private sealed record Pair([property: PublicData] Node First, [property: PublicData] Node Second);
+
+    private sealed record Faulty(string Secret, [property: PublicData] string Track)
+    {
+        [PublicData]
+        public string Broken => throw new InvalidOperationException(Secret);
+    }
+
+    private sealed record Numbers([property: PublicData] IEnumerable<int> Items, int After);
+
+    private sealed record Table([property: PublicData] int[][] Rows, [property: PublicData] string Track);
 }
