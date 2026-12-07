@@ -3,6 +3,7 @@ POST /api/v1/sessions permission sessions.manage YAF.Samples.Conference.Catalog.
 GET /api/v1/sessions/count-across-tenants permission yaf.cross-tenant YAF.Samples.Conference.Catalog.Application.Sessions.CountSessionsAcrossTenants.CountSessionsAcrossTenantsQuery
 GET /api/v1/sessions/{id} permission sessions.view YAF.Samples.Conference.Catalog.Application.Sessions.GetSession.GetSessionQuery
 POST /api/v1/sessions/{id}/publish permission sessions.publish YAF.Samples.Conference.Catalog.Application.Sessions.PublishSession.PublishSessionCommand
+POST /api/v1/sessions/{id}/speakers permission sessions.manage YAF.Samples.Conference.Catalog.Application.Sessions.AddSpeaker.AddSpeakerCommand
 ANY /health/live anonymous - -
 ANY /health/ready anonymous - -
 ANY /health/startup anonymous - -
