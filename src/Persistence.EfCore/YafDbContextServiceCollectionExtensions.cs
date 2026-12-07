@@ -11,6 +11,7 @@ using YAF.Infrastructure;
 using YAF.Infrastructure.Health;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Conventions;
+using YAF.Persistence.EfCore.Events;
 using YAF.Persistence.EfCore.Health;
 using YAF.Persistence.EfCore.Interceptors;
 using YAF.Persistence.EfCore.Paging;
@@ -136,6 +137,7 @@ public static class YafDbContextServiceCollectionExtensions
             typeof(TContext));
         ProtectionRegistration.Add<TContext>(services);
         AuditRegistration.Add<TContext>(services);
+        EventsRegistration.Add<TContext>(services);
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
