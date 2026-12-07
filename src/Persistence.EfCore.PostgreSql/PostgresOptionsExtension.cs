@@ -2,10 +2,14 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Persistence.EfCore.PostgreSql.Audit;
 
 namespace YAF.Persistence.EfCore.PostgreSql;
 
-/// <summary>Adds the snake_case naming convention to the convention set of a context registered with <c>AddYafPostgres</c>.</summary>
+/// <summary>
+/// Adds the snake_case naming convention and the PostgreSQL defaults of the audit trail to the convention set of a context registered with
+/// <c>AddYafPostgres</c>.
+/// </summary>
 internal sealed class PostgresOptionsExtension : IDbContextOptionsExtension
 {
     public DbContextOptionsExtensionInfo Info => field ??= new ExtensionInfo(this);
@@ -22,6 +26,7 @@ internal sealed class PostgresOptionsExtension : IDbContextOptionsExtension
         public ConventionSet ModifyConventions(ConventionSet conventionSet)
         {
             conventionSet.Add(new SnakeCaseNamingConvention());
+            conventionSet.Add(new AuditPostgresConventions());
             return conventionSet;
         }
     }
