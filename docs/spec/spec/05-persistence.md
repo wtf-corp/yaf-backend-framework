@@ -107,6 +107,8 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
 
 > **Amended 2026-11-27**, by the owner's decisions of 2026-11-26 (`specs/0013-thin-slice/plan.md`, decision log Q1; deviations 11 and 12, confirmed by the owner on 2026-11-26, 11 with three conditions). The constructor takes no `IFieldProtector` until M6, which adds field protection to the repository base (`18-build-plan.md` §2). `IAggregateStateSync` is public in `YAF.Domain`, because `InternalsVisibleTo` names only a package's own test project (`01-repository-and-packages.md` §2); the owner's conditions are the check against the tracked original, the forgery test and `YAF2011`. The translator's entry is the static method `Translate`, which needs no translator object.
 
+> **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviation 11): the rewrite of an equality on a `[Searchable]` member is done by the overload `SpecificationTranslator.Translate<TMemento, TData>(specification, ILookupHasher lookupHasher)`. It rewrites `x.Email == value` to `x.EmailHash IN (candidates)`, one hash per key of the `lookup` ring (§6). The one-parameter overload cannot reach that ring, so it refuses such an equality with an exception naming the member and the overload with the hasher. The repository base calls the overload with the hasher, so `ListAsync` and `AnyAsync` behave as this section says.
+
 ## 4. Tenant isolation: two layers
 
 1. **Query filters.** Every `ITenantOwnedMemento` entity gets `WHERE tenant_id = @current OR tenant_id = ANY(@additional)`. With no tenant in the context the filter matches nothing (fail closed). `IgnoreQueryFilters` is banned outside the framework.
@@ -135,6 +137,8 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
    | **maintenance** | The retention job only (§7, `11-privacy-and-compliance.md` §4) | Creates future partitions of the append-only tables and drops expired ones; no DML on business tables |
 
    > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q3; deviation 6): the migrator creates no role, since creating a login needs a password. It grants to the runtime role named by `Postgres:Roles:<name>:Runtime` and refuses to finish when that role is missing, is a superuser, has `BYPASSRLS` or owns a table. The platform creates the logins: the test host now, the AppHost in M13. M4 builds the migrator and runtime roles; the maintenance role comes with M6.
+
+   > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q6; deviation 5): creating or dropping a partition needs ownership of its parent table, so the maintenance role gets its rights through two functions and nothing else. The migrator installs `yaf_create_month(regclass, date)` and `yaf_drop_month(regclass, date)`, both `SECURITY DEFINER`, owned by the migrator role, with a fixed `search_path` and `EXECUTE` revoked from `PUBLIC`. The first creates a month of an append-only table. The second drops an expired month only after its checkpoints (§7). The migrator grants the maintenance role named by `Postgres:Roles:<name>:Maintenance` `CONNECT`, `USAGE` on the schema and `EXECUTE` on the two functions. It refuses to finish when that role is a superuser, has `BYPASSRLS`, owns a table or has any privilege on a business table.
 
 **Framework tables.** `yaf_outbox`, `yaf_inbox`, `yaf_jobs` and `yaf_idempotency` carry `tenant_id` and are under row-level security like any tenant table. The outbox relay and the job runner read them across tenants under the system principal with a standing elevation, recorded once when the worker starts (`elevation.started`, reason `outbox-relay` / `job-runner`), not per row. Outbox and job payloads that contain classified members are encrypted at rest with the key ring of purpose `messaging` and removed after their retention (`11` §4).
 
@@ -183,6 +187,8 @@ Driven by classification on the **memento interface** members:
 
 **Logical field ids.** The field id defaults to `<memento type>.<member>` at the member's first declaration and is recorded in `fields.approved.txt` (an approval test, like the error catalogue). Table and column names are not part of the associated data, so a rename migration does not affect stored values. When the memento type or the member is renamed, the recorded id is kept by pinning it with `[FieldId("…")]`; the approval test fails on an id that disappeared without a pin.
 
+> **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviation 7): `fields.approved.txt` sits next to its approval test, as `errors.approved.txt` does (`15-testing.md` §3.1), not in the infrastructure project's `Persistence/` folder shown in §1.
+
 **Searchable members.** `[Searchable]` adds the companion column `<name>_hash` holding HMAC-SHA-256 of the normalised value under a dedicated lookup key, so equality lookups work without storing clear text. The member itself is still encrypted. Hash columns are cleared on erasure (`11` §5).
 
 **Stored in clear by decision.** `[StoredInClear("reason")]` on a `[PersonalData]` member keeps it as an ordinary column, for the cases that need sorting or prefix search (a participant list ordered by surname). The reason appears in the generated data inventory (`11` §6). Analyzer `YAF2008` (error) refuses it on `[SensitivePersonalData]` and `[SecretData]`. Such members are erased by overwrite through the generated eraser, not by crypto-shredding, and they are not protected in backups.
@@ -194,6 +200,12 @@ Driven by classification on the **memento interface** members:
 - **Per-subject keys** (`yaf_subject_keys`: subject id, tenant id, wrapped data key, created, destroyed-at): a data key per data subject, wrapped by the key ring (envelope encryption). Destroying it is the crypto-shredding step of erasure (`11-privacy-and-compliance.md` §5). Reading a value whose subject key was destroyed yields the member's default and a flag on the restored aggregate (`IsErased`).
 - Unwrapped subject keys are cached in memory for a short time (`Encryption:SubjectKeyCacheSeconds`, default 60) and the entry is evicted when the key is destroyed (in the destroying instance at once, in the others through the `privacy.subject-erased.v1` event and at the latest when the entry expires).
 - A column that held clear text before being classified is read as stored and encrypted on its next save; `ReEncryptionJob` also sweeps those.
+
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q7 and Q8; deviations 1 and 3):
+>
+> - `IKeyRing` and `IKeyProvider` are declared in `YAF.Application`, with the other ports of `04-application.md` §10, so that `YAF.Http` can use the `api-key-pepper` ring without a reference to `YAF.Infrastructure`. The implementation stays in `YAF.Infrastructure` (`09-security.md` §6).
+> - `yaf_subject_keys` also has an `id`. A value encrypted with a subject key carries the key id `s.` followed by that key's `id` as 32 lower-case hexadecimal digits, which no key id of a ring can be. A value under a destroyed subject key therefore reads as erased, not as a decryption failure, also after the subject returns with a new key.
+> - A lookup hash is stored as `<key id>:<base64url(HMAC-SHA-256)>`. An equality lookup compares with the hashes under every key of the `lookup` ring, so that ring can rotate without an outage.
 
 ## 7. Audit trail
 
@@ -207,6 +219,12 @@ Driven by classification on the **memento interface** members:
 - The runtime role has `INSERT` and `SELECT` only on these tables (§4).
 - **Read audit** is opt-in per query: `[AuditRead]` on a query request records who read which subject's data (needed to answer "whose data did identity X access"). It is written by the query middleware in a transaction of its own after the read-only one.
 
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q7 and Q9; deviation 3):
+>
+> - The audit row also has `xact_id` (`bigint`), the id of the transaction that wrote it, filled by the column's default. The sealer takes, under an advisory transaction lock, only rows with `xact_id` below `pg_snapshot_xmin(pg_current_snapshot())`, ordered by `(xact_id, id)`. That is the commit-safe order above, and the write path still takes no lock (`18-build-plan.md` §4).
+> - `yaf_audit_seals` also has `occurred_at`, copied from the audited row, as its partition column, with the key `(audit_id, occurred_at)`. A seal so lands in the month of its audit row, and a month of `yaf_audit` is dropped together with the same month of `yaf_audit_seals`.
+> - Auditing applies to a context that implements `IAuditDbContext` (§2). There every aggregate and its children are audited unless marked `[NotAudited("reason")]`; a context without it audits nothing. The template and the sample implement it.
+
 ## 8. Business events and security events
 
 Two append-only stores written through the unit of work (or immediately, for security events raised outside one):
@@ -215,6 +233,8 @@ Two append-only stores written through the unit of work (or immediately, for sec
 - `yaf_security_events`: taxonomy in `09-security.md` §8. Also emitted as structured logs and metrics, and to `ISecurityEventSink` implementations.
 
 Both are partitioned and purged as described in §7.
+
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q4; deviation 4): security events are not written through the unit of work. Each goes through a bounded queue to a hosted writer that inserts it in a transaction of its own, within about a second, so the evidence of a refused or rolled-back save survives it. The log, the metric and the other sinks get every event at once, as before.
 
 ## 9. Migrations
 

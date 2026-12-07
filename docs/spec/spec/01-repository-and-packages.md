@@ -69,6 +69,8 @@ Folder `src/<Name>` builds package `YAF.<Name>`; the root namespace equals the p
 | `YAF.Testing.Integration` | Testing, Http, Persistence.EfCore.PostgreSql | Test host factory, Testcontainers fixtures, test auth with a signing key, security test pack, conformance suites, authorization inventory |
 | `Analyzers` (project, not a package) | Roslyn only (`netstandard2.0`) | Source generators (typed ids, error codes, memento data classes, dispatcher registrations, exporters and erasers, data inventory) and analyzers; packed into `YAF.Core` under `analyzers/dotnet/cs`, so every consumer gets them without a separate reference. There is no `YAF.Analyzers` package |
 
+> **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviation 2): the field protector, the subject keys and the audit chain sealer live with the store in `YAF.Persistence.EfCore`, with the sealer's PostgreSQL-specific reader in `YAF.Persistence.EfCore.PostgreSql`, not in `YAF.Infrastructure`. Each needs the store, and `YAF.Persistence.EfCore` references `YAF.Infrastructure`, not the other way round. All three are internal. The key ring, the crypto suite and the lookup hasher stay in `YAF.Infrastructure`.
+
 Analyzer ids are `YAF` + the number of the spec file of the area + a three-digit sequence: `YAF2001` (domain and privacy markers, `02` and `11`), `YAF4001` (application), `YAF5001` (persistence), `YAF12001` (observability). An id is never reused.
 
 ### 2.2 Adapters (each isolates one third-party dependency)
@@ -109,6 +111,8 @@ Rules:
   > **Amended 2026-11-27**, by the owner's decisions of 2026-11-26 (`specs/0013-thin-slice/plan.md`, decision log Q2): the exception for the scope factory, so that the test host can begin a request's execution context until M4.
 
   > **Amended 2026-12-04**, by `specs/0018-identity-tenancy/plan.md` (T11), to the note of 2026-11-27: `YAF.Http` is the first of YAF's own entry-point packages that sees the scope factory. From M4 on its execution-context middleware begins each request's scope (`04-application.md` §7).
+
+  > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviations 12 and 13, confirmed by the owner on 2026-12-07), to the notes above. `YAF.Persistence.EfCore` also grants `InternalsVisibleTo` to `Persistence.EfCore.PostgreSql.Tests`: its internal subject key store, field protector and audit sealer need PostgreSQL to be tested, which only that project has. `YAF.Persistence.EfCore` and `YAF.Persistence.EfCore.PostgreSql` are entry-point packages that see the scope factory, for their background work (`04-application.md` §7).
 
 ## 3. Dependency graph
 

@@ -74,6 +74,8 @@ A test project that calls `Approvals.Verify` sets `DeterministicSourcePaths` to 
 
 > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q3; deviations 6 and 14, confirmed by the owner on 2026-12-01). The note of 2026-11-27 ends with M4: `ActAs` and its seed are deleted, and `TestAuth` with `client.As(…)` gives each request its context. The `Seed` of the table is `factory.SeedAsync(TenantId tenant, Principal actor, Func<IServiceProvider, Task> seed)`, which runs the work under that tenant and actor. `factory.SecurityEvents` lists the security events the host recorded. The host applies migrations through the service's migrator with the migrator and runtime roles; the maintenance role comes with M6 (`05-persistence.md` §4).
 
+> **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log): the host generates a random 256-bit key for every key ring per test run, in place of "fixed test keys". Tests generate their keys; fixed values would be committed secrets.
+
 Shared fixtures: one container and one host per xUnit collection; tests isolate by **their own tenant** (`factory.NewTenant()`), not by cleaning the database. Tests of behaviour that is not tenant-scoped (cross-tenant elevation, cron fan-out, the relay and runners, the sealer, retention and partition drops) run in a collection of their own with its own database (`[Collection(YafCollections.Global)]`), so they cannot disturb, or be disturbed by, tenant-isolated tests.
 
 ## 4. Architecture rules (shipped, and applied to YAF itself, the sample and the templates)

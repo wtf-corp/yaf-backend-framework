@@ -54,6 +54,8 @@ Sections of packages planned for a later release (`Messaging:AzureServiceBus`, `
 > - Row `Security`: `SecurityOptions` is in `YAF.Application`, beside the unsafe-options check, which must also run in a host with `YAF.Http` and no `YAF.Infrastructure`.
 > - Row `Telemetry`: `Telemetry:LogBuffering` is bound by `YAF.Http` (`LogBufferingOptions`), since per-request buffering is HTTP's; `TelemetryOptions` in `YAF.Infrastructure` holds `Sampling`.
 
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q1 and Q2; deviation 6): row `Audit` also has `SealInterval` (default 5 seconds), the interval of the audit sealer's loop; `SealLagThreshold` keeps its default of 1 minute (`05-persistence.md` §7). M6 binds these two. `Anchor` comes with the first anchor adapter and `VerifySchedule` with the cron trigger of M8, each with its reader; until then the table anchor is the default `IAuditAnchor`.
+
 Connection strings use `ConnectionStrings:<name>`; under Aspire they are injected by the AppHost. Three may exist per database:
 
 | Name | Role | Used by |

@@ -114,6 +114,8 @@ Each `Api` project has `Requests/*.http` files that exercise every endpoint with
 | Two HTTP styles over the same application patterns | the two `Api` projects |
 | Transport switch | AppHost parameter `UseLocalStack`; CI matrix |
 
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q5). Until `Attendee` comes with `Registrations` in M7, Catalog shows field protection on a session's speakers: a child entity `Speaker`, each speaker its own data subject, with a `[Searchable]` email and a family name marked `[StoredInClear("sorted speaker list")]`, and endpoints to add and list them. In M6 Catalog also shows the audit trail, the business event `session.published` and stored security events. `Attendee`, `GetAttendee` with `[AuditRead]` and `ListAttendees` come with M7, `Conference.IMemento.WebhookSecret` with M9.
+
 Anything a pattern needs that the sample would otherwise not exercise is added to the sample, never left "for the reader".
 
 ## 4. Rules for the sample
