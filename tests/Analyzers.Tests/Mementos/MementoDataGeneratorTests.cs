@@ -107,7 +107,7 @@ public sealed class MementoDataGeneratorTests
         result.Diagnostics.Should().BeEmpty();
         var data = Type(result, "Probe.TagData");
         data.BaseType.Should().Be<object>();
-        Declared(data).Keys.Should().BeEquivalentTo("Id", "DataSubjectId", "Label");
+        Declared(data).Keys.Should().BeEquivalentTo("Id", "DataSubjectId", "IsErased", "Label");
     }
 
     [Fact]

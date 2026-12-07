@@ -75,9 +75,12 @@ internal sealed class MementoValueFiller
     private static MethodInfo Generic(string name, Type typeArgument) =>
         typeof(MementoValueFiller).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(typeArgument);
 
-    // 02 §5, "Filled by": persistence sets the tenant, the stamps and the deletion, so the domain does not round-trip them.
-    private static bool IsFilledByPersistence(Type? contract) =>
-        contract == typeof(ITenantOwnedMemento) || contract == typeof(IStampedMemento) || contract == typeof(ISoftDeletableMemento);
+    // 02 §5, "Filled by": persistence sets the tenant, the stamps, the deletion and, from the subject key (05 §6), the erasure, so the
+    // domain does not round-trip them.
+    private static bool IsFilledByPersistence(PropertyInfo member) =>
+        member.DeclaringType == typeof(ITenantOwnedMemento) || member.DeclaringType == typeof(IStampedMemento)
+        || member.DeclaringType == typeof(ISoftDeletableMemento)
+        || (member.DeclaringType == typeof(IDataSubjectOwnedMemento) && member.Name == nameof(IDataSubjectOwnedMemento.IsErased));
 
     private static Type? ChildOf(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IList<>)
@@ -118,7 +121,7 @@ internal sealed class MementoValueFiller
     {
         Type[] contracts = [mementoType, .. mementoType.GetInterfaces().OrderBy(contract => contract.FullName, StringComparer.Ordinal)];
         var members = contracts.SelectMany(contract => contract.GetProperties())
-            .Where(member => !IsFilledByPersistence(member.DeclaringType));
+            .Where(member => !IsFilledByPersistence(member));
         foreach (var member in members)
         {
             var memberPath = path + member.Name;

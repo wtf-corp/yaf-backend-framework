@@ -5,6 +5,7 @@ YAF.Domain.AggregateBuilder<TAggregate>.Build() -> YAF.Core.Results.Result<TAggr
 YAF.Domain.AggregateRoot<TId, TSelf, TMemento>
 YAF.Domain.AggregateRoot<TId, TSelf, TMemento>.AggregateRoot(TId id) -> void
 YAF.Domain.AggregateRoot<TId, TSelf, TMemento>.DomainEvents.get -> System.Collections.Generic.IReadOnlyList<YAF.Domain.Events.IDomainEvent!>!
+YAF.Domain.AggregateRoot<TId, TSelf, TMemento>.IsErased.get -> bool
 YAF.Domain.AggregateRoot<TId, TSelf, TMemento>.Raise(YAF.Domain.Events.IDomainEvent! domainEvent) -> void
 YAF.Domain.AggregateRoot<TId, TSelf, TMemento>.Version.get -> YAF.Domain.AggregateVersion
 YAF.Domain.AggregateVersion
@@ -49,6 +50,8 @@ YAF.Domain.Mementos.IAggregateMemento
 YAF.Domain.Mementos.IDataSubjectOwnedMemento
 YAF.Domain.Mementos.IDataSubjectOwnedMemento.DataSubjectId.get -> System.Guid
 YAF.Domain.Mementos.IDataSubjectOwnedMemento.DataSubjectId.set -> void
+YAF.Domain.Mementos.IDataSubjectOwnedMemento.IsErased.get -> bool
+YAF.Domain.Mementos.IDataSubjectOwnedMemento.IsErased.set -> void
 YAF.Domain.Mementos.IEntityMemento
 YAF.Domain.Mementos.IEntityMemento.Id.get -> System.Guid
 YAF.Domain.Mementos.IEntityMemento.Id.set -> void

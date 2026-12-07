@@ -21,6 +21,8 @@ internal sealed class OrderData : Order.IMemento
 
     public Guid DataSubjectId { get; set; }
 
+    public bool IsErased { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public CustomerId CustomerId { get; set; }
