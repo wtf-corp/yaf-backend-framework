@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,7 @@ using YAF.Core.Ids;
 using YAF.Domain;
 using YAF.Domain.Mementos;
 using YAF.Domain.Specifications;
+using YAF.Infrastructure.Cryptography;
 using YAF.Persistence.EfCore.Paging;
 using YAF.Persistence.EfCore.Specifications;
 using YAF.Persistence.EfCore.Tenancy;
@@ -153,12 +155,15 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// can hold fewer than its limit until the unit of work saves.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
-    /// <exception cref="NotSupportedException">The specification reads a member that is not a public property of the data class.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The specification reads a member that is not a public property of the data class, or uses a protected member other than in an
+    /// equality of a <c>[Searchable]</c> member with a constant or a captured value, which is compared through its hash column.
+    /// </exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">A protected value does not decrypt.</exception>
     /// <exception cref="InvalidOperationException">The graph has protected fields and the context has no <see cref="IFieldProtector"/>.</exception>
     protected async ValueTask<IReadOnlyList<TAggregate>> ListAsync(Specification<TMemento> specification, Page page, CancellationToken ct)
     {
-        var filter = SpecificationTranslator.Translate<TMemento, TData>(specification);
+        var filter = Translate(specification);
         var clamped = page.Clamp(Paging);
         var rows = await WithChildren(_db.Set<TData>())
             .Where(filter)
@@ -180,9 +185,12 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     /// <param name="ct">Cancels the query.</param>
     /// <returns><see langword="true"/> when at least one stored aggregate meets the condition.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
-    /// <exception cref="NotSupportedException">The specification reads a member that is not a public property of the data class.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The specification reads a member that is not a public property of the data class, or uses a protected member other than in an
+    /// equality of a <c>[Searchable]</c> member with a constant or a captured value, which is compared through its hash column.
+    /// </exception>
     protected async ValueTask<bool> AnyAsync(Specification<TMemento> specification, CancellationToken ct)
-        => await _db.Set<TData>().AnyAsync(SpecificationTranslator.Translate<TMemento, TData>(specification), ct).ConfigureAwait(false);
+        => await _db.Set<TData>().AnyAsync(Translate(specification), ct).ConfigureAwait(false);
 
     /// <summary>Adds the aggregate's children to a query of its data class, with <c>Include</c>.</summary>
     /// <param name="source">The query of the data class.</param>
@@ -202,6 +210,14 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
         ?? throw new InvalidOperationException(
             $"{typeof(TData).Name} has protected fields, but {_db.GetType().Name} has no {nameof(IFieldProtector)}, and its values are never "
             + "stored in clear. A context gets one when one of its DbSet properties reaches a data class with protected fields.");
+
+    // An equality on a [Searchable] member is compared through its hash column with the candidates of the lookup hasher, which the
+    // application's services give a data class with protected fields; a context without one translates with the overload that refuses it
+    // (05 §3, §6). The hasher is asked for nothing unless the specification compares a [Searchable] member.
+    private Expression<Func<TData, bool>> Translate(Specification<TMemento> specification)
+        => typeof(IProtectedData).IsAssignableFrom(typeof(TData)) && ApplicationServices?.GetService<ILookupHasher>() is { } lookupHasher
+            ? SpecificationTranslator.Translate<TMemento, TData>(specification, lookupHasher)
+            : SpecificationTranslator.Translate<TMemento, TData>(specification);
 
     // Protects the graph of the data object in one batch. The tenant is the root's: the stored one of a loaded row, the execution context's
     // for a new one, which the tenant interceptor then writes (05 §4). A field unchanged since the scope loaded or protected it keeps its text.
