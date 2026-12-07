@@ -5,7 +5,7 @@ using YAF.Testing;
 
 namespace Application.Tests.Telemetry;
 
-// 12 §4, §5; ADR-0016 rule 9; plan 0020, T11.
+// 12 §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7.
 public sealed class TelemetryCatalogTests
 {
     [Fact]
@@ -42,6 +42,30 @@ public sealed class TelemetryCatalogTests
             (5001, "RedactionKeyGenerated"),
             (5002, "ConfigurationFingerprint"),
             (5003, "EffectiveOptions"),
+        ]);
+    }
+
+    [Fact]
+    public void Catalog_HasTheTelemetryOfM6()
+    {
+        var lines = TelemetryCatalog.All.Select(entry => entry.ToString());
+
+        lines.Should().Contain(
+        [
+            "span yaf.audit.seal",
+            "metric yaf.crypto.operations counter -",
+            "metric yaf.crypto.reencrypt.remaining gauge -",
+            "metric yaf.audit.unsealed gauge -",
+            "metric yaf.audit.seal.lag gauge s",
+            "metric yaf.audit.chain.verified counter -",
+            "metric yaf.audit.chain.broken counter -",
+            "log 2007 SealerFailed",
+            "log 2008 AuditChainHead",
+            "log 2009 ReEncryptionRemaining",
+            "log 2010 SecurityEventStoreFailed",
+            "log 2011 PartitionCreated",
+            "log 2012 PartitionDropped",
+            "log 5004 EphemeralKeyGenerated",
         ]);
     }
 
