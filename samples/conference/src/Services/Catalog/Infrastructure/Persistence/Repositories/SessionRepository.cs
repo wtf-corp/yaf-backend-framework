@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using YAF.Application.UnitOfWork;
 using YAF.Persistence.EfCore;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
@@ -11,7 +12,7 @@ namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence.Repositories
 internal sealed class SessionRepository(CatalogDbContext db, IAggregateTracker tracker)
     : AggregateRepository<Session, SessionId, SessionData, Session.IMemento>(db, tracker), ISessionRepository
 {
-    // A session has no children yet.
-    protected override IQueryable<SessionData> WithChildren(IQueryable<SessionData> source) => source;
+    // A session is restored with its speakers.
+    protected override IQueryable<SessionData> WithChildren(IQueryable<SessionData> source) => source.Include(session => session.SpeakerRows);
 }
 #endregion
