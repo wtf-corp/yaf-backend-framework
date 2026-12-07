@@ -530,3 +530,10 @@ YAF.Application.Security.Protection.ProtectedRow.Originals.init -> void
 YAF.Application.Security.Protection.ProtectedRow.ProtectedRow(YAF.Application.Security.Protection.IProtectedData! Data, YAF.Core.Ids.TenantId Tenant, System.Collections.Generic.IReadOnlyList<byte[]?>? Originals = null) -> void
 YAF.Application.Security.Protection.ProtectedRow.Tenant.get -> YAF.Core.Ids.TenantId
 YAF.Application.Security.Protection.ProtectedRow.Tenant.init -> void
+const YAF.Application.Security.SecurityEventTypes.AuditChainBroken = "audit.chain_broken" -> string!
+const YAF.Application.Security.SecurityEventTypes.AuditPartitionDropped = "audit.partition_dropped" -> string!
+const YAF.Application.Security.SecurityEventTypes.AuditSealLag = "audit.seal_lag" -> string!
+const YAF.Application.Security.SecurityEventTypes.CryptoDecryptFailed = "crypto.decrypt_failed" -> string!
+const YAF.Application.Security.SecurityEventTypes.CryptoKeyMissing = "crypto.key_missing" -> string!
+const YAF.Application.Security.SecurityEventTypes.CryptoKeyRotated = "crypto.key_rotated" -> string!
+const YAF.Application.Security.SecurityEventTypes.CryptoSubjectKeyDestroyed = "crypto.subject_key_destroyed" -> string!
