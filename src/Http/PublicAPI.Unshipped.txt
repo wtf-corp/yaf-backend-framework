@@ -1,4 +1,11 @@
 #nullable enable
+YAF.Http.Authentication.ApiKeys
+YAF.Http.Authentication.ApiKeys.ApiKeys(YAF.Application.Security.Protection.IKeyRing! keyRing) -> void
+YAF.Http.Authentication.ApiKeys.Create(YAF.Application.Context.Principal! owner, System.DateTimeOffset expiresAt) -> YAF.Http.Authentication.CreatedApiKey!
+YAF.Http.Authentication.ApiKeys.Verify(YAF.Http.Authentication.StoredApiKey! stored, string! secret) -> bool
+YAF.Http.Authentication.CreatedApiKey
+YAF.Http.Authentication.CreatedApiKey.Key.get -> string!
+YAF.Http.Authentication.CreatedApiKey.Stored.get -> YAF.Http.Authentication.StoredApiKey!
 YAF.Http.Authentication.ExternalIdentity
 YAF.Http.Authentication.ExternalIdentity.<Clone>$() -> YAF.Http.Authentication.ExternalIdentity!
 YAF.Http.Authentication.ExternalIdentity.Claims.get -> System.Security.Claims.ClaimsPrincipal!
@@ -39,6 +46,14 @@ YAF.Http.Authentication.JwtProviderOptions.Audiences.get -> System.Collections.G
 YAF.Http.Authentication.JwtProviderOptions.Authority.get -> System.Uri?
 YAF.Http.Authentication.JwtProviderOptions.Authority.set -> void
 YAF.Http.Authentication.JwtProviderOptions.JwtProviderOptions() -> void
+YAF.Http.Authentication.StoredApiKey
+YAF.Http.Authentication.StoredApiKey.ExpiresAt.get -> System.DateTimeOffset
+YAF.Http.Authentication.StoredApiKey.Hash.get -> System.ReadOnlyMemory<byte>
+YAF.Http.Authentication.StoredApiKey.KeyId.get -> string!
+YAF.Http.Authentication.StoredApiKey.Owner.get -> YAF.Application.Context.Principal!
+YAF.Http.Authentication.StoredApiKey.PepperKeyId.get -> string!
+YAF.Http.Authentication.StoredApiKey.Salt.get -> System.ReadOnlyMemory<byte>
+YAF.Http.Authentication.StoredApiKey.StoredApiKey(string! keyId, System.ReadOnlyMemory<byte> salt, System.ReadOnlyMemory<byte> hash, string! pepperKeyId, System.DateTimeOffset expiresAt, YAF.Application.Context.Principal! owner) -> void
 YAF.Http.Authentication.TenantResolutionOptions
 YAF.Http.Authentication.TenantResolutionOptions.Header.get -> string!
 YAF.Http.Authentication.TenantResolutionOptions.Header.set -> void
@@ -79,9 +94,12 @@ YAF.Http.ProblemDetailsOptions.TypeBaseUri.set -> void
 YAF.Http.YafHttpBuilder
 YAF.Http.YafHttpBuilder.AddAuthentication() -> YAF.Http.YafHttpBuilder!
 YAF.Http.YafHttpExtensions
+override YAF.Http.Authentication.CreatedApiKey.ToString() -> string!
 override YAF.Http.Authentication.ExternalIdentity.Equals(object? obj) -> bool
 override YAF.Http.Authentication.ExternalIdentity.GetHashCode() -> int
 override YAF.Http.Authentication.ExternalIdentity.ToString() -> string!
+override YAF.Http.Authentication.StoredApiKey.ToString() -> string!
+static YAF.Http.Authentication.ApiKeys.TryParse(string? value, out string? keyId, out string? secret) -> bool
 static YAF.Http.Authentication.ExternalIdentity.operator !=(YAF.Http.Authentication.ExternalIdentity? left, YAF.Http.Authentication.ExternalIdentity? right) -> bool
 static YAF.Http.Authentication.ExternalIdentity.operator ==(YAF.Http.Authentication.ExternalIdentity? left, YAF.Http.Authentication.ExternalIdentity? right) -> bool
 static YAF.Http.Authorization.YafEndpointConventionBuilderExtensions.CrossTenant<TBuilder>(this TBuilder builder) -> TBuilder
