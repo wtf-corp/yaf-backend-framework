@@ -1,12 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.Protection;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Fixtures;
 
 // The context of the test model. Its schema comes only from the migrations in Migrations/, made with dotnet ef (05 §9).
-internal sealed class CourseContext(DbContextOptions<CourseContext> options, IYafDbContextServices services) : YafDbContext(options, services)
+internal sealed class CourseContext(DbContextOptions<CourseContext> options, IYafDbContextServices services)
+    : YafDbContext(options, services), ISubjectKeysDbContext
 {
     public DbSet<CourseData> Courses => Set<CourseData>();
+
+    public DbSet<LearnerData> Learners => Set<LearnerData>();
+
+    public DbSet<SubjectKeyRow> SubjectKeys => Set<SubjectKeyRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,6 +27,15 @@ internal sealed class CourseContext(DbContextOptions<CourseContext> options, IYa
             lesson.ToTable("lessons");
             lesson.Property(data => data.Id).ValueGeneratedNever();
             lesson.Property(data => data.Topic).HasMaxLength(200);
+        });
+        modelBuilder.Entity<LearnerData>(learner =>
+        {
+            learner.Property(data => data.Id).ValueGeneratedNever();
+            learner.Property(data => data.FamilyName).HasMaxLength(100);
+
+            // The clear lengths of the two text members; field protection replaces them with the lengths of their ciphertexts (05 §6).
+            learner.Property(data => data.AccommodationProtected).HasMaxLength(500);
+            learner.Property(data => data.RecoveryCodeProtected).HasMaxLength(64);
         });
         modelBuilder.ApplyYafModel(this);
     }

@@ -190,6 +190,7 @@ public sealed class IsolationCheckTests(YafPostgreSqlFixture postgres) : IClassF
         builder.Logging.AddFakeLogging();
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
+        TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         var services = builder.Services.BuildServiceProvider();
         await using (services.ConfigureAwait(true))

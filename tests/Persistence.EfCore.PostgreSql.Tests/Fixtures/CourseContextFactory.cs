@@ -28,6 +28,7 @@ internal sealed class CourseContextFactory(string connectionString) : IDesignTim
         builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:courses", connectionString)]);
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
+        TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         _services?.Dispose();
         _services = builder.Services.BuildServiceProvider();

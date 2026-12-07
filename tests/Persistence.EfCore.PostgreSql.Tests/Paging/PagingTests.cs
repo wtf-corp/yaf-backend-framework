@@ -101,6 +101,7 @@ public sealed class PagingTests(YafPostgreSqlFixture postgres) : IClassFixture<Y
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), _tenant));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
         builder.Services.AddYafApplication(_ => { });
+        TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         if (maxLimit is { } limit)
         {

@@ -60,6 +60,7 @@ public sealed class RowLevelSecuritySwitchTests
         builder.Configuration.AddInMemoryCollection(settings.Select(setting => KeyValuePair.Create<string, string?>(setting.Key, setting.Value)));
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
+        TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         return builder.Build();
     }
