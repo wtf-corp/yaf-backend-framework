@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Conventions;
+using YAF.Persistence.EfCore.Events;
 using YAF.Persistence.EfCore.Protection;
 using YAF.Persistence.EfCore.Tenancy;
 
@@ -41,6 +42,12 @@ public static class YafModelBuilderExtensions
     /// <c>yaf_audit_seals</c> (key <c>audit_id</c> and <c>occurred_at</c>), <c>yaf_audit_checkpoints</c> and <c>yaf_audit_anchor</c>, each
     /// tenant-owned with the <c>tenant</c> filter; for another context it maps none of them.
     /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IBusinessEventsDbContext"/> it maps <see cref="BusinessEventRow"/> to the table
+    /// <c>yaf_business_events</c> (key <c>id</c> and <c>occurred_at</c>), tenant-owned with the <c>tenant</c> filter. For a context that
+    /// implements <see cref="ISecurityEventsDbContext"/> it maps <see cref="SecurityEventRow"/> to the table <c>yaf_security_events</c> (key
+    /// <c>id</c> and <c>occurred_at</c>), shared across tenants with no filter. For another context it maps neither.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -58,6 +65,7 @@ public static class YafModelBuilderExtensions
         TypedMemberConventions.MapComplexTypes(modelBuilder);
         ProtectionModel.Apply(modelBuilder, context);
         AuditModel.Apply(modelBuilder, context);
+        EventsModel.Apply(modelBuilder, context);
         TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);
     }

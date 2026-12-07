@@ -128,6 +128,66 @@ YAF.Persistence.EfCore.Conventions.EnumerationConverter<TEnumeration>.Enumeratio
 YAF.Persistence.EfCore.Conventions.TypedIdConverter<TId>
 YAF.Persistence.EfCore.Conventions.TypedIdConverter<TId>.TypedIdConverter() -> void
 YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions
+YAF.Persistence.EfCore.Events.BusinessEventRow
+YAF.Persistence.EfCore.Events.BusinessEventRow.Actor.get -> string!
+YAF.Persistence.EfCore.Events.BusinessEventRow.Actor.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.BusinessEventRow() -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.Code.get -> string!
+YAF.Persistence.EfCore.Events.BusinessEventRow.Code.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.CorrelationId.get -> System.Guid
+YAF.Persistence.EfCore.Events.BusinessEventRow.CorrelationId.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.Data.get -> string!
+YAF.Persistence.EfCore.Events.BusinessEventRow.Data.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Events.BusinessEventRow.Id.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.Initiator.get -> string?
+YAF.Persistence.EfCore.Events.BusinessEventRow.Initiator.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.OccurredAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Events.BusinessEventRow.OccurredAt.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.Origin.get -> string!
+YAF.Persistence.EfCore.Events.BusinessEventRow.Origin.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.SubjectId.get -> System.Guid?
+YAF.Persistence.EfCore.Events.BusinessEventRow.SubjectId.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Events.BusinessEventRow.TenantId.set -> void
+YAF.Persistence.EfCore.Events.BusinessEventRow.TraceId.get -> string?
+YAF.Persistence.EfCore.Events.BusinessEventRow.TraceId.set -> void
+YAF.Persistence.EfCore.Events.IBusinessEventsDbContext
+YAF.Persistence.EfCore.Events.IBusinessEventsDbContext.BusinessEvents.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Events.BusinessEventRow!>!
+YAF.Persistence.EfCore.Events.ISecurityEventsDbContext
+YAF.Persistence.EfCore.Events.ISecurityEventsDbContext.SecurityEvents.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Events.SecurityEventRow!>!
+YAF.Persistence.EfCore.Events.SecurityEventRow
+YAF.Persistence.EfCore.Events.SecurityEventRow.Actor.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Actor.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.ClientAddress.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.ClientAddress.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.CorrelationId.get -> System.Guid?
+YAF.Persistence.EfCore.Events.SecurityEventRow.CorrelationId.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Data.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Data.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Events.SecurityEventRow.Id.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Initiator.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Initiator.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.OccurredAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Events.SecurityEventRow.OccurredAt.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Origin.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Origin.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Outcome.get -> string!
+YAF.Persistence.EfCore.Events.SecurityEventRow.Outcome.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Reason.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Reason.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Resource.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Resource.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.SecurityEventRow() -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Severity.get -> string!
+YAF.Persistence.EfCore.Events.SecurityEventRow.Severity.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Tenant.get -> System.Guid?
+YAF.Persistence.EfCore.Events.SecurityEventRow.Tenant.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.TraceId.get -> string?
+YAF.Persistence.EfCore.Events.SecurityEventRow.TraceId.set -> void
+YAF.Persistence.EfCore.Events.SecurityEventRow.Type.get -> string!
+YAF.Persistence.EfCore.Events.SecurityEventRow.Type.set -> void
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.Migrator.IDatabaseMigrator<TContext>
