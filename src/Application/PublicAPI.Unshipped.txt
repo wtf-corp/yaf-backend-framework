@@ -456,3 +456,31 @@ YAF.Application.Configuration.UnsafeOptionsRegistry
 YAF.Application.Configuration.UnsafeOptionsRegistry.Entries.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 YAF.Application.Configuration.UnsafeOptionsRegistry.Register(string! key, string! reason) -> void
 YAF.Application.Configuration.UnsafeOptionsRegistry.UnsafeOptionsRegistry() -> void
+YAF.Application.Security.Protection.IKeyProvider
+YAF.Application.Security.Protection.IKeyProvider.GetAsync(string! purpose, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Application.Security.Protection.KeyRingContent!>
+YAF.Application.Security.Protection.IKeyRing
+YAF.Application.Security.Protection.IKeyRing.CurrentKeyId(string! purpose) -> string!
+YAF.Application.Security.Protection.IKeyRing.Hmac(string! purpose, string! keyId, System.ReadOnlySpan<byte> data) -> byte[]!
+YAF.Application.Security.Protection.IKeyRing.KeyIds(string! purpose) -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Application.Security.Protection.IKeyRing.Protect(string! purpose, System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> associatedData) -> string!
+YAF.Application.Security.Protection.IKeyRing.Unprotect(string! purpose, string! value, System.ReadOnlySpan<byte> associatedData) -> byte[]!
+YAF.Application.Security.Protection.KeyPurposes
+const YAF.Application.Security.Protection.KeyPurposes.ApiKeyPepper = "api-key-pepper" -> string!
+const YAF.Application.Security.Protection.KeyPurposes.Audit = "audit" -> string!
+const YAF.Application.Security.Protection.KeyPurposes.Encryption = "encryption" -> string!
+const YAF.Application.Security.Protection.KeyPurposes.Lookup = "lookup" -> string!
+const YAF.Application.Security.Protection.KeyPurposes.Messaging = "messaging" -> string!
+const YAF.Application.Security.Protection.KeyPurposes.Redaction = "redaction" -> string!
+static YAF.Application.Security.Protection.KeyPurposes.All.get -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Application.Security.Protection.KeyPurposeServiceCollectionExtensions
+static YAF.Application.Security.Protection.KeyPurposeServiceCollectionExtensions.AddYafKeyPurpose(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! purpose) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static YAF.Application.Security.Protection.KeyPurposeServiceCollectionExtensions.GetYafKeyPurposes(this System.IServiceProvider! services) -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Application.Security.Protection.KeyRingContent
+YAF.Application.Security.Protection.KeyRingContent.CurrentKeyId.get -> string?
+YAF.Application.Security.Protection.KeyRingContent.KeyRingContent(string? currentKeyId, System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.RingKey!>! keys) -> void
+YAF.Application.Security.Protection.KeyRingContent.Keys.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.RingKey!>!
+YAF.Application.Security.Protection.RingKey
+YAF.Application.Security.Protection.RingKey.Id.get -> string!
+YAF.Application.Security.Protection.RingKey.Material.get -> System.ReadOnlyMemory<byte>
+YAF.Application.Security.Protection.RingKey.RingKey(string! id, System.ReadOnlyMemory<byte> material) -> void
+override YAF.Application.Security.Protection.RingKey.ToString() -> string!
