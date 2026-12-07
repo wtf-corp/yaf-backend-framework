@@ -6,7 +6,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.PostgreSql.Audit;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 
@@ -35,6 +37,10 @@ public static class YafPostgresServiceCollectionExtensions
     /// <c>Postgres:Roles:&lt;connectionName&gt;:Maintenance</c> names a role, it grants that role <c>CONNECT</c>, <c>USAGE</c> on the schemas
     /// and <c>EXECUTE</c> on the partition functions <c>yaf_create_month</c> and <c>yaf_drop_month</c>, and nothing else; without that key it
     /// grants the maintenance role nothing. It creates no role.
+    /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IAuditDbContext"/> it also registers the scoped <see cref="IAuditRowSource"/>, which reads
+    /// the rows below its snapshot's <c>xmin</c> under <c>pg_try_advisory_xact_lock</c>, in the order of their transaction ids.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -120,6 +126,11 @@ public static class YafPostgresServiceCollectionExtensions
             options.AddInterceptors(new TransactionScopeInterceptor());
             ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new PostgresOptionsExtension());
         });
+        if (typeof(IAuditDbContext).IsAssignableFrom(typeof(TContext)))
+        {
+            builder.Services.AddScoped<IAuditRowSource>(services => new CommitSafeAuditRowSource(services.GetRequiredService<TContext>()));
+        }
+
         return builder;
     }
 
