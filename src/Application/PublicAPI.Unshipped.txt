@@ -484,3 +484,49 @@ YAF.Application.Security.Protection.RingKey.Id.get -> string!
 YAF.Application.Security.Protection.RingKey.Material.get -> System.ReadOnlyMemory<byte>
 YAF.Application.Security.Protection.RingKey.RingKey(string! id, System.ReadOnlyMemory<byte> material) -> void
 override YAF.Application.Security.Protection.RingKey.ToString() -> string!
+override YAF.Application.Security.Protection.ProtectedField.Equals(object? obj) -> bool
+override YAF.Application.Security.Protection.ProtectedField.GetHashCode() -> int
+override YAF.Application.Security.Protection.ProtectedField.ToString() -> string!
+override YAF.Application.Security.Protection.ProtectedRow.Equals(object? obj) -> bool
+override YAF.Application.Security.Protection.ProtectedRow.GetHashCode() -> int
+override YAF.Application.Security.Protection.ProtectedRow.ToString() -> string!
+static YAF.Application.Security.Protection.ProtectedField.operator !=(YAF.Application.Security.Protection.ProtectedField? left, YAF.Application.Security.Protection.ProtectedField? right) -> bool
+static YAF.Application.Security.Protection.ProtectedField.operator ==(YAF.Application.Security.Protection.ProtectedField? left, YAF.Application.Security.Protection.ProtectedField? right) -> bool
+static YAF.Application.Security.Protection.ProtectedRow.operator !=(YAF.Application.Security.Protection.ProtectedRow? left, YAF.Application.Security.Protection.ProtectedRow? right) -> bool
+static YAF.Application.Security.Protection.ProtectedRow.operator ==(YAF.Application.Security.Protection.ProtectedRow? left, YAF.Application.Security.Protection.ProtectedRow? right) -> bool
+YAF.Application.Security.Protection.FieldProtection
+YAF.Application.Security.Protection.FieldProtection.KeyRing = 0 -> YAF.Application.Security.Protection.FieldProtection
+YAF.Application.Security.Protection.FieldProtection.SubjectKey = 1 -> YAF.Application.Security.Protection.FieldProtection
+YAF.Application.Security.Protection.IFieldProtector
+YAF.Application.Security.Protection.IFieldProtector.ProtectAsync(System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedRow!>! rows, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Application.Security.Protection.IFieldProtector.UnprotectAsync(System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedRow!>! rows, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Application.Security.Protection.IProtectedData
+YAF.Application.Security.Protection.IProtectedData.DataSubject.get -> YAF.Core.Ids.DataSubjectId?
+YAF.Application.Security.Protection.IProtectedData.GetClear(int field) -> byte[]?
+YAF.Application.Security.Protection.IProtectedData.GetHash(int field) -> string?
+YAF.Application.Security.Protection.IProtectedData.GetStored(int field) -> string?
+YAF.Application.Security.Protection.IProtectedData.MarkErased() -> void
+YAF.Application.Security.Protection.IProtectedData.ProtectedFields.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedField!>!
+YAF.Application.Security.Protection.IProtectedData.RowId.get -> System.Guid
+YAF.Application.Security.Protection.IProtectedData.SetClear(int field, byte[]? value) -> void
+YAF.Application.Security.Protection.IProtectedData.SetHash(int field, string? value) -> void
+YAF.Application.Security.Protection.IProtectedData.SetStored(int field, string? value) -> void
+YAF.Application.Security.Protection.ProtectedField
+YAF.Application.Security.Protection.ProtectedField.<Clone>$() -> YAF.Application.Security.Protection.ProtectedField!
+YAF.Application.Security.Protection.ProtectedField.Deconstruct(out string! FieldId, out YAF.Application.Security.Protection.FieldProtection Protection, out bool Searchable) -> void
+YAF.Application.Security.Protection.ProtectedField.Equals(YAF.Application.Security.Protection.ProtectedField? other) -> bool
+YAF.Application.Security.Protection.ProtectedField.FieldId.get -> string!
+YAF.Application.Security.Protection.ProtectedField.ProtectedField(string! FieldId, YAF.Application.Security.Protection.FieldProtection Protection, bool Searchable) -> void
+YAF.Application.Security.Protection.ProtectedField.Protection.get -> YAF.Application.Security.Protection.FieldProtection
+YAF.Application.Security.Protection.ProtectedField.Searchable.get -> bool
+YAF.Application.Security.Protection.ProtectedField.Searchable.init -> void
+YAF.Application.Security.Protection.ProtectedRow
+YAF.Application.Security.Protection.ProtectedRow.<Clone>$() -> YAF.Application.Security.Protection.ProtectedRow!
+YAF.Application.Security.Protection.ProtectedRow.Data.get -> YAF.Application.Security.Protection.IProtectedData!
+YAF.Application.Security.Protection.ProtectedRow.Deconstruct(out YAF.Application.Security.Protection.IProtectedData! Data, out YAF.Core.Ids.TenantId Tenant, out System.Collections.Generic.IReadOnlyList<byte[]?>? Originals) -> void
+YAF.Application.Security.Protection.ProtectedRow.Equals(YAF.Application.Security.Protection.ProtectedRow? other) -> bool
+YAF.Application.Security.Protection.ProtectedRow.Originals.get -> System.Collections.Generic.IReadOnlyList<byte[]?>?
+YAF.Application.Security.Protection.ProtectedRow.Originals.init -> void
+YAF.Application.Security.Protection.ProtectedRow.ProtectedRow(YAF.Application.Security.Protection.IProtectedData! Data, YAF.Core.Ids.TenantId Tenant, System.Collections.Generic.IReadOnlyList<byte[]?>? Originals = null) -> void
+YAF.Application.Security.Protection.ProtectedRow.Tenant.get -> YAF.Core.Ids.TenantId
+YAF.Application.Security.Protection.ProtectedRow.Tenant.init -> void
