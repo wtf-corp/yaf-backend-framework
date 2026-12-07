@@ -12,6 +12,12 @@ internal static class TypedMemberConventions
     /// <summary>The maximum length of the column of an enum or a smart enumeration code.</summary>
     internal const int CodeMaxLength = 64;
 
+    /// <summary>The maximum length of the column of an <see cref="EmailAddress"/>, in characters.</summary>
+    internal const int EmailAddressMaxLength = 254;
+
+    /// <summary>The maximum length of the column of a <see cref="Currency"/>, in characters.</summary>
+    internal const int CurrencyMaxLength = 3;
+
     private const BindingFlags DeclaredMembers = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 
     /// <summary>
@@ -22,8 +28,8 @@ internal static class TypedMemberConventions
     public static void Configure(ModelConfigurationBuilder configurationBuilder, Assembly dataAssembly)
     {
         configurationBuilder.Properties<Enum>().HaveConversion<string>().HaveMaxLength(CodeMaxLength);
-        configurationBuilder.Properties<Currency>().HaveConversion<CurrencyConverter>().HaveMaxLength(3);
-        configurationBuilder.Properties<EmailAddress>().HaveConversion<EmailAddressConverter>().HaveMaxLength(254);
+        configurationBuilder.Properties<Currency>().HaveConversion<CurrencyConverter>().HaveMaxLength(CurrencyMaxLength);
+        configurationBuilder.Properties<EmailAddress>().HaveConversion<EmailAddressConverter>().HaveMaxLength(EmailAddressMaxLength);
         configurationBuilder.Properties<Percentage>().HaveConversion<PercentageConverter>();
 
         var memberTypes = dataAssembly.GetTypes()
