@@ -28,6 +28,8 @@
     <InternalsVisibleTo Include="YAF.Testing.Integration" />
     <!-- The HTTP entry point begins each request's scope (04 §7: "visible to YAF's own entry-point packages"; plan 0018, T11). -->
     <InternalsVisibleTo Include="YAF.Http" />
+    <!-- The sealer, the security-event writer, re-encryption and verification begin the scopes of background work (04 §7; plan 0023, T19). -->
+    <InternalsVisibleTo Include="YAF.Persistence.EfCore" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />

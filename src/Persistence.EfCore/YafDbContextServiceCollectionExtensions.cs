@@ -13,6 +13,7 @@ using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Health;
 using YAF.Persistence.EfCore.Interceptors;
 using YAF.Persistence.EfCore.Paging;
+using YAF.Persistence.EfCore.Protection;
 using YAF.Persistence.EfCore.Tenancy;
 using YAF.Persistence.EfCore.UnitOfWork;
 
@@ -127,6 +128,7 @@ public static class YafDbContextServiceCollectionExtensions
             tags: [YafHealthTags.Startup, YafHealthTags.Ready],
             timeout: TimeSpan.FromSeconds(2),
             typeof(TContext));
+        ProtectionRegistration.Add<TContext>(services);
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();

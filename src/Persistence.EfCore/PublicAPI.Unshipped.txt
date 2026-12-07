@@ -80,6 +80,29 @@ YAF.Persistence.EfCore.PersistenceOptions
 YAF.Persistence.EfCore.PersistenceOptions.DisableRowLevelSecurity.get -> bool
 YAF.Persistence.EfCore.PersistenceOptions.DisableRowLevelSecurity.set -> void
 YAF.Persistence.EfCore.PersistenceOptions.PersistenceOptions() -> void
+YAF.Persistence.EfCore.Protection.IReEncryption
+YAF.Persistence.EfCore.Protection.IReEncryption.CountRemainingAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<long>!
+YAF.Persistence.EfCore.Protection.IReEncryption.RunAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<long>!
+YAF.Persistence.EfCore.Protection.ISubjectKeys
+YAF.Persistence.EfCore.Protection.ISubjectKeys.DestroyAsync(YAF.Core.Ids.DataSubjectId subject, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Persistence.EfCore.Protection.ISubjectKeysDbContext
+YAF.Persistence.EfCore.Protection.ISubjectKeysDbContext.SubjectKeys.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Protection.SubjectKeyRow!>!
+YAF.Persistence.EfCore.Protection.ProtectedAttribute
+YAF.Persistence.EfCore.Protection.ProtectedAttribute.ProtectedAttribute() -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.DestroyedAt.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.DestroyedAt.set -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.Id.set -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.SubjectId.get -> System.Guid
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.SubjectId.set -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.SubjectKeyRow() -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.TenantId.set -> void
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.WrappedKey.get -> string!
+YAF.Persistence.EfCore.Protection.SubjectKeyRow.WrappedKey.set -> void
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.Reason.get -> string!
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.SharedAcrossTenantsAttribute(string! reason) -> void

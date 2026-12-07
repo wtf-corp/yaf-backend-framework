@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore.Conventions;
+using YAF.Persistence.EfCore.Protection;
 using YAF.Persistence.EfCore.Tenancy;
 
 namespace YAF.Persistence.EfCore;
@@ -29,6 +30,10 @@ public static class YafModelBuilderExtensions
     /// owner. Persistence fills it with the execution context's tenant when the row is added. The child's data class has no such member, so
     /// add the column to the table in a migration.
     /// </para>
+    /// <para>
+    /// For a context that implements <see cref="ISubjectKeysDbContext"/> it maps <see cref="SubjectKeyRow"/> to the table
+    /// <c>yaf_subject_keys</c>, a tenant-owned table with the <c>tenant</c> filter; for another context it maps no such table.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -44,6 +49,7 @@ public static class YafModelBuilderExtensions
         ArgumentNullException.ThrowIfNull(modelBuilder);
         ArgumentNullException.ThrowIfNull(context);
         TypedMemberConventions.MapComplexTypes(modelBuilder);
+        ProtectionModel.Apply(modelBuilder, context);
         TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);
     }
