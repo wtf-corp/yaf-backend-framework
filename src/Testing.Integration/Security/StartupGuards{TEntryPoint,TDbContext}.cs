@@ -147,6 +147,8 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
     // without any.
     private sealed class ProductionApp(IEnumerable<KeyValuePair<string, string?>> settings, bool privilegeSource) : WebApplicationFactory<TEntryPoint>
     {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public List<string>? UnsafeOptions { get; private set; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -174,23 +176,66 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
                 {
                     services.RemoveAll<IPrivilegeSource>();
                 }
+
+                // The registry as AddYafUnsafeOption registers it: one instance, read here before the host is built.
+                UnsafeOptions =
+                [
+                    .. services
+                        .Where(descriptor => descriptor.ServiceType == typeof(UnsafeOptionsRegistry) && !descriptor.IsKeyedService)
+                        .Select(descriptor => descriptor.ImplementationInstance)
+                        .OfType<UnsafeOptionsRegistry>()
+                        .FirstOrDefault()?.Entries.Keys ?? [],
+                ];
+
+                var lifetime = services.Last(descriptor => descriptor.ServiceType == typeof(IHostLifetime) && !descriptor.IsKeyedService);
+                services.AddSingleton<IHostLifetime>(provider => lifetime switch
+                {
+                    { ImplementationInstance: IHostLifetime instance } => new GatedLifetime(_gate.Task, instance, owned: false),
+                    { ImplementationFactory: { } create } => new GatedLifetime(_gate.Task, (IHostLifetime)create(provider), owned: true),
+                    _ => new GatedLifetime(
+                        _gate.Task, (IHostLifetime)ActivatorUtilities.CreateInstance(provider, lifetime.ImplementationType!), owned: true),
+                });
             });
         }
 
-        // Reads the registry once the container is built, before the start, which fails.
+        // The app's entry point builds the host on a thread of its own and goes on to run it, and its Run disposes the host when the start
+        // fails. The start therefore waits at the gate until host.StartAsync has read host.Services on this thread (before its first await),
+        // so that no read here meets a disposed container.
         protected override IHost CreateHost(IHostBuilder builder)
         {
             var host = builder.Build();
-            UnsafeOptions = [.. host.Services.GetService<UnsafeOptionsRegistry>()?.Entries.Keys ?? []];
             try
             {
-                host.Start();
+                var start = host.StartAsync();
+                _gate.TrySetResult();
+                start.GetAwaiter().GetResult();
                 return host;
             }
             catch
             {
+                _gate.TrySetResult();
                 host.Dispose();
                 throw;
+            }
+        }
+    }
+
+    // The app's host lifetime, whose start first waits for the gate to open.
+    private sealed class GatedLifetime(Task gate, IHostLifetime inner, bool owned) : IHostLifetime, IDisposable
+    {
+        public async Task WaitForStartAsync(CancellationToken cancellationToken)
+        {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await inner.WaitForStartAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => inner.StopAsync(cancellationToken);
+
+        public void Dispose()
+        {
+            if (owned && inner is IDisposable disposable)
+            {
+                disposable.Dispose();
             }
         }
     }
