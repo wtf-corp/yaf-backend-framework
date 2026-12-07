@@ -4,8 +4,10 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
+using YAF.Infrastructure.Health;
 
 namespace YAF.Persistence.EfCore.Audit;
 
@@ -13,7 +15,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// Runs the <see cref="IAuditSealer"/> at start and then every <see cref="AuditOptions.SealInterval"/> (<c>05</c> §7; plan 0023, Q2). A hosted
 /// singleton that takes no scoped service: it opens one scope for its lifetime, as the system principal, and one standing cross-tenant
 /// elevation in it (<c>elevation.started</c>, reason <c>audit-sealer</c>, once at start; <c>09</c> §1 S7), and seals in that scope, each
-/// batch in a transaction of its own with a cleared change tracker.
+/// batch in a transaction of its own with a cleared change tracker. After each run it measures the unsealed rows into the
+/// <see cref="UnsealedAuditMonitor"/>, and on each tick it beats its heartbeat <c>yaf.audit-sealer</c> (<c>07</c> §4).
 /// </summary>
 /// <remarks>
 /// It does not run in a migrator, a host that runs <c>MigratorWorker&lt;TDbContext&gt;</c>, nor in a host without the execution context
@@ -23,12 +26,16 @@ namespace YAF.Persistence.EfCore.Audit;
 internal sealed partial class AuditSealerService(
     IServiceScopeFactory scopes,
     IServiceProviderIsService services,
+    IHeartbeatRegistry heartbeats,
+    UnsealedAuditMonitor monitor,
     IOptions<AuditOptions> options,
     TimeProvider timeProvider,
     ILogger<AuditSealerService> logger,
-    bool migrator) : BackgroundService
+    bool migrator,
+    Type contextType) : BackgroundService
 {
     private const string Origin = "audit-sealer";
+    private const string Heartbeat = "yaf.audit-sealer";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -55,7 +62,7 @@ internal sealed partial class AuditSealerService(
                         .ConfigureAwait(false);
                     await using (elevation.ConfigureAwait(false))
                     {
-                        await SealEveryIntervalAsync(scope.ServiceProvider.GetRequiredService<IAuditSealer>(), stoppingToken).ConfigureAwait(false);
+                        await SealEveryIntervalAsync(scope.ServiceProvider, stoppingToken).ConfigureAwait(false);
                     }
                 }
             }
@@ -66,22 +73,34 @@ internal sealed partial class AuditSealerService(
         }
     }
 
-    private async Task SealEveryIntervalAsync(IAuditSealer sealer, CancellationToken stoppingToken)
+    private async Task SealEveryIntervalAsync(IServiceProvider scope, CancellationToken stoppingToken)
     {
+        var sealer = scope.GetRequiredService<IAuditSealer>();
+        var context = (YafDbContext)scope.GetRequiredService(contextType);
+        var recorder = scope.GetRequiredService<ISecurityEventRecorder>();
+        var heartbeat = heartbeats.Register(Heartbeat, options.Value.SealInterval);
         using var timer = new PeriodicTimer(options.Value.SealInterval, timeProvider);
         do
         {
-            try
-            {
-                await sealer.SealAsync(stoppingToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException && !stoppingToken.IsCancellationRequested)
-            {
-                // The message of a database error may hold a value of a row (12 §2 rule 3), so only the type is logged.
-                Log.SealerFailed(logger, LogLevel.Error, $"a run failed with {exception.GetType()}");
-            }
+            heartbeat.Beat();
+            await RunAsync(() => sealer.SealAsync(stoppingToken), "a run", stoppingToken).ConfigureAwait(false);
+            await RunAsync(() => monitor.MeasureAsync(context, recorder, stoppingToken), "measuring the unsealed rows", stoppingToken)
+                .ConfigureAwait(false);
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    }
+
+    private async Task RunAsync(Func<Task> step, string name, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await step().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !stoppingToken.IsCancellationRequested)
+        {
+            // The message of a database error may hold a value of a row (12 §2 rule 3), so only the type is logged.
+            Log.SealerFailed(logger, LogLevel.Error, $"{name} failed with {exception.GetType()}");
+        }
     }
 
     private static partial class Log
