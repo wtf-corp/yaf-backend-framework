@@ -19,13 +19,24 @@ using YAF.Testing.Integration;
 namespace Persistence.EfCore.PostgreSql.Tests.Migrator;
 
 // After migrating, the migrator grants the role of Postgres:Roles:<name>:Runtime reading and writing the rows of the model's tables, now
-// and for the tables it creates later, only reading the migration history, and nothing else (05 §4 item 3, §9; 09 §1 S5; plan 0018,
-// T34; plan 0019, T7).
+// and for the tables it creates later, only reading the migration history, only inserting into and reading the append-only tables, nothing
+// on their months, and nothing else (05 §4 item 3, §9; 09 §1 S5; plan 0018, T34; plan 0019, T7; plan 0023, T40).
 [Trait("Category", "Docker")]
 [Control("S5")]
 public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
     private const string Dml = "DELETE,INSERT,SELECT,UPDATE";
+
+    private const string AppendOnly = "INSERT,SELECT";
+
+    // The append-only tables of 05 §4 and yaf_audit_anchor (plan 0023, T40): the test model has the four audit tables, and the two event
+    // tables once T50 adds them.
+    private static readonly string[] s_appendOnly =
+    [
+        "yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor", "yaf_business_events", "yaf_security_events",
+    ];
+
+    private static readonly string[] s_auditTables = ["yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor"];
 
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
@@ -39,9 +50,13 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
 
         await services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct);
 
-        (await QueryAsync(database.RuntimeConnectionString, connection => new(TablePrivileges, connection))).Should().NotBeEmpty()
-            .And.OnlyContain(table => table == $"{history}:SELECT"
-                || (!table.StartsWith($"{history}:", StringComparison.Ordinal) && table.EndsWith($":{Dml}", StringComparison.Ordinal)));
+        var privileges = await QueryAsync(database.RuntimeConnectionString, connection => new(TablePrivileges, connection));
+        var months = await QueryAsync(
+            database.RuntimeConnectionString,
+            connection => new(AppendOnlyMonths, connection) { Parameters = { new() { Value = s_appendOnly } } });
+        privileges.Should().Contain([$"{history}:SELECT", "courses:" + Dml, .. s_auditTables.Select(table => $"{table}:{AppendOnly}")]);
+        months.Should().NotBeEmpty();
+        privileges.Should().BeEquivalentTo(privileges.Select(row => Expected(row.Split(':')[0], history, months)));
     }
 
     [Fact]
@@ -137,6 +152,17 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
         GROUP BY t.tablename
         """;
 
+    // Each month of schema public whose parent is named in $1.
+    private const string AppendOnlyMonths =
+        """
+        SELECT child.relname::text
+        FROM pg_inherits i
+            JOIN pg_class child ON child.oid = i.inhrelid
+            JOIN pg_class parent ON parent.oid = i.inhparent
+            JOIN pg_namespace n ON n.oid = parent.relnamespace
+        WHERE n.nspname = 'public' AND parent.relname = ANY ($1)
+        """;
+
     // As the login, whether it holds each of SELECT, INSERT, UPDATE and DELETE on the table named by $1, as "PRIVILEGE:true|false".
     private const string HistoryPrivileges =
         """
@@ -144,6 +170,14 @@ public sealed class RoleGrantTests(YafPostgreSqlFixture postgres) : IClassFixtur
         FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) WITH ORDINALITY AS u(privilege, position)
         ORDER BY u.position
         """;
+
+    // "table:PRIVILEGE,…" as the runtime role must hold them: on the history only SELECT, on an append-only table INSERT and SELECT, on a
+    // month of one nothing, on every other table the DML.
+    private static string Expected(string table, string history, List<string> months)
+        => table == history ? $"{table}:SELECT"
+            : s_appendOnly.Contains(table) ? $"{table}:{AppendOnly}"
+            : months.Contains(table) ? $"{table}:"
+            : $"{table}:{Dml}";
 
     // The migration history table the course context's options name.
     private static string HistoryTable(ServiceProvider services)
