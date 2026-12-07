@@ -15,6 +15,7 @@ public sealed partial class HostingLogTests
 {
     private const string Email = "attendee-0001@example.test";
     private const string HostingCategory = "Microsoft.AspNetCore.Hosting.Diagnostics";
+    private const string RoutingCategory = "Microsoft.AspNetCore.Routing.Matching.DfaMatcher";
 
     [Fact]
     public async Task AddYafHttp_PathAndQueryOfARequest_AreInNoLogRecord()
@@ -41,7 +42,7 @@ public sealed partial class HostingLogTests
     [Fact]
     public void AddYafHttp_HostingCategory_KeepsWarningsAndErrors()
     {
-        var enabled = HostingEnabled(static _ => { }, LogLevel.Information, LogLevel.Warning);
+        var enabled = HostingEnabled(HostingCategory, static _ => { }, LogLevel.Information, LogLevel.Warning);
 
         enabled.Should().Equal(false, true);
     }
@@ -49,7 +50,8 @@ public sealed partial class HostingLogTests
     [Fact]
     public void AddYafHttp_AppTurnedAspNetCoreOff_StaysOff()
     {
-        var enabled = HostingEnabled(static logging => logging.AddFilter("Microsoft.AspNetCore", LogLevel.None), LogLevel.Critical);
+        var enabled = HostingEnabled(
+            HostingCategory, static logging => logging.AddFilter("Microsoft.AspNetCore", LogLevel.None), LogLevel.Critical);
 
         enabled.Should().Equal(false);
     }
@@ -83,19 +85,68 @@ public sealed partial class HostingLogTests
             .Which.Level.Should().Be(LogLevel.Warning);
     }
 
+    // #1125 item 1: the text before a rule's '*' and the text after it may overlap, so an app rule can be longer than the category it
+    // matches. YAF's rule is the longest that can match and is added last, so no app rule beats it.
+    [Fact]
+    public void AppRuleLongerThanTheHostingCategory_KeepsInformationOff()
+    {
+        var enabled = HostingEnabled(
+            HostingCategory,
+            static logging => logging.AddFilter<FakeLoggerProvider>("Microsoft.AspNetCore.Hosting.Diagnostics*", LogLevel.Trace),
+            LogLevel.Information,
+            LogLevel.Warning);
+
+        enabled.Should().Equal(false, true);
+    }
+
+    [Fact]
+    public void AppRuleOfTheLongestMatchingLength_KeepsInformationOff()
+    {
+        var enabled = HostingEnabled(
+            HostingCategory,
+            static logging => logging.AddFilter<FakeLoggerProvider>($"{HostingCategory}*{HostingCategory}", LogLevel.Trace),
+            LogLevel.Information,
+            LogLevel.Warning);
+
+        enabled.Should().Equal(false, true);
+    }
+
+    [Fact]
+    public void AppRuleLongerThanTheRoutingCategory_KeepsDebugOff()
+    {
+        var enabled = HostingEnabled(
+            RoutingCategory,
+            static logging => logging.AddFilter<FakeLoggerProvider>("Microsoft.AspNetCore.Routing.Matching.DfaMatcher*r", LogLevel.Trace),
+            LogLevel.Debug,
+            LogLevel.Information);
+
+        enabled.Should().Equal(false, true);
+    }
+
+    [Fact]
+    public async Task AppRuleLongerThanTheCategory_PathAndQueryAreInNoLogRecord()
+    {
+        var logs = await SendAsync(
+            static logging => logging.AddFilter<FakeLoggerProvider>("Microsoft.AspNetCore.Hosting.Diagnostics*s", LogLevel.Trace),
+            $"/attendees/{Email}?email={Email}");
+
+        logs.GetSnapshot().Should().NotBeEmpty();
+        LogAssert.ContainsNo(logs, Email);
+    }
+
     [LoggerMessage(EventId = 9401, Level = LogLevel.Warning, Message = "A hosting warning")]
     private static partial void HostingWarning(ILogger logger);
 
-    // Whether hosting's logger is enabled at each level, in a host with the fake provider and the app's own rules.
-    private static bool[] HostingEnabled(Action<ILoggingBuilder> configure, params LogLevel[] levels)
+    // Whether the category's logger is enabled at each level, in a host with the fake provider and the app's own rules.
+    private static bool[] HostingEnabled(string category, Action<ILoggingBuilder> configure, params LogLevel[] levels)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders().AddFakeLogging();
         configure(builder.Logging);
         builder.AddYafHttp();
         using var app = builder.Build();
-        var hosting = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(HostingCategory);
-        return [.. levels.Select(hosting.IsEnabled)];
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(category);
+        return [.. levels.Select(logger.IsEnabled)];
     }
 
     private static Task<FakeLogCollector> SendAsync(params string[] uris) => SendAsync(static _ => { }, uris);

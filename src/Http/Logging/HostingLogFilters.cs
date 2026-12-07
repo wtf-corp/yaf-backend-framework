@@ -9,6 +9,10 @@ namespace YAF.Http.Logging;
 // rule of the app for the provider or for the category does not let them back in. Its level is the higher of YAF's and of the app's rule
 // that LoggerRuleSelector would choose for the provider and the category without it, and it keeps that rule's filter, so that what the app
 // turned off, by a wildcard or a filter function too, stays off (#1077). Hosting's warnings and critical errors stay.
+// YAF's rule for a category C is written "C*C" (#1125 item 1): the selector keeps the longest matching rule and lets the text before the
+// '*' and the text after it overlap, so an app rule such as "C*s" is longer than C and would win. No rule that matches C is longer than
+// "C*C", and an equal one loses because YAF's comes last. Neither category has a proper prefix that is also a suffix, so "C*C" matches
+// only C and categories at least twice as long that start and end with C.
 internal sealed class HostingLogFilters : IPostConfigureOptions<LoggerFilterOptions>
 {
     private static readonly (string Category, LogLevel Level)[] s_rules =
@@ -27,7 +31,8 @@ internal sealed class HostingLogFilters : IPostConfigureOptions<LoggerFilterOpti
             {
                 var chosen = Select(appRules, provider, category);
                 var appLevel = chosen is null ? options.MinLevel : chosen.LogLevel ?? LogLevel.Trace;
-                options.Rules.Add(new LoggerFilterRule(provider, category, appLevel > level ? appLevel : level, chosen?.Filter));
+                options.Rules.Add(
+                    new LoggerFilterRule(provider, $"{category}*{category}", appLevel > level ? appLevel : level, chosen?.Filter));
             }
         }
     }
