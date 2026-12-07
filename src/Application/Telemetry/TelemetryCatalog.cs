@@ -36,6 +36,9 @@ public static class TelemetryCatalog
     /// <summary>Span <c>yaf.domain_event {EventName}</c>: the handlers of one domain event.</summary>
     public const string DomainEventSpan = "yaf.domain_event";
 
+    /// <summary>Span <c>yaf.audit.seal</c>: one run of the audit chain sealer, with attribute <c>yaf.audit.sealed_rows</c>.</summary>
+    public const string AuditSealSpan = "yaf.audit.seal";
+
     /// <summary>Histogram (s): how long requests take in the pipeline.</summary>
     public const string RequestDurationMetric = "yaf.request.duration";
 
@@ -47,6 +50,24 @@ public static class TelemetryCatalog
 
     /// <summary>Counter: units of work retried after a transient store failure.</summary>
     public const string UnitOfWorkRetriesMetric = "yaf.uow.retries";
+
+    /// <summary>Counter: field protection operations by purpose.</summary>
+    public const string CryptoOperationsMetric = "yaf.crypto.operations";
+
+    /// <summary>Gauge: protected values still to be re-encrypted under the current keys, by purpose.</summary>
+    public const string CryptoReEncryptRemainingMetric = "yaf.crypto.reencrypt.remaining";
+
+    /// <summary>Gauge: audit rows committed and not yet linked into the chain.</summary>
+    public const string AuditUnsealedMetric = "yaf.audit.unsealed";
+
+    /// <summary>Gauge (s): the age of the oldest unsealed audit row.</summary>
+    public const string AuditSealLagMetric = "yaf.audit.seal.lag";
+
+    /// <summary>Counter: audit chains verified.</summary>
+    public const string AuditChainVerifiedMetric = "yaf.audit.chain.verified";
+
+    /// <summary>Counter: audit chains found broken.</summary>
+    public const string AuditChainBrokenMetric = "yaf.audit.chain.broken";
 
     /// <summary>Log event: a request enters the pipeline.</summary>
     public const int Handling = 1001;
@@ -90,6 +111,24 @@ public static class TelemetryCatalog
     /// <summary>Log event: row-level security is not enforced.</summary>
     public const int RowLevelSecurityNotEnforced = 2006;
 
+    /// <summary>Log event: a run of the audit chain sealer failed.</summary>
+    public const int SealerFailed = 2007;
+
+    /// <summary>Log event: the head of a tenant's audit chain after a seal.</summary>
+    public const int AuditChainHead = 2008;
+
+    /// <summary>Log event: the number of protected values still to be re-encrypted.</summary>
+    public const int ReEncryptionRemaining = 2009;
+
+    /// <summary>Log event: storing a security event in the security events table failed.</summary>
+    public const int SecurityEventStoreFailed = 2010;
+
+    /// <summary>Log event: a monthly partition was created.</summary>
+    public const int PartitionCreated = 2011;
+
+    /// <summary>Log event: a monthly partition was dropped.</summary>
+    public const int PartitionDropped = 2012;
+
     /// <summary>Log event: an unhandled exception reached the HTTP boundary.</summary>
     public const int Unhandled = 3001;
 
@@ -117,6 +156,9 @@ public static class TelemetryCatalog
     /// <summary>Log event: the effective options.</summary>
     public const int EffectiveOptions = 5003;
 
+    /// <summary>Log event: a random key was generated for a ring without one (Development, <c>Encryption:AllowEphemeralKey</c>).</summary>
+    public const int EphemeralKeyGenerated = 5004;
+
     /// <summary>The event-id range of each owner, first and last id included.</summary>
     public static IReadOnlyDictionary<string, (int First, int Last)> EventIdRanges { get; } = new Dictionary<string, (int First, int Last)>
     {
@@ -138,10 +180,17 @@ public static class TelemetryCatalog
         new("span", RequestSpan, ApplicationSource),
         new("span", UnitOfWorkSpan, PersistenceEfCoreSource),
         new("span", DomainEventSpan, ApplicationSource),
+        new("span", AuditSealSpan, PersistenceEfCoreSource),
         new("metric", RequestDurationMetric, ApplicationSource, instrument: "histogram", unit: "s"),
         new("metric", AuthzDecisionsMetric, ApplicationSource, instrument: "counter"),
         new("metric", SecurityEventsMetric, Security, instrument: "counter"),
         new("metric", UnitOfWorkRetriesMetric, PersistenceEfCoreSource, instrument: "counter"),
+        new("metric", CryptoOperationsMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", CryptoReEncryptRemainingMetric, InfrastructureSource, instrument: "gauge"),
+        new("metric", AuditUnsealedMetric, PersistenceEfCoreSource, instrument: "gauge"),
+        new("metric", AuditSealLagMetric, PersistenceEfCoreSource, instrument: "gauge", unit: "s"),
+        new("metric", AuditChainVerifiedMetric, PersistenceEfCoreSource, instrument: "counter"),
+        new("metric", AuditChainBrokenMetric, PersistenceEfCoreSource, instrument: "counter"),
         Log(Handling, nameof(Handling), ApplicationSource),
         Log(Handled, nameof(Handled), ApplicationSource),
         Log(Failed, nameof(Failed), ApplicationSource),
@@ -156,6 +205,12 @@ public static class TelemetryCatalog
         Log(MigrationFailed, nameof(MigrationFailed), PersistenceEfCoreSource),
         Log(MigrationCancelled, nameof(MigrationCancelled), PersistenceEfCoreSource),
         Log(RowLevelSecurityNotEnforced, nameof(RowLevelSecurityNotEnforced), PersistenceEfCoreSource),
+        Log(SealerFailed, nameof(SealerFailed), PersistenceEfCoreSource),
+        Log(AuditChainHead, nameof(AuditChainHead), PersistenceEfCoreSource),
+        Log(ReEncryptionRemaining, nameof(ReEncryptionRemaining), PersistenceEfCoreSource),
+        Log(SecurityEventStoreFailed, nameof(SecurityEventStoreFailed), PersistenceEfCoreSource),
+        Log(PartitionCreated, nameof(PartitionCreated), PersistenceEfCoreSource),
+        Log(PartitionDropped, nameof(PartitionDropped), PersistenceEfCoreSource),
         Log(Unhandled, nameof(Unhandled), "YAF.Http"),
         Log(AuthnFailed, nameof(AuthnFailed), "YAF.Http"),
         Log(SecurityEventInformation, nameof(SecurityEventInformation), Security),
@@ -165,6 +220,7 @@ public static class TelemetryCatalog
         Log(RedactionKeyGenerated, nameof(RedactionKeyGenerated), InfrastructureSource),
         Log(ConfigurationFingerprint, nameof(ConfigurationFingerprint), InfrastructureSource),
         Log(EffectiveOptions, nameof(EffectiveOptions), InfrastructureSource),
+        Log(EphemeralKeyGenerated, nameof(EphemeralKeyGenerated), InfrastructureSource),
     ];
 
     private static TelemetryCatalogEntry Log(int eventId, string name, string owner) => new("log", name, owner, eventId: eventId);
@@ -201,7 +257,7 @@ public sealed class TelemetryCatalogEntry
     /// <summary>The event id of a log event; 0 for the other kinds.</summary>
     public int EventId { get; }
 
-    /// <summary>The instrument of a metric (<c>histogram</c>, <c>counter</c>); <see langword="null"/> for the other kinds.</summary>
+    /// <summary>The instrument of a metric (<c>histogram</c>, <c>counter</c>, <c>gauge</c>); <see langword="null"/> for the other kinds.</summary>
     public string? Instrument { get; }
 
     /// <summary>The UCUM unit of a metric; <see langword="null"/> when it has none.</summary>

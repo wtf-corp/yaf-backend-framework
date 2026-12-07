@@ -28,6 +28,7 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.request` | `YAF.Application` |
 | `yaf.uow` | `YAF.Persistence.EfCore` |
 | `yaf.domain_event` | `YAF.Application` |
+| `yaf.audit.seal` | `YAF.Persistence.EfCore` |
 
 ## Metrics
 
@@ -37,6 +38,12 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.authz.decisions` | counter | - | `YAF.Application` |
 | `yaf.security.events` | counter | - | `YAF.Security` |
 | `yaf.uow.retries` | counter | - | `YAF.Persistence.EfCore` |
+| `yaf.crypto.operations` | counter | - | `YAF.Infrastructure` |
+| `yaf.crypto.reencrypt.remaining` | gauge | - | `YAF.Infrastructure` |
+| `yaf.audit.unsealed` | gauge | - | `YAF.Persistence.EfCore` |
+| `yaf.audit.seal.lag` | gauge | `s` | `YAF.Persistence.EfCore` |
+| `yaf.audit.chain.verified` | counter | - | `YAF.Persistence.EfCore` |
+| `yaf.audit.chain.broken` | counter | - | `YAF.Persistence.EfCore` |
 
 ## Log events
 
@@ -56,6 +63,12 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 2004 | `MigrationFailed` | `YAF.Persistence.EfCore` |
 | 2005 | `MigrationCancelled` | `YAF.Persistence.EfCore` |
 | 2006 | `RowLevelSecurityNotEnforced` | `YAF.Persistence.EfCore` |
+| 2007 | `SealerFailed` | `YAF.Persistence.EfCore` |
+| 2008 | `AuditChainHead` | `YAF.Persistence.EfCore` |
+| 2009 | `ReEncryptionRemaining` | `YAF.Persistence.EfCore` |
+| 2010 | `SecurityEventStoreFailed` | `YAF.Persistence.EfCore` |
+| 2011 | `PartitionCreated` | `YAF.Persistence.EfCore` |
+| 2012 | `PartitionDropped` | `YAF.Persistence.EfCore` |
 | 3001 | `Unhandled` | `YAF.Http` |
 | 3002 | `AuthnFailed` | `YAF.Http` |
 | 4001 | `SecurityEventInformation` | `YAF.Security` |
@@ -65,6 +78,7 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 5001 | `RedactionKeyGenerated` | `YAF.Infrastructure` |
 | 5002 | `ConfigurationFingerprint` | `YAF.Infrastructure` |
 | 5003 | `EffectiveOptions` | `YAF.Infrastructure` |
+| 5004 | `EphemeralKeyGenerated` | `YAF.Infrastructure` |
 
 ## Event-id ranges
 

@@ -6,10 +6,17 @@ meter YAF.Infrastructure
 span yaf.request
 span yaf.uow
 span yaf.domain_event
+span yaf.audit.seal
 metric yaf.request.duration histogram s
 metric yaf.authz.decisions counter -
 metric yaf.security.events counter -
 metric yaf.uow.retries counter -
+metric yaf.crypto.operations counter -
+metric yaf.crypto.reencrypt.remaining gauge -
+metric yaf.audit.unsealed gauge -
+metric yaf.audit.seal.lag gauge s
+metric yaf.audit.chain.verified counter -
+metric yaf.audit.chain.broken counter -
 log 1001 Handling
 log 1002 Handled
 log 1003 Failed
@@ -24,6 +31,12 @@ log 2003 Migrated
 log 2004 MigrationFailed
 log 2005 MigrationCancelled
 log 2006 RowLevelSecurityNotEnforced
+log 2007 SealerFailed
+log 2008 AuditChainHead
+log 2009 ReEncryptionRemaining
+log 2010 SecurityEventStoreFailed
+log 2011 PartitionCreated
+log 2012 PartitionDropped
 log 3001 Unhandled
 log 3002 AuthnFailed
 log 4001 SecurityEventInformation
@@ -33,3 +46,4 @@ log 4004 SinkFailed
 log 5001 RedactionKeyGenerated
 log 5002 ConfigurationFingerprint
 log 5003 EffectiveOptions
+log 5004 EphemeralKeyGenerated
