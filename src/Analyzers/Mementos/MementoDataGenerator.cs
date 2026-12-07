@@ -17,7 +17,9 @@ namespace YAF.Analyzers.Mementos;
 /// <para>
 /// A protected member (<see cref="ProtectedMembers"/>), <c>Email</c>, has the storage shape of 05 §6 instead: the mapped
 /// <c>string? EmailProtected</c> for the stored text, the mapped <c>string? EmailHash</c> when the member is <c>[Searchable]</c>, and
-/// <c>Email</c> with <c>[NotMapped]</c>, the clear value. <c>IDataSubjectOwnedMemento.IsErased</c> is <c>[NotMapped]</c> too.
+/// <c>Email</c> with <c>[NotMapped]</c>, the clear value. <c>IDataSubjectOwnedMemento.IsErased</c> is <c>[NotMapped]</c> too. A class with
+/// a protected member implements <c>IProtectedData</c>, which describes those members to the field protector
+/// (<see cref="ProtectedMembers.Implementation"/>).
 /// </para>
 /// <para>
 /// A child collection, <c>IList&lt;Seat.IMemento&gt; Seats { get; }</c>, becomes the mapped <c>List&lt;SeatData&gt; SeatRows</c> (the
@@ -139,6 +141,7 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
         var properties = new StringBuilder();
         var collections = new List<(IPropertySymbol Property, INamedTypeSymbol Child)>();
         var factories = ImmutableArray.CreateBuilder<Factory>();
+        var protectedMembers = new List<IPropertySymbol>();
         foreach (var member in memento.AllInterfaces.Insert(0, memento).SelectMany(contract => contract.GetMembers()))
         {
             if (member is not (IPropertySymbol { IsIndexer: false } or IMethodSymbol { MethodKind: MethodKind.Ordinary })
@@ -173,6 +176,7 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
             var isProtected = ProtectedMembers.IsProtected(property);
             if (isProtected)
             {
+                protectedMembers.Add(property);
                 properties.Append("    /// <summary>The stored text of <c>").Append(property.Name).Append("</c>, which EF Core maps.</summary>\n")
                     .Append("    public string? ").Append(property.Name).Append("Protected { get; set; }\n");
                 if (ProtectedMembers.IsSearchable(property))
@@ -197,7 +201,19 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
             .ToImmutableArray();
 
         var namespaceLine = type.ContainingNamespace.IsGlobalNamespace ? string.Empty : $"namespace {type.ContainingNamespace.ToDisplayString()};";
-        var baseList = baseName is null ? string.Empty : $" : global::{baseName}";
+        var bases = new List<string>();
+        if (baseName is not null)
+        {
+            bases.Add($"global::{baseName}");
+        }
+
+        if (protectedMembers.Count > 0)
+        {
+            bases.Add(ProtectedMembers.Interface);
+            properties.Append(ProtectedMembers.Implementation(memento, protectedMembers));
+        }
+
+        var baseList = bases.Count == 0 ? string.Empty : $" : {string.Join(", ", bases)}";
         return new Part(
             $"{type.ToDisplayString()}.MementoData.g.cs",
             memento.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
@@ -205,6 +221,7 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
             namespaceLine,
             $"{type.Name}{baseList}",
             properties.ToString(),
+            protectedMembers.Count > 0 ? ProtectedMembers.Restore : string.Empty,
             children,
             factories.ToImmutable());
     }
@@ -244,7 +261,7 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
             partial class {{part.Declaration}}
             {
             {{members}}}
-            {{view}}
+            {{view}}{{part.Helpers}}
             """;
     }
 
@@ -276,13 +293,14 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
         string Namespace,
         string Declaration,
         string Properties,
+        string Helpers,
         ImmutableArray<Collection> Collections,
         ImmutableArray<Factory> Factories)
     {
         // By value, also the two arrays, so that the pipeline renders a class again only when its declaration changed.
         public bool Equals(Part? other) =>
             other is not null && HintName == other.HintName && Memento == other.Memento && Data == other.Data && Namespace == other.Namespace
-            && Declaration == other.Declaration && Properties == other.Properties
+            && Declaration == other.Declaration && Properties == other.Properties && Helpers == other.Helpers
             && Collections.SequenceEqual(other.Collections) && Factories.SequenceEqual(other.Factories);
 
         public override int GetHashCode() => HintName.GetHashCode();
