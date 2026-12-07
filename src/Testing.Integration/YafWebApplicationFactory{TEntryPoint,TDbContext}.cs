@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -13,6 +15,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Xunit;
 using YAF.Application.Context;
 using YAF.Application.Security;
+using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Migrator;
@@ -39,6 +42,12 @@ namespace YAF.Testing.Integration;
 /// <typeparamref name="TEntryPoint"/>'s assembly as its content root. Tests isolate their data by a tenant of their own
 /// (<see cref="NewTenant"/>), not by cleaning the database; tests of what is not tenant-scoped run in the collection
 /// <see cref="YafCollections.Global"/>.
+/// <para>
+/// Each factory generates a random 256-bit key for every purpose of <see cref="KeyPurposes.All"/>, under the key id <c>test</c>, and gives
+/// the app each as <c>Encryption:Keys:&lt;purpose&gt;:test</c> and <c>Encryption:Current:&lt;purpose&gt;</c> (15 §3.2), so every ring a
+/// component requires has a current key. The keys live only in the factory's memory; another factory, or another run, gets others. They
+/// are the app's least significant configuration source: a key or a current key id the app's own configuration sets wins.
+/// </para>
 /// <para>
 /// Starting the app throws <see cref="InvalidOperationException"/> when its environment is Production. An in-process request runs with
 /// the execution context the app derives from its token, as for any caller; a request without a token runs as anonymous.
@@ -74,6 +83,13 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
 {
     private readonly YafPostgreSqlFixture _postgres = new();
     private readonly RecordingSink _securityEvents = new();
+    private readonly Dictionary<string, string?> _keys = KeyPurposes.All
+        .SelectMany(purpose => new[]
+        {
+            KeyValuePair.Create<string, string?>($"Encryption:Keys:{purpose}:test", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+            KeyValuePair.Create<string, string?>($"Encryption:Current:{purpose}", "test"),
+        })
+        .ToDictionary(StringComparer.Ordinal);
     private YafTestDatabase? _database;
 
     /// <summary>Gets the clock the app reads instead of its own <see cref="TimeProvider"/>; a test moves it by hand.</summary>
@@ -151,7 +167,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Points the app at the factory's database, clock and test issuer (<see cref="Auth"/>), collects its security events, logs,
+    /// <summary>Points the app at the factory's database, clock, test issuer (<see cref="Auth"/>) and generated keys, collects its security events, logs,
     /// spans and metrics, sets its content root, and refuses the Production environment. A derived factory that overrides this calls the
     /// base method.</summary>
     /// <param name="builder">The app's web host builder.</param>
@@ -170,6 +186,9 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             KeyValuePair.Create($"Postgres:Roles:{connectionName}:Maintenance", _database?.MaintenanceRole),
             .. AuthConfiguration(),
         ]));
+
+        // First, so that every source of the app, read before or after this one, overrides a generated key.
+        builder.ConfigureAppConfiguration(configuration => configuration.Sources.Insert(0, new MemoryConfigurationSource { InitialData = _keys }));
         builder.ConfigureServices((context, _) =>
         {
             if (context.HostingEnvironment.IsProduction())

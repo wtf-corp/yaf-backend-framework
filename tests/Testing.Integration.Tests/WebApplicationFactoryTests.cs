@@ -2,10 +2,12 @@ using IntegrationTestApp;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Context;
 using YAF.Application.Security;
+using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Testing.Integration;
@@ -142,11 +144,82 @@ public sealed class WebApplicationFactoryTests
         start.Should().Throw<InvalidOperationException>().WithMessage("*Production*");
     }
 
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task Host_HasACurrent256BitKeyForEveryPurpose()
+    {
+        using var factory = await StartAsync().ConfigureAwait(true);
+
+        var rings = await CurrentKeysAsync(factory).ConfigureAwait(true);
+
+        rings.Keys.Should().Equal(KeyPurposes.All);
+        rings.Values.Should().AllSatisfy(key => key.Should().HaveCount(32));
+        rings.Values.Select(Convert.ToBase64String).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task TwoFactories_GetDifferentKeys()
+    {
+        using var first = await StartAsync().ConfigureAwait(true);
+        using var second = await StartAsync().ConfigureAwait(true);
+
+        var firstKeys = await CurrentKeysAsync(first).ConfigureAwait(true);
+        var secondKeys = await CurrentKeysAsync(second).ConfigureAwait(true);
+
+        foreach (var purpose in KeyPurposes.All)
+        {
+            firstKeys[purpose].Should().NotEqual(secondKeys[purpose], purpose);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task AppOverride_Wins()
+    {
+        var own = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        using var factory = new AppKeyFactory(own);
+        await factory.InitializeAsync().ConfigureAwait(true);
+
+        var ring = await factory.Services.GetRequiredService<IKeyProvider>()
+            .GetAsync(KeyPurposes.Encryption, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        ring.CurrentKeyId.Should().Be("app");
+        Convert.ToBase64String(ring.Keys.Single(key => key.Id == "app").Material.Span).Should().Be(own);
+    }
+
+    private static async Task<Dictionary<string, byte[]>> CurrentKeysAsync(YafWebApplicationFactory<Program, TestAppContext> factory)
+    {
+        var provider = factory.Services.GetRequiredService<IKeyProvider>();
+        var keys = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var purpose in KeyPurposes.All)
+        {
+            var ring = await provider.GetAsync(purpose, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            keys[purpose] = ring.Keys.Should().ContainSingle(key => key.Id == ring.CurrentKeyId, purpose).Which.Material.ToArray();
+        }
+
+        return keys;
+    }
+
     private static async Task<YafWebApplicationFactory<Program, TestAppContext>> StartAsync()
     {
         var factory = new YafWebApplicationFactory<Program, TestAppContext>("app");
         await factory.InitializeAsync().ConfigureAwait(true);
         return factory;
+    }
+
+    // Configures a key of its own for the purpose encryption before the factory's settings, as the app's own configuration files do.
+    private sealed class AppKeyFactory(string key) : YafWebApplicationFactory<Program, TestAppContext>("app")
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+            [
+                KeyValuePair.Create<string, string?>($"Encryption:Keys:{KeyPurposes.Encryption}:app", key),
+                KeyValuePair.Create<string, string?>($"Encryption:Current:{KeyPurposes.Encryption}", "app"),
+            ]));
+            base.ConfigureWebHost(builder);
+        }
     }
 
     // Counts the runs of the app's own migrator, which it wraps.
