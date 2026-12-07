@@ -133,6 +133,7 @@ static YAF.Application.Context.ExecutionContextSeed.operator !=(YAF.Application.
 static YAF.Application.Context.ExecutionContextSeed.operator ==(YAF.Application.Context.ExecutionContextSeed? left, YAF.Application.Context.ExecutionContextSeed? right) -> bool
 static YAF.Application.Context.Principal.Anonymous.get -> YAF.Application.Context.Principal!
 static YAF.Application.Context.Principal.Service(string! name) -> YAF.Application.Context.Principal!
+static YAF.Application.Context.Principal.Service(string! name, System.Collections.Generic.IReadOnlyList<string!>! authenticationMethods) -> YAF.Application.Context.Principal!
 static YAF.Application.Context.Principal.System(string! reason) -> YAF.Application.Context.Principal!
 static YAF.Application.Context.Principal.User(YAF.Core.Ids.UserId id) -> YAF.Application.Context.Principal!
 static YAF.Application.Context.Principal.User(YAF.Core.Ids.UserId id, System.Collections.Generic.IReadOnlyList<string!>! authenticationMethods, string? authenticationContext) -> YAF.Application.Context.Principal!

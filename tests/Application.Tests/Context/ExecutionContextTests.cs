@@ -116,6 +116,38 @@ public sealed class ExecutionContextTests
     }
 
     [Fact]
+    public void Service_WithoutAuthenticationMethods_HasNone()
+    {
+        var principal = Principal.Service("billing");
+
+        principal.AuthenticationMethods.Should().BeEmpty();
+        principal.AuthenticationContext.Should().BeNull();
+    }
+
+    [Fact]
+    public void Service_WithAuthenticationMethods_KeepsACopy()
+    {
+        var methods = new List<string> { "api-key" };
+
+        var principal = Principal.Service("billing", methods);
+        methods.Add("pwd");
+
+        principal.Kind.Should().Be(PrincipalKind.Service);
+        principal.Name.Should().Be("billing");
+        principal.UserId.Should().BeNull();
+        principal.AuthenticationMethods.Should().Equal("api-key");
+        principal.AuthenticationContext.Should().BeNull();
+    }
+
+    [Fact]
+    public void Service_NullAuthenticationMethods_Throws()
+    {
+        var service = () => Principal.Service("billing", null!);
+
+        service.Should().Throw<ArgumentNullException>().WithParameterName("authenticationMethods");
+    }
+
+    [Fact]
     public void Seed_AdditionalTenants_ReachTheContext()
     {
         var accessor = new ExecutionContextScope();

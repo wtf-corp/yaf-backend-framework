@@ -62,7 +62,7 @@ The response never says which check failed. A refused token records the security
 
 After authentication, and before authorization, a middleware begins the request's execution context:
 
-- **The actor** is made from the validated token. A request without a token is `Principal.Anonymous`. A token that carries the claim `Auth:Jwt:Claims:Service` names is a service's, `Principal.Service(name)`, with the claim's value as the name; that claim is not set by default, so no token is taken for a service's. Any other token is a user's, with the token's `amr` and `acr` as the methods and the context class it authenticated with.
+- **The actor** is made from the validated token. A request without a token is `Principal.Anonymous`. A token that carries the claim `Auth:Jwt:Claims:Service` names is a service's, `Principal.Service(name)`, with the claim's value as the name; a service principal can also carry the methods its entry point gives, `Principal.Service(name, authenticationMethods)`. That claim is not set by default, so no token is taken for a service's. Any other token is a user's, with the token's `amr` and `acr` as the methods and the context class it authenticated with.
 - **The tenant** is the one the request names, by default in the header `X-Tenant-Id`. An authenticated caller must hold at least one grant in it; a malformed tenant id, a route or query that names another tenant, or a tenant without a grant of the caller refuses the request with its problem document. The source and the names are the keys of `TenantResolution`.
 - **The correlation id** is new, there is no initiator, and **the origin** is `http`.
 
