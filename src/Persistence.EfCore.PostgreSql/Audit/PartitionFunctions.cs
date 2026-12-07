@@ -19,7 +19,9 @@ namespace YAF.Persistence.EfCore.PostgreSql.Audit;
 internal static partial class PartitionFunctions
 {
     // Creates the month of target_month of a table partitioned by month and returns its name, or NULL when it exists. Refuses any other
-    // table, and a relation of the month's name that is not that month. Names reach format() only through %I and %L.
+    // table, and a relation of the month's name that is not that month. Revokes every privilege on the new month from every role but its
+    // owner, PUBLIC included: the default privileges give the runtime role DML on it, and a month has no row-level security policy of its
+    // own (plan 0023, T40). Names reach format() only through %I and %L.
     private const string Install =
         """
         CREATE OR REPLACE FUNCTION yaf_create_month(target_table regclass, target_month date) RETURNS text
@@ -30,6 +32,7 @@ internal static partial class PartitionFunctions
             first_day date := make_date(extract(year FROM target_month)::int, extract(month FROM target_month)::int, 1);
             month_name text;
             existing regclass;
+            grantee oid;
         BEGIN
             SELECT n.nspname, c.relname INTO schema_name, table_name
                 FROM pg_class c
@@ -52,6 +55,16 @@ internal static partial class PartitionFunctions
             EXECUTE format('CREATE TABLE %I.%I PARTITION OF %I.%I FOR VALUES FROM (%L) TO (%L)',
                 schema_name, month_name, schema_name, table_name,
                 first_day::timestamp AT TIME ZONE 'UTC', (first_day + interval '1 month')::timestamp AT TIME ZONE 'UTC');
+            FOR grantee IN
+                SELECT DISTINCT a.grantee FROM pg_class c, aclexplode(c.relacl) a
+                WHERE c.oid = format('%I.%I', schema_name, month_name)::regclass AND a.grantee <> c.relowner
+            LOOP
+                IF grantee = 0 THEN
+                    EXECUTE format('REVOKE ALL ON TABLE %I.%I FROM PUBLIC', schema_name, month_name);
+                ELSE
+                    EXECUTE format('REVOKE ALL ON TABLE %I.%I FROM %I', schema_name, month_name, pg_get_userbyid(grantee));
+                END IF;
+            END LOOP;
             RETURN month_name;
         END
         $function$;
