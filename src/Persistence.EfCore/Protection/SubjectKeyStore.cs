@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
 
@@ -14,11 +15,17 @@ namespace YAF.Persistence.EfCore.Protection;
 // query; the missing ones are inserted with one statement in the context's transaction and read again, so a rolled-back save leaves no key
 // and a key inserted concurrently by another save wins. A key that does not unwrap throws (fail closed). Neither a key nor a wrapped key is
 // logged. Registered scoped for a context that implements ISubjectKeysDbContext, as the key ring is.
-internal sealed class SubjectKeyStore<TContext>(TContext context, IKeyRing keyRing, TimeProvider timeProvider)
+// T25 and Q1: a key read from the table is kept in the instance's SubjectKeyCache, and a cached key is used without a query; a key this store
+// created is not cached, since its transaction may still roll back. DestroyAsync evicts the key here at once; other instances stop using it
+// when their entry expires.
+internal sealed class SubjectKeyStore<TContext>(
+    TContext context, IKeyRing keyRing, SubjectKeyCache<TContext> cache, ISecurityEventRecorder recorder, TimeProvider timeProvider)
+    : ISubjectKeys
     where TContext : YafDbContext
 {
     private const int KeyBytes = 32;
     private static readonly byte[] s_associatedDataPrefix = Encoding.UTF8.GetBytes("subject-key");
+    private readonly HashSet<DataSubjectId> _created = [];
 
     // Gets the data key of each subject in the tenant, creating the missing ones in the context's current transaction. A command outside a
     // transaction is read-only, so creating a key without one fails.
@@ -27,21 +34,59 @@ internal sealed class SubjectKeyStore<TContext>(TContext context, IKeyRing keyRi
     {
         ArgumentNullException.ThrowIfNull(subjects);
         var keys = new Dictionary<DataSubjectId, SubjectKey>();
-        var ids = subjects.Select(subject => subject.Value).Distinct().ToArray();
+        foreach (var subject in subjects.Distinct())
+        {
+            if (cache.TryGet(tenant, subject, out var cached))
+            {
+                keys[subject] = cached;
+            }
+        }
+
+        var ids = subjects.Where(subject => !keys.ContainsKey(subject)).Select(subject => subject.Value).Distinct().ToArray();
         if (ids.Length == 0)
         {
             return keys;
         }
 
-        Unwrap(await ReadAsync(tenant, ids, ct).ConfigureAwait(false), tenant, keys);
+        foreach (var (subject, key) in Unwrap(await ReadAsync(tenant, ids, ct).ConfigureAwait(false), tenant, keys))
+        {
+            if (!_created.Contains(subject))
+            {
+                cache.Add(tenant, subject, key with { Key = (byte[])key.Key.Clone() });
+            }
+        }
+
         var missing = ids.Where(id => !keys.ContainsKey(DataSubjectId.From(id))).ToArray();
         if (missing.Length > 0)
         {
             await InsertAsync(tenant, missing, ct).ConfigureAwait(false);
+            _created.UnionWith(missing.Select(DataSubjectId.From));
             Unwrap(await ReadAsync(tenant, missing, ct).ConfigureAwait(false), tenant, keys);
         }
 
         return keys;
+    }
+
+    // Destroys the subject's key in the execution context's tenant, in the context's current transaction if it has one.
+    public async Task DestroyAsync(DataSubjectId subject, CancellationToken ct)
+    {
+        var tenant = context.CurrentTenantId is { } id
+            ? TenantId.From(id)
+            : throw new InvalidOperationException("A subject key cannot be destroyed: the execution context has no tenant.");
+        var now = timeProvider.GetUtcNow();
+        await context.Set<SubjectKeyRow>()
+            .Where(row => row.TenantId == tenant.Value && row.SubjectId == subject.Value && row.DestroyedAt == null)
+            .ExecuteUpdateAsync(row => row.SetProperty(r => r.DestroyedAt, now).SetProperty(r => r.WrappedKey, string.Empty), ct)
+            .ConfigureAwait(false);
+        cache.Evict(tenant, subject);
+        recorder.Record(new SecurityEvent
+        {
+            Type = SecurityEventTypes.CryptoSubjectKeyDestroyed,
+            Severity = SecurityEventSeverity.Information,
+            Outcome = SecurityEventOutcome.Success,
+            Tenant = tenant,
+            Resource = typeof(TContext).Name,
+        });
     }
 
     private Task<List<SubjectKeyRow>> ReadAsync(TenantId tenant, Guid[] subjects, CancellationToken ct)
@@ -79,13 +124,19 @@ internal sealed class SubjectKeyStore<TContext>(TContext context, IKeyRing keyRi
         await context.Database.ExecuteSqlRawAsync(sql, [tenant.Value, now, ids, subjects, wrapped], ct).ConfigureAwait(false);
     }
 
-    private void Unwrap(List<SubjectKeyRow> rows, TenantId tenant, Dictionary<DataSubjectId, SubjectKey> keys)
+    // Unwraps the rows' keys into keys; returns them by subject.
+    private List<(DataSubjectId Subject, SubjectKey Key)> Unwrap(
+        List<SubjectKeyRow> rows, TenantId tenant, Dictionary<DataSubjectId, SubjectKey> keys)
     {
+        List<(DataSubjectId, SubjectKey)> unwrapped = [];
         foreach (var row in rows)
         {
-            var key = keyRing.Unprotect(KeyPurposes.Encryption, row.WrappedKey, AssociatedData(row.Id, tenant));
-            keys[DataSubjectId.From(row.SubjectId)] = new SubjectKey(row.Id, key);
+            var key = new SubjectKey(row.Id, keyRing.Unprotect(KeyPurposes.Encryption, row.WrappedKey, AssociatedData(row.Id, tenant)));
+            keys[DataSubjectId.From(row.SubjectId)] = key;
+            unwrapped.Add((DataSubjectId.From(row.SubjectId), key));
         }
+
+        return unwrapped;
     }
 
     private static byte[] AssociatedData(Guid id, TenantId tenant)
