@@ -37,6 +37,16 @@ YAF.Testing.FakeExecutionContext.WithActor(YAF.Application.Context.Principal! ac
 YAF.Testing.FakeExecutionContext.WithAdditionalTenants(params YAF.Core.Ids.TenantId[]! tenants) -> YAF.Testing.FakeExecutionContext!
 YAF.Testing.FakeExecutionContext.WithCorrelation(YAF.Core.Ids.CorrelationId id) -> YAF.Testing.FakeExecutionContext!
 YAF.Testing.FakeExecutionContext.WithoutTenant() -> YAF.Testing.FakeExecutionContext!
+YAF.Testing.FakeFieldProtector
+YAF.Testing.FakeFieldProtector.DestroySubjectKey(YAF.Core.Ids.DataSubjectId subject) -> void
+YAF.Testing.FakeFieldProtector.FakeFieldProtector(Microsoft.Extensions.Hosting.IHostEnvironment? environment = null) -> void
+YAF.Testing.FakeFieldProtector.Protected.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedRow!>!
+YAF.Testing.FakeFieldProtector.ProtectAsync(System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedRow!>! rows, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Testing.FakeFieldProtector.Unprotected.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedRow!>!
+YAF.Testing.FakeFieldProtector.UnprotectAsync(System.Collections.Generic.IReadOnlyList<YAF.Application.Security.Protection.ProtectedRow!>! rows, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Testing.FakeKeyProvider
+YAF.Testing.FakeKeyProvider.FakeKeyProvider(Microsoft.Extensions.Hosting.IHostEnvironment? environment = null) -> void
+YAF.Testing.FakeKeyProvider.GetAsync(string! purpose, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Application.Security.Protection.KeyRingContent!>
 YAF.Testing.FakeUnitOfWork
 YAF.Testing.FakeUnitOfWork.Commits.get -> int
 YAF.Testing.FakeUnitOfWork.ExecuteAsync<TResult>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>>! work, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
