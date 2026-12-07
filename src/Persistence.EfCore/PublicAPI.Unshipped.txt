@@ -286,6 +286,7 @@ static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Pag
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator ==(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
 static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
+static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification, YAF.Infrastructure.Cryptography.ILookupHasher! lookupHasher) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
 static YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions.AddYafDbContext<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.YafModelBuilderExtensions.ApplyYafModel(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, YAF.Persistence.EfCore.YafDbContext! context) -> void
 ~override YAF.Persistence.EfCore.Paging.Page.Equals(object obj) -> bool
