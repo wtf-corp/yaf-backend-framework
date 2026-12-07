@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.PostgreSql.Audit;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 
 namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
@@ -16,8 +17,9 @@ namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
 /// Migrates the database of <typeparamref name="TContext"/> as the migrator role of <c>ConnectionStrings:&lt;name&gt;-migrator</c> (05 §9;
 /// plan 0018, T33). It creates the database when it is missing, which needs <c>CREATEDB</c> on that role, and migrates under a session
 /// advisory lock keyed by the database and context names, so two migrators started together apply each migration once. Then, still under
-/// the lock, it grants the role named by <c>Postgres:Roles:&lt;name&gt;:Runtime</c> the rows of the model's tables (T34), and fails when that
-/// role could get past row-level security or a tenant-owned table is not under it (T75).
+/// the lock, it installs the partition functions and creates the current and the next month, in UTC by the <see cref="TimeProvider"/>, of
+/// each table partitioned by month (plan 0023, T37), grants the role named by <c>Postgres:Roles:&lt;name&gt;:Runtime</c> the rows of the
+/// model's tables (T34), and fails when that role could get past row-level security or a tenant-owned table is not under it (T75).
 /// </summary>
 /// <remarks>
 /// Its context has the model, naming convention and provider options of the service's context and none of its interceptors: no tenant,
@@ -85,6 +87,9 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
                     }
 
                     await context.Database.MigrateAsync(ct).ConfigureAwait(false);
+                    await PartitionFunctions.InstallAndCreateMonthsAsync(
+                            (NpgsqlConnection)context.Database.GetDbConnection(), timeProvider.GetUtcNow(), logger, ct)
+                        .ConfigureAwait(false);
                     await RoleGrants.GrantAsync((NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, ct)
                         .ConfigureAwait(false);
                     await IsolationCheck.CheckAsync(
