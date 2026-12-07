@@ -1,9 +1,11 @@
+using System.Collections;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Telemetry;
 using YAF.Core.Classification;
+using YAF.Core.Ids;
 using YAF.Infrastructure.Redaction;
 
 namespace Infrastructure.Tests.Redaction;
@@ -171,6 +173,61 @@ public sealed class RedactingFormatterTests
     }
 
     [Fact]
+    public void Format_TypedIdWhoseValueThrows_IsErased()
+    {
+        var text = Formatter().Format(new Tagged(new BrokenId(Email), "track-0001"));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Id").GetString().Should().BeEmpty();
+        json.GetProperty("Track").GetString().Should().Be("track-0001");
+        text.Should().NotContain(Email).And.NotContain(nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public void Format_UriWhoseTextThrows_IsErased()
+    {
+        var text = Formatter().Format(new Link(new BrokenUri(Email), "track-0001"));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Address").GetString().Should().BeEmpty();
+        json.GetProperty("Track").GetString().Should().Be("track-0001");
+        text.Should().NotContain(Email).And.NotContain(nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public void Format_BeyondTheBudget_CallsNoFurtherGetter()
+    {
+        var table = new CountedTable(Enumerable.Range(0, 20).Select(_ => Enumerable.Range(0, 1000).ToArray()).ToArray());
+
+        var text = Formatter().Format(table);
+
+        JsonElement.Parse(text).GetProperty("Track").GetString().Should().BeEmpty();
+        table.TrackReads().Should().Be(0);
+    }
+
+    [Fact]
+    public void Format_GetEnumeratorThatThrows_WritesAnEmptyArray()
+    {
+        var text = Formatter().Format(new Numbers(new Unreadable(Email), 7));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Items").GetArrayLength().Should().Be(0);
+        json.GetProperty("After").GetInt32().Should().Be(7);
+        text.Should().NotContain(Email);
+    }
+
+    [Fact]
+    public void Format_EnumeratorDisposeThatThrows_KeepsTheElements()
+    {
+        var text = Formatter().Format(new Numbers(new Undisposable(Email), 7));
+
+        var json = JsonElement.Parse(text);
+        json.GetProperty("Items").EnumerateArray().Select(item => item.GetInt32()).Should().Equal(1, 2);
+        json.GetProperty("After").GetInt32().Should().Be(7);
+        text.Should().NotContain(Email);
+    }
+
+    [Fact]
     public void Format_PublicDictionary_KeepsKeysAndValues()
     {
         var text = Formatter().Format(new Tracks(new Dictionary<string, string> { ["track-0001"] = "room-0001" }));
@@ -282,4 +339,66 @@ public sealed class RedactingFormatterTests
     private sealed record Phones([property: PersonalData(PersonalDataCategory.Contact)] Dictionary<string, string> ByEmail);
 
     private sealed record Lookup(Dictionary<string, string> Entries);
+
+    // Written by hand, as an app may: the generated typed ids do not throw.
+    private sealed class BrokenId(string message) : ITypedId
+    {
+        public Guid Value => throw new InvalidOperationException(message);
+    }
+
+    private sealed record Tagged(BrokenId Id, [property: PublicData] string Track);
+
+    private sealed class BrokenUri(string message) : Uri("https://example.test/")
+    {
+        public override string ToString() => throw new InvalidOperationException(message);
+    }
+
+    private sealed record Link([property: PublicData] Uri Address, [property: PublicData] string Track);
+
+    private sealed class CountedTable(int[][] rows)
+    {
+        private int _trackReads;
+
+        [PublicData]
+        public int[][] Rows => rows;
+
+        [PublicData]
+        public string Track
+        {
+            get
+            {
+                _trackReads++;
+                return "track-0001";
+            }
+        }
+
+        public int TrackReads() => _trackReads;
+    }
+
+    private sealed class Unreadable(string message) : IEnumerable<int>
+    {
+        public IEnumerator<int> GetEnumerator() => throw new InvalidOperationException(message);
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class Undisposable(string message) : IEnumerable<int>
+    {
+        public IEnumerator<int> GetEnumerator() => new Enumerator(message);
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class Enumerator(string message) : IEnumerator<int>
+        {
+            public int Current { get; private set; }
+
+            object IEnumerator.Current => Current;
+
+            public bool MoveNext() => ++Current <= 2;
+
+            public void Reset() => Current = 0;
+
+            public void Dispose() => throw new InvalidOperationException(message);
+        }
+    }
 }
