@@ -8,8 +8,8 @@ using YAF.Testing.Integration;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
-// The migration CourseRowLevelSecurity puts the policy yaf_tenant on the tables of the test model, so the tests of this project run under
-// row-level security as the runtime role (05 §4 item 2; plan 0018, T88).
+// The migrations CourseRowLevelSecurity and LearnerProtection put the policy yaf_tenant on the tables of the test model, so the tests of
+// this project run under row-level security as the runtime role (05 §4 item 2; plan 0018, T88).
 [Trait("Category", "Docker")]
 public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
@@ -18,7 +18,7 @@ public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFix
 
     [Fact]
     [Control("S4")]
-    public async Task Courses_AndLessons_HaveThePolicy()
+    public async Task TestModelTables_HaveThePolicy()
     {
         using var scope = new CourseScope(await CourseScope.SeedAsync(postgres, _tenant, Course.Create(CourseId.New(), "Course"), _ct), _tenant);
 
@@ -30,7 +30,7 @@ public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFix
                 """)
             .ToListAsync(_ct);
 
-        protectedTables.Should().BeEquivalentTo(["courses", "lessons"]);
+        protectedTables.Should().BeEquivalentTo(["courses", "lessons", "learners", "yaf_subject_keys"]);
     }
 
     [Fact]

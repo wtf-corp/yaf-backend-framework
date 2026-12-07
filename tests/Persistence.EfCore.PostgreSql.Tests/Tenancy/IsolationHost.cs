@@ -106,6 +106,7 @@ internal sealed class IsolationHost
             builder.Services.AddSingleton(new TestClock().TimeProvider);
             builder.Services.AddSingleton<ISecurityEventRecorder>(this);
             builder.Services.AddYafApplication(_ => { });
+            TestKeys.AddTo(builder);
             builder.AddYafPostgres<CourseContext>("courses");
             _services = builder.Services.BuildServiceProvider();
             _scope = _services.CreateScope();

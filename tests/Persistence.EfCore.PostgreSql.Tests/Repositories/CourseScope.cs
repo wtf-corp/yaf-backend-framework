@@ -28,6 +28,7 @@ internal sealed class CourseScope : IDisposable
         builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), tenant));
         builder.Services.AddSingleton(new TestClock().TimeProvider);
         builder.Services.AddYafApplication(_ => { });
+        TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         _services = builder.Services.BuildServiceProvider();
         _scope = _services.CreateScope();

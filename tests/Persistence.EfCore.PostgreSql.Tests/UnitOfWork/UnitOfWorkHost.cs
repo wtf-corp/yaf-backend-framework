@@ -30,6 +30,7 @@ internal sealed class UnitOfWorkHost : IDisposable
         builder.Services.AddScoped<ICourseRepository>(provider =>
             new CourseRepository(provider.GetRequiredService<CourseContext>(), provider.GetRequiredService<IAggregateTracker>()));
         builder.Services.AddYafApplication(app => app.AddHandlersFrom<UnitOfWorkHost>().UsePipeline(pipeline => pipeline.UseDefaults()));
+        TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         _services = builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }

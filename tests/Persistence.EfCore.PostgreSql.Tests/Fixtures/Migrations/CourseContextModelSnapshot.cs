@@ -17,7 +17,7 @@ partial class CourseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203181740_CourseRowLevelSecurity";
+    public override string LastMigrationId => "20261207113442_LearnerProtection";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -214,6 +214,72 @@ partial class CourseContextModelSnapshot : ModelSnapshot
                 b.ToTable("courses");
             });
 
+        modelBuilder.Entity("Persistence.EfCore.PostgreSql.Tests.Fixtures.LearnerData", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("AccommodationProtected")
+                    .HasMaxLength(2078)
+                    .HasColumnType("character varying(2078)")
+                    .HasColumnName("accommodation_protected");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<Guid>("DataSubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("data_subject_id");
+
+                b.Property<string>("EmailHash")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("email_hash");
+
+                b.Property<string>("EmailProtected")
+                    .HasMaxLength(1094)
+                    .HasColumnType("character varying(1094)")
+                    .HasColumnName("email_protected");
+
+                b.Property<string>("FamilyName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("family_name");
+
+                b.Property<DateTimeOffset>("ModifiedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modified_at");
+
+                b.Property<Guid>("ModifiedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("modified_by");
+
+                b.Property<string>("RecoveryCodeProtected")
+                    .HasMaxLength(334)
+                    .HasColumnType("character varying(334)")
+                    .HasColumnName("recovery_code_protected");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<Guid>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uuid")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.ToTable("learners");
+            });
+
         modelBuilder.Entity("Persistence.EfCore.PostgreSql.Tests.Fixtures.LessonData", b =>
             {
                 b.Property<Guid>("Id")
@@ -255,6 +321,44 @@ partial class CourseContextModelSnapshot : ModelSnapshot
                 b.HasIndex("CourseId");
 
                 b.ToTable("lessons");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Protection.SubjectKeyRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("DestroyedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("destroyed_at");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject_id");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("WrappedKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("wrapped_key");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TenantId", "SubjectId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_yaf_subject_keys_tenant_subject")
+                    .HasFilter("destroyed_at IS NULL");
+
+                b.ToTable("yaf_subject_keys");
             });
 
         modelBuilder.Entity("Persistence.EfCore.PostgreSql.Tests.Fixtures.LessonData", b =>
