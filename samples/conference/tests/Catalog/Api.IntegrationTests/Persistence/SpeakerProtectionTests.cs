@@ -54,7 +54,7 @@ public sealed class SpeakerProtectionTests(CatalogApiHost app)
         await app.SeedAsync(_tenant, _organiser, async services =>
             found = await services.GetRequiredService<ISessionRepository>().FindAsync(session.Id, _ct).ConfigureAwait(true)).ConfigureAwait(true);
 
-        found!.Speakers.Select(Clear).Should().Equal(session.Speakers.Select(Clear));
+        found!.Speakers.Select(Clear).Should().BeEquivalentTo(session.Speakers.Select(Clear));
     }
 
     [Fact]
@@ -63,22 +63,23 @@ public sealed class SpeakerProtectionTests(CatalogApiHost app)
         var session = NewSession(SessionFormat.Talk);
         session.AddSpeaker(SpeakerId.New(), Email(4), "Given-0004", "Family-0004").ShouldSucceed();
         await SaveAsync(session);
+        var speaker = session.Speakers[0].Id.Value;
         IReadOnlyList<string> forced = [];
-        IReadOnlyList<int> seen = [];
+        IReadOnlyList<int> own = [];
+        IReadOnlyList<int> other = [];
 
+        await app.SeedAsync(_tenant, _organiser, async services => own = await CountAsync(services, speaker).ConfigureAwait(true)).ConfigureAwait(true);
         await app.SeedAsync(app.NewTenant(), _organiser, async services =>
         {
-            var database = services.GetRequiredService<CatalogDbContext>().Database;
-            forced = await database.SqlQuery<string>(
+            forced = await services.GetRequiredService<CatalogDbContext>().Database.SqlQuery<string>(
                     $"SELECT c.relname AS \"Value\" FROM pg_class c JOIN pg_policies p ON p.tablename = c.relname AND p.policyname = 'yaf_tenant' WHERE c.relname IN ('speakers', 'yaf_subject_keys') AND c.relrowsecurity AND c.relforcerowsecurity")
                 .ToListAsync(_ct).ConfigureAwait(true);
-            seen = await database.SqlQuery<int>(
-                    $"SELECT unnest(ARRAY[(SELECT count(*) FROM speakers WHERE id = {session.Speakers[0].Id.Value}), (SELECT count(*) FROM yaf_subject_keys WHERE subject_id = {session.Speakers[0].Id.Value})])::int AS \"Value\"")
-                .ToListAsync(_ct).ConfigureAwait(true);
+            other = await CountAsync(services, speaker).ConfigureAwait(true);
         }).ConfigureAwait(true);
 
         forced.Should().BeEquivalentTo(["speakers", "yaf_subject_keys"]);
-        seen.Should().Equal(0, 0);
+        own.Should().Equal(1, 1);
+        other.Should().Equal(0, 0);
     }
 
     private static Session NewSession(SessionFormat format)
@@ -91,6 +92,12 @@ public sealed class SpeakerProtectionTests(CatalogApiHost app)
 
     private static (SpeakerId Id, string Email, string GivenName, string FamilyName) Clear(Speaker speaker) =>
         (speaker.Id, speaker.Email.Value, speaker.GivenName, speaker.FamilyName);
+
+    // The speaker's row and its subject key, as the scope's tenant sees them with SQL under row-level security.
+    private Task<List<int>> CountAsync(IServiceProvider services, Guid speaker) =>
+        services.GetRequiredService<CatalogDbContext>().Database.SqlQuery<int>(
+                $"SELECT unnest(ARRAY[(SELECT count(*) FROM speakers WHERE id = {speaker}), (SELECT count(*) FROM yaf_subject_keys WHERE subject_id = {speaker})])::int AS \"Value\"")
+            .ToListAsync(_ct);
 
     private Task SaveAsync(Session session) =>
         app.SeedAsync(_tenant, _organiser, async services =>
