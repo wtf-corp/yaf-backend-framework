@@ -19,6 +19,15 @@ public sealed partial class Session
         /// <summary>The session is not a draft, so it cannot be published: code <c>catalog.session.already_published</c>.</summary>
         public static readonly ErrorDescriptor AlreadyPublished = Error.Conflict("The session is already published.");
 
+        /// <summary>The session has a speaker with the same email address: code <c>catalog.session.speaker_duplicate</c>.</summary>
+        public static readonly ErrorDescriptor SpeakerDuplicate = Error.Conflict("The session already has a speaker with this email address.");
+
+        /// <summary>
+        /// The session has as many speakers as its format takes (<see cref="SessionFormat.MaxSpeakers"/>): code
+        /// <c>catalog.session.speaker_limit_exceeded</c>.
+        /// </summary>
+        public static readonly ErrorDescriptor SpeakerLimitExceeded = Error.Conflict("The session has as many speakers as its format takes.");
+
         private Errors()
         {
         }
