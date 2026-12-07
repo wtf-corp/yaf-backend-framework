@@ -1,6 +1,6 @@
 namespace YAF.Application.Security;
 
-/// <summary>The security event types that M4's controls record (<c>09</c> §8). Use these constants for <see cref="SecurityEvent.Type"/>.</summary>
+/// <summary>The security event types that YAF's controls record (<c>09</c> §8). Use these constants for <see cref="SecurityEvent.Type"/>.</summary>
 public static class SecurityEventTypes
 {
     /// <summary><c>authn.failed</c>: an invalid token or key.</summary>
@@ -26,4 +26,25 @@ public static class SecurityEventTypes
 
     /// <summary><c>config.insecure_flag</c>: an unsafe option is switched on, acknowledged or in Development (<c>09</c> §9).</summary>
     public const string ConfigInsecureFlag = "config.insecure_flag";
+
+    /// <summary><c>crypto.decrypt_failed</c>: a protected value could not be decrypted.</summary>
+    public const string CryptoDecryptFailed = "crypto.decrypt_failed";
+
+    /// <summary><c>crypto.key_missing</c>: a key that a protected value names is not in its key ring.</summary>
+    public const string CryptoKeyMissing = "crypto.key_missing";
+
+    /// <summary><c>crypto.key_rotated</c>: a key ring got a new current key.</summary>
+    public const string CryptoKeyRotated = "crypto.key_rotated";
+
+    /// <summary><c>crypto.subject_key_destroyed</c>: a data subject's key was destroyed on erasure (<c>11</c>).</summary>
+    public const string CryptoSubjectKeyDestroyed = "crypto.subject_key_destroyed";
+
+    /// <summary><c>audit.chain_broken</c>: audit verification found a mismatch or a sealed row missing (critical).</summary>
+    public const string AuditChainBroken = "audit.chain_broken";
+
+    /// <summary><c>audit.seal_lag</c>: unsealed audit rows are older than <c>Audit:SealLagThreshold</c>.</summary>
+    public const string AuditSealLag = "audit.seal_lag";
+
+    /// <summary><c>audit.partition_dropped</c>: the retention job dropped an expired audit partition after its checkpoint.</summary>
+    public const string AuditPartitionDropped = "audit.partition_dropped";
 }

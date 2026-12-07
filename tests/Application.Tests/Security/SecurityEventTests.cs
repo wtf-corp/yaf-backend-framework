@@ -22,6 +22,13 @@ public sealed class SecurityEventTests
             ["ElevationStarted"] = "elevation.started",
             ["ElevationEnded"] = "elevation.ended",
             ["ConfigInsecureFlag"] = "config.insecure_flag",
+            ["CryptoDecryptFailed"] = "crypto.decrypt_failed",
+            ["CryptoKeyMissing"] = "crypto.key_missing",
+            ["CryptoKeyRotated"] = "crypto.key_rotated",
+            ["CryptoSubjectKeyDestroyed"] = "crypto.subject_key_destroyed",
+            ["AuditChainBroken"] = "audit.chain_broken",
+            ["AuditSealLag"] = "audit.seal_lag",
+            ["AuditPartitionDropped"] = "audit.partition_dropped",
         });
     }
 
