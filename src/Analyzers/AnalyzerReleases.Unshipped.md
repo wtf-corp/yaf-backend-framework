@@ -19,5 +19,6 @@ YAF4003 | YAF.Application | Error | PermissionAnalyzer
 YAF4004 | YAF.Application | Error | ExecutionContextAnalyzer
 YAF4005 | YAF.Application | Error | DuplicateHandlerAnalyzer
 YAF4002 | YAF.Application | Warning | DispatcherInHandlerAnalyzer
+YAF5002 | YAF.Mementos | Error | ProtectedTypeAnalyzer
 YAF10001 | YAF.Configuration | Error | ConfigurationInjectionAnalyzer
 YAF12001 | YAF.Observability | Error | LogPropertiesAnalyzer
