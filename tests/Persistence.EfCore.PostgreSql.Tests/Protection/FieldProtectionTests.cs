@@ -3,11 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using Persistence.EfCore.PostgreSql.Tests.Tenancy;
+using YAF.Application.Context;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
 using YAF.Domain.ValueObjects;
 using YAF.Infrastructure.Cryptography;
 using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.Protection;
 using YAF.Testing;
 using YAF.Testing.Integration;
 
@@ -193,6 +195,22 @@ public sealed class FieldProtectionTests(YafPostgreSqlFixture postgres) : IClass
         services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
     }
 
+    [Fact]
+    public void ContextWithProtectedFieldsBehindAnInternalSet_RequiresEncryptionAndLookup()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), _tenant));
+        services.AddYafDbContext<SecretsContext>(_ => { });
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        using var context = new SecretsContext(new DbContextOptions<SecretsContext>(), scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
+
+        context.Should().NotBeAssignableTo<ISubjectKeysDbContext>();
+        provider.GetYafKeyPurposes().Should().Contain([KeyPurposes.Encryption, KeyPurposes.Lookup]);
+        services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
+    }
+
     private static LearnerData NewLearner(int index)
     {
         var id = LearnerId.New().Value;
@@ -267,5 +285,12 @@ public sealed class FieldProtectionTests(YafPostgreSqlFixture postgres) : IClass
         public void SetHash(int field, string? value) => throw new NotSupportedException();
 
         public void MarkErased() => throw new NotSupportedException();
+    }
+
+    // A context that keeps no subject keys and reaches its protected data class only through an internal set, as an app keeps its
+    // implementations internal.
+    private sealed class SecretsContext(DbContextOptions<SecretsContext> options, IYafDbContextServices services) : YafDbContext(options, services)
+    {
+        internal DbSet<LearnerData> Learners => Set<LearnerData>();
     }
 }

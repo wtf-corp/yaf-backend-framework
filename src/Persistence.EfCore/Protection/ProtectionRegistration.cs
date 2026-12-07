@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -15,6 +16,8 @@ namespace YAF.Persistence.EfCore.Protection;
 /// </summary>
 internal static class ProtectionRegistration
 {
+    private const BindingFlags AllInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
     public static IServiceCollection Add<TContext>(IServiceCollection services)
         where TContext : YafDbContext
     {
@@ -37,10 +40,12 @@ internal static class ProtectionRegistration
     }
 
     // Whether a data class the context's sets reach, through the sets' types and their child collections and references, has protected
-    // fields. The model is not built when services are registered, so its entity types are found from the context's DbSet properties.
+    // fields. The model is not built when services are registered, so its entity types are found from the context's DbSet properties, public
+    // or not. A data class the context configures only in OnModelCreating, with no set that reaches it, is not found: the context then has
+    // no IFieldProtector, and the repository base, which requires one for a protected data class, throws instead of saving clear text.
     private static bool HasProtectedData(Type context)
     {
-        var pending = new Stack<Type>(context.GetProperties()
+        var pending = new Stack<Type>(context.GetProperties(AllInstance)
             .Where(property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
             .Select(property => property.PropertyType.GetGenericArguments()[0]));
         var seen = new HashSet<Type>();
@@ -56,7 +61,7 @@ internal static class ProtectionRegistration
                 return true;
             }
 
-            foreach (var property in type.GetProperties())
+            foreach (var property in type.GetProperties(AllInstance))
             {
                 var reached = property.PropertyType.IsGenericType ? property.PropertyType.GetGenericArguments()[0] : property.PropertyType;
                 if (typeof(AggregateData).IsAssignableFrom(reached) || typeof(OwnedEntityData).IsAssignableFrom(reached))

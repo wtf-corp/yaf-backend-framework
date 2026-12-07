@@ -20,9 +20,10 @@ internal sealed class FieldProtector<TContext>(
     public async Task ProtectAsync(IReadOnlyList<ProtectedRow> rows, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var keys = await ResolveSubjectKeysAsync(rows, ct).ConfigureAwait(false);
+        var keys = new Dictionary<TenantId, IReadOnlyDictionary<DataSubjectId, SubjectKey>>();
         try
         {
+            await ResolveSubjectKeysAsync(rows, keys, ct).ConfigureAwait(false);
             foreach (var row in rows)
             {
                 Protect(row, keys);
@@ -75,11 +76,10 @@ internal sealed class FieldProtector<TContext>(
     private string SealWithSubjectKey(SubjectKey key, byte[] clear, byte[] associatedData)
         => cryptoSuite.Seal(key.Key, "s." + key.Id.ToString("N"), clear, associatedData);
 
-    // The subject keys of every field the batch will seal with one, in one lookup per tenant.
-    private async Task<Dictionary<TenantId, IReadOnlyDictionary<DataSubjectId, SubjectKey>>> ResolveSubjectKeysAsync(
-        IReadOnlyList<ProtectedRow> rows, CancellationToken ct)
+    // Adds to keys the subject keys of every field the batch will seal with one, in one lookup per tenant.
+    private async Task ResolveSubjectKeysAsync(
+        IReadOnlyList<ProtectedRow> rows, Dictionary<TenantId, IReadOnlyDictionary<DataSubjectId, SubjectKey>> keys, CancellationToken ct)
     {
-        var keys = new Dictionary<TenantId, IReadOnlyDictionary<DataSubjectId, SubjectKey>>();
         var subjectsByTenant = rows
             .Where(row => Enumerable.Range(0, row.Data.ProtectedFields.Count).Any(field =>
                 row.Data.ProtectedFields[field].Protection == FieldProtection.SubjectKey
@@ -92,8 +92,6 @@ internal sealed class FieldProtector<TContext>(
                 $"{typeof(TContext).Name} has a field protected with a subject key but does not implement {nameof(ISubjectKeysDbContext)}.");
             keys[tenant.Key] = await store.ResolveAsync(tenant.Key, [.. tenant.Distinct()], ct).ConfigureAwait(false);
         }
-
-        return keys;
     }
 
     // Whether the field differs from its original; a row without originals is protected whole.
