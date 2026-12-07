@@ -29,8 +29,9 @@ public sealed class Principal
     public string? Name { get; }
 
     /// <summary>
-    /// Gets the methods by which a user authenticated, as the token's <c>amr</c> claim names them (such as <c>pwd</c> or <c>otp</c>); empty unless
-    /// the entry point gave them. Step-up for privileged permissions is decided on them.
+    /// Gets the methods by which a user or a service authenticated, as the token's <c>amr</c> claim names them (such as <c>pwd</c>, <c>otp</c> or
+    /// <c>api-key</c>); empty unless the entry point gave them, as it does for a user's token or a service's API key. Step-up for privileged
+    /// permissions is decided on them.
     /// </summary>
     public IReadOnlyList<string> AuthenticationMethods { get; }
 
@@ -59,6 +60,18 @@ public sealed class Principal
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         return new(PrincipalKind.Service, null, name);
+    }
+
+    /// <summary>Creates the principal of another service, with how the service authenticated, as an entry point established it.</summary>
+    /// <param name="name">The service's name; required.</param>
+    /// <param name="authenticationMethods">The methods by which the service authenticated (<c>amr</c>), such as <c>api-key</c>; the principal keeps a copy.</param>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty or white space.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="authenticationMethods"/> is <see langword="null"/>.</exception>
+    public static Principal Service(string name, IReadOnlyList<string> authenticationMethods)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(authenticationMethods);
+        return new(PrincipalKind.Service, null, name, authenticationMethods.ToArray().AsReadOnly());
     }
 
     /// <summary>Creates the principal of the service itself, acting for a reason that is audited, such as <c>cron:purge-retention</c>.</summary>
