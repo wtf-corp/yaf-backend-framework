@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
 using YAF.Core.Ids;
@@ -41,7 +42,8 @@ public sealed class SessionRepositoryTests(CatalogApiHost app)
     }
     #endregion
 
-    // The speakers' clear members come back; the encrypted ones need the repository's protection (plan 0023, T28), which T63 proves.
+    // The speakers' clear members come back; the repository protects the encrypted ones (plan 0023, T28), which T63 proves. Adding a
+    // speaker creates its subject key, which needs a transaction, so the seed runs in one, as the unit of work does.
     [Fact]
     public async Task Add_ThenFind_RestoresTheSpeakersAsync()
     {
@@ -51,8 +53,15 @@ public sealed class SessionRepositoryTests(CatalogApiHost app)
         session.AddSpeaker(SpeakerId.New(), email, "Given-0001", "Family-0001").ShouldSucceed();
         await app.SeedAsync(_tenant, _organiser, async services =>
         {
-            await services.GetRequiredService<ISessionRepository>().AddAsync(session, _ct).ConfigureAwait(true);
-            await services.GetRequiredService<CatalogDbContext>().SaveChangesAsync(_ct).ConfigureAwait(true);
+            var db = services.GetRequiredService<CatalogDbContext>();
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                var transaction = await db.Database.BeginTransactionAsync(_ct).ConfigureAwait(true);
+                await using var disposeTransaction = transaction.ConfigureAwait(true);
+                await services.GetRequiredService<ISessionRepository>().AddAsync(session, _ct).ConfigureAwait(true);
+                await db.SaveChangesAsync(_ct).ConfigureAwait(true);
+                await transaction.CommitAsync(_ct).ConfigureAwait(true);
+            }).ConfigureAwait(true);
         }).ConfigureAwait(true);
         Session? found = null;
 
