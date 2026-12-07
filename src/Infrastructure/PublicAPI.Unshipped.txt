@@ -30,3 +30,15 @@ YAF.Infrastructure.Cryptography.ICryptoSuite
 YAF.Infrastructure.Cryptography.ICryptoSuite.KeyIdOf(string! value) -> string!
 YAF.Infrastructure.Cryptography.ICryptoSuite.Open(System.ReadOnlySpan<byte> key, string! value, System.ReadOnlySpan<byte> associatedData) -> byte[]!
 YAF.Infrastructure.Cryptography.ICryptoSuite.Seal(System.ReadOnlySpan<byte> key, string! keyId, System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> associatedData) -> string!
+YAF.Infrastructure.Cryptography.EncryptionOptions
+YAF.Infrastructure.Cryptography.EncryptionOptions.AllowEphemeralKey.get -> bool
+YAF.Infrastructure.Cryptography.EncryptionOptions.AllowEphemeralKey.set -> void
+YAF.Infrastructure.Cryptography.EncryptionOptions.Current.get -> System.Collections.Generic.IDictionary<string!, string!>!
+YAF.Infrastructure.Cryptography.EncryptionOptions.EncryptionOptions() -> void
+YAF.Infrastructure.Cryptography.EncryptionOptions.KeyProvider.get -> string!
+YAF.Infrastructure.Cryptography.EncryptionOptions.KeyProvider.set -> void
+YAF.Infrastructure.Cryptography.EncryptionOptions.Keys.get -> System.Collections.Generic.IDictionary<string!, System.Collections.Generic.IDictionary<string!, string!>!>!
+YAF.Infrastructure.Cryptography.EncryptionOptions.SubjectKeyCacheSeconds.get -> int
+YAF.Infrastructure.Cryptography.EncryptionOptions.SubjectKeyCacheSeconds.set -> void
+YAF.Infrastructure.Cryptography.YafEncryptionServiceCollectionExtensions
+static YAF.Infrastructure.Cryptography.YafEncryptionServiceCollectionExtensions.AddYafEncryption(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

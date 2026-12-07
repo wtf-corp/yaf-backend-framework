@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Security;
 using YAF.Infrastructure.Configuration;
+using YAF.Infrastructure.Cryptography;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Redaction;
 using YAF.Infrastructure.Security;
@@ -27,7 +28,8 @@ public static class YafInfrastructureServiceCollectionExtensions
     /// service's name and environment. It registers the <see cref="IHeartbeatRegistry"/> and the liveness health check, the only check it
     /// tags <see cref="YafHealthTags.Live"/> (timeout 2 s): unhealthy while a registered heartbeat has not beaten for three intervals. It
     /// registers a check tagged <see cref="YafHealthTags.Ready"/> (timeout 2 s) that is unhealthy once the host is stopping, so it needs the
-    /// host's <c>IHostApplicationLifetime</c>. The endpoints are the app's. Calling it again registers nothing twice.
+    /// host's <c>IHostApplicationLifetime</c>. The endpoints are the app's. It registers the key rings' settings and their key provider with
+    /// <see cref="YafEncryptionServiceCollectionExtensions.AddYafEncryption"/>. Calling it again registers nothing twice.
     /// </summary>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -56,7 +58,7 @@ public static class YafInfrastructureServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupDiagnostics>());
         AddLiveness(services);
-        return services.AddYafRedaction().AddYafTelemetry();
+        return services.AddYafRedaction().AddYafTelemetry().AddYafEncryption();
     }
 
     // The heartbeat registry, the one check tagged live and the shutdown check tagged ready, with the 2 s timeout of 12 §6; registered once.

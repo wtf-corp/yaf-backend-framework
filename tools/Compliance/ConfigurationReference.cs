@@ -78,7 +78,8 @@ internal static class ConfigurationReference
     /// <param name="prefix">The section, such as <c>Auth:Jwt</c>.</param>
     /// <param name="defaults">An instance whose property values are the defaults.</param>
     /// <param name="reloadable">Whether the options class is reloadable.</param>
-    /// <returns>The keys, ordered by key; a nested object's keys are below the property's name, a dictionary's below <c>&lt;name&gt;</c>.</returns>
+    /// <returns>The keys, ordered by key; a nested object's keys are below the property's name, a dictionary's below <c>&lt;name&gt;</c>,
+    /// and a dictionary of dictionaries below <c>&lt;name&gt;:&lt;name&gt;</c>.</returns>
     internal static IReadOnlyList<ConfigurationKey> Keys(string prefix, object defaults, bool reloadable)
     {
         var keys = new List<ConfigurationKey>();
@@ -94,21 +95,34 @@ internal static class ConfigurationReference
             {
                 keys.AddRange(Keys(key, property.GetValue(defaults) ?? Activator.CreateInstance(type)!, reloadable));
             }
+            else if (DictionaryValue(type) is { } valueType)
+            {
+                // A dictionary of scalars, such as Encryption:Current:<purpose>, or of such dictionaries, such as Encryption:Keys:<purpose>:<id>.
+                var scalar = DictionaryValue(valueType) is { } innerType
+                    ? Scalar($"{key}:{EntryName}:{EntryName}", innerType, defaultValue: null, property, reloadable)
+                    : Scalar($"{key}:{EntryName}", valueType, defaultValue: null, property, reloadable);
+                keys.Add(scalar);
+            }
             else if (property.CanWrite || ListItem(type) is not null)
             {
-                var secret = property.IsDefined(typeof(SecretDataAttribute), inherit: true);
-                keys.Add(new ConfigurationKey(
-                    key,
-                    TypeName(type),
-                    secret ? "-" : Format(property.GetValue(defaults)),
-                    property.IsDefined(typeof(RequiredAttribute), inherit: true),
-                    secret,
-                    reloadable,
-                    property));
+                keys.Add(Scalar(key, type, property.GetValue(defaults), property, reloadable));
             }
         }
 
         return [.. keys.OrderBy(entry => entry.Key, StringComparer.Ordinal)];
+    }
+
+    private static ConfigurationKey Scalar(string key, Type type, object? defaultValue, PropertyInfo property, bool reloadable)
+    {
+        var secret = property.IsDefined(typeof(SecretDataAttribute), inherit: true);
+        return new ConfigurationKey(
+            key,
+            TypeName(type),
+            secret ? "-" : Format(defaultValue),
+            property.IsDefined(typeof(RequiredAttribute), inherit: true),
+            secret,
+            reloadable,
+            property);
     }
 
     private static bool IsObject(Type type) =>

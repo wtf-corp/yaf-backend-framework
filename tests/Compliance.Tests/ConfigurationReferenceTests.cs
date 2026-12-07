@@ -40,6 +40,18 @@ public sealed class ConfigurationReferenceTests
     }
 
     [Fact]
+    public void Keys_DictionaryOfScalarsAndOfDictionaries_ListsEntryNamesAndKeepsTheSecretFlag()
+    {
+        var defaults = new RingOptions();
+
+        var keys = ConfigurationReference.Keys("Test", defaults, reloadable: false);
+
+        keys.Select(key => $"{key.Key} | {key.Type} | {key.Default} | {key.Secret}").Should().Equal(
+            "Test:Current:<name> | string | - | False",
+            "Test:Keys:<name>:<name> | string | - | True");
+    }
+
+    [Fact]
     public void EveryRegisteredSection_IsInTheFile()
     {
         var root = YafCompliance.FindRoot(AppContext.BaseDirectory);
@@ -94,6 +106,14 @@ public sealed class ConfigurationReferenceTests
         var reference = ConfigurationReference.Render();
 
         reference.Should().Contain("| `Paging:MaxLimit` | int | `200` | no | no | no | Gets or sets the largest number of rows one page returns (key `Paging:MaxLimit`).");
+    }
+
+    private sealed class RingOptions
+    {
+        [SecretData]
+        public IDictionary<string, IDictionary<string, string>> Keys { get; } = new Dictionary<string, IDictionary<string, string>>(StringComparer.Ordinal);
+
+        public IDictionary<string, string> Current { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     private sealed class SecretDefaultOptions

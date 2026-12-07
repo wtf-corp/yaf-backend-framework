@@ -44,6 +44,18 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 | `Authorization:PrivilegeCache:MaxEntries` | int | `10000` | no | no | no | Gets or sets how many principal and tenant pairs the cache holds (key `Authorization:PrivilegeCache:MaxEntries`). When it is full, the oldest entry goes. The default is 10 000; a value that is not a whole number of at least 1 fails startup. |
 | `Authorization:PrivilegeCache:StaleOnError` | TimeSpan | `00:00:30` | no | no | no | Gets or sets how long after `Lifetime` cached grants still answer while the `IPrivilegeSource` fails (key `Authorization:PrivilegeCache:StaleOnError`). Beyond it a failed lookup denies. The default is 30 seconds; a value that is not a time span of zero or more fails startup. |
 
+## `Encryption`
+
+`YAF.Infrastructure.Cryptography.EncryptionOptions` in `YAF.Infrastructure`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Encryption:AllowEphemeralKey` | bool | `false` | no | no | no | Gets or sets whether a host in Development without a key for a ring it needs uses a random key for the process (key `Encryption:AllowEphemeralKey`). Values protected under it cannot be read by another process. Off by default. |
+| `Encryption:Current:<name>` | string | - | no | no | no | Gets the id of the current key of each ring by purpose (keys `Encryption:Current:<purpose>`): the key that protects and hashes new values. Any key of `Keys` still decrypts. Read by the `configuration` provider. |
+| `Encryption:KeyProvider` | string | `configuration` | no | no | no | Gets or sets the key of the key provider that supplies the rings (key `Encryption:KeyProvider`): `configuration` reads them from `Keys` and `Current`; another provider is registered by its package under its own key. A key no package registered fails startup naming the package to reference. |
+| `Encryption:Keys:<name>:<name>` | string | - | no | yes | no | Gets the keys of each ring by purpose and key id (keys `Encryption:Keys:<purpose>:<id>`), each base64 of 32 random bytes. Read by the `configuration` provider. Secret: from the secret store, never from a committed file. A key that is not base64, or an id outside `[a-z0-9-]{1,32}`, fails startup naming the key. |
+| `Encryption:SubjectKeyCacheSeconds` | int | `60` | no | no | no | Gets or sets how many seconds an unwrapped subject key stays in memory (key `Encryption:SubjectKeyCacheSeconds`); a destroyed subject key is evicted at the latest when its entry expires. At least 1. |
+
 ## `Http`
 
 `YAF.Http.HttpOptions` in `YAF.Http`, fixed at startup.
