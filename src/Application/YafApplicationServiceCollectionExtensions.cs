@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
+using YAF.Application.BusinessEvents;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
 using YAF.Application.Errors;
@@ -39,7 +40,8 @@ public static class YafApplicationServiceCollectionExtensions
     /// A default <see cref="ISecurityEventRecorder"/> (per scope) is registered only when none is registered yet. It logs and counts each event, so the host
     /// must register logging and metrics, as every .NET host builder does; a host without them, or with an <see cref="ISecurityEventSink"/> and no
     /// <c>AddYafInfrastructure</c>, does not start. <see cref="TimeProvider.System"/> is registered only when no <see cref="TimeProvider"/> is registered
-    /// yet. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events are still published through YAF's dispatcher.
+    /// yet. An <see cref="IBusinessEventRecorder"/> that drops every event (a singleton) is registered only when none is registered yet; a context
+    /// that stores business events replaces it. An <see cref="IDispatcher"/> registered afterwards replaces YAF's for application code; domain events are still published through YAF's dispatcher.
     /// <para>
     /// It registers, per scope and each only when none is registered yet, the scope that an entry point begins the execution context in, as the
     /// <see cref="IExecutionContextAccessor"/>, and the <see cref="ITenantScope"/>. An accessor the host registered first is kept; the tenant
@@ -109,6 +111,7 @@ public static class YafApplicationServiceCollectionExtensions
             services.AddSingleton<IStartupCheck, SecurityEventStartupCheck>();
             StartupChecks.Register(services);
             services.TryAddScoped<ISecurityEventRecorder, DefaultSecurityEventRecorder>();
+            services.TryAddSingleton<IBusinessEventRecorder, NullBusinessEventRecorder>();
             services.TryAddScoped<ExecutionContextScope>();
             services.TryAddScoped<IExecutionContextAccessor>(provider => provider.GetRequiredService<ExecutionContextScope>());
             services.TryAddScoped<IExecutionContextScopeFactory>(provider => provider.GetRequiredService<ExecutionContextScope>());

@@ -551,3 +551,17 @@ const YAF.Application.Telemetry.TelemetryCatalog.SecurityEventStoreFailed = 2010
 const YAF.Application.Telemetry.TelemetryCatalog.PartitionCreated = 2011 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.PartitionDropped = 2012 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.EphemeralKeyGenerated = 5004 -> int
+YAF.Application.BusinessEvents.BusinessEvent
+YAF.Application.BusinessEvents.BusinessEvent.BusinessEvent(string! code, YAF.Core.Ids.ITypedId? subjectId = null, object? data = null) -> void
+YAF.Application.BusinessEvents.BusinessEvent.Code.get -> string!
+YAF.Application.BusinessEvents.BusinessEvent.SubjectId.get -> System.Guid?
+YAF.Application.BusinessEvents.BusinessEvent.Data.get -> object?
+YAF.Application.BusinessEvents.BusinessEvent.<Clone>$() -> YAF.Application.BusinessEvents.BusinessEvent!
+YAF.Application.BusinessEvents.BusinessEvent.Equals(YAF.Application.BusinessEvents.BusinessEvent? other) -> bool
+override YAF.Application.BusinessEvents.BusinessEvent.Equals(object? obj) -> bool
+override YAF.Application.BusinessEvents.BusinessEvent.GetHashCode() -> int
+override YAF.Application.BusinessEvents.BusinessEvent.ToString() -> string!
+static YAF.Application.BusinessEvents.BusinessEvent.operator !=(YAF.Application.BusinessEvents.BusinessEvent? left, YAF.Application.BusinessEvents.BusinessEvent? right) -> bool
+static YAF.Application.BusinessEvents.BusinessEvent.operator ==(YAF.Application.BusinessEvents.BusinessEvent? left, YAF.Application.BusinessEvents.BusinessEvent? right) -> bool
+YAF.Application.BusinessEvents.IBusinessEventRecorder
+YAF.Application.BusinessEvents.IBusinessEventRecorder.Record(YAF.Application.BusinessEvents.BusinessEvent! businessEvent) -> void
