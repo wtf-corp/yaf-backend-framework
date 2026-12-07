@@ -1,3 +1,6 @@
+using IntegrationTestApp;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using YAF.Testing.Integration;
 
@@ -103,6 +106,44 @@ public sealed class PostgreSqlFixtureTests(YafPostgreSqlFixture fixture) : IClas
                 connection)).ConfigureAwait(true);
 
         row.Should().Equal("migrator_role", true, false, false, false);
+    }
+
+    // 05 §4: the maintenance role gets its rights from the migrator's grants alone, so the login itself may only connect.
+    [Fact]
+    public async Task CreateDatabaseWithRolesAsync_CreatesAMaintenanceLoginWithConnectOnly()
+    {
+        var database = await fixture.CreateDatabaseWithRolesAsync("maintenance_role").ConfigureAwait(true);
+
+        var row = await QueryAsync(
+            database.MaintenanceConnectionString!,
+            static connection => new NpgsqlCommand(
+                """
+                SELECT current_user::text, r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole,
+                       has_database_privilege(current_database(), 'CREATE'), has_database_privilege(current_database(), 'TEMPORARY'),
+                       has_schema_privilege('public', 'CREATE'),
+                       (SELECT count(*) FROM pg_auth_members WHERE member = r.oid),
+                       (SELECT count(*) FROM pg_class WHERE relowner = r.oid) + (SELECT count(*) FROM pg_database WHERE datdba = r.oid)
+                       + (SELECT count(*) FROM pg_namespace WHERE nspowner = r.oid)
+                FROM pg_roles r WHERE r.rolname = current_user
+                """,
+                connection)).ConfigureAwait(true);
+
+        row.Should().Equal(database.MaintenanceRole!, false, false, false, false, false, false, false, 0L, 0L);
+    }
+
+    [Fact]
+    public async Task Factory_PassesTheMaintenanceConnectionAndRole()
+    {
+        using var factory = new YafWebApplicationFactory<Program, TestAppContext>("app");
+        await factory.InitializeAsync().ConfigureAwait(true);
+        var configuration = factory.Services.GetRequiredService<IConfiguration>();
+
+        var row = await QueryAsync(
+            configuration.GetConnectionString("app-maintenance")!,
+            static connection => new NpgsqlCommand("SELECT current_user::text", connection)).ConfigureAwait(true);
+
+        row.Should().Equal("app_maintenance");
+        configuration["Postgres:Roles:app:Maintenance"].Should().Be("app_maintenance");
     }
 
     [Fact]

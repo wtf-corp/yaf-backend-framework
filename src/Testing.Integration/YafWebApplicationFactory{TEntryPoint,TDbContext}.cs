@@ -28,10 +28,12 @@ namespace YAF.Testing.Integration;
 /// point.</typeparam>
 /// <typeparam name="TDbContext">The app's context, registered with <c>AddYafPostgres</c>; its migrations create the schema.</typeparam>
 /// <remarks>
-/// <see cref="InitializeAsync"/> starts a container through <see cref="YafPostgreSqlFixture"/> and creates a database with a migrator and a
-/// runtime login (<see cref="YafPostgreSqlFixture.CreateDatabaseWithRolesAsync"/>). The app gets the runtime login as
-/// <c>ConnectionStrings:&lt;connectionName&gt;</c>, the migrator login as <c>ConnectionStrings:&lt;connectionName&gt;-migrator</c> and the
-/// runtime role as <c>Postgres:Roles:&lt;connectionName&gt;:Runtime</c>; the factory then starts the app and runs its
+/// <see cref="InitializeAsync"/> starts a container through <see cref="YafPostgreSqlFixture"/> and creates a database with a migrator, a
+/// runtime and a maintenance login (<see cref="YafPostgreSqlFixture.CreateDatabaseWithRolesAsync"/>). The app gets the runtime login as
+/// <c>ConnectionStrings:&lt;connectionName&gt;</c>, the migrator login as <c>ConnectionStrings:&lt;connectionName&gt;-migrator</c>, the
+/// maintenance login as <c>ConnectionStrings:&lt;connectionName&gt;-maintenance</c>, the runtime role as
+/// <c>Postgres:Roles:&lt;connectionName&gt;:Runtime</c> and the maintenance role as <c>Postgres:Roles:&lt;connectionName&gt;:Maintenance</c>
+/// (05 §4); the factory then starts the app and runs its
 /// <see cref="IDatabaseMigrator{TContext}"/> once, which migrates, grants the runtime role and checks row-level security (05 §9). The app
 /// itself never connects as the migrator. Docker must be running. The app runs in the Development environment, with the directory of
 /// <typeparamref name="TEntryPoint"/>'s assembly as its content root. Tests isolate their data by a tenant of their own
@@ -128,7 +130,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         }
     }
 
-    /// <summary>Starts the container, creates the app's database and its two logins, starts the app and runs its migrator for
+    /// <summary>Starts the container, creates the app's database and its three logins, starts the app and runs its migrator for
     /// <typeparamref name="TDbContext"/>. xUnit calls this once, before the first test that uses the factory.</summary>
     /// <returns>A task that completes when the schema is in place.</returns>
     /// <exception cref="InvalidOperationException">The app's environment is Production, or its migrator failed.</exception>
@@ -164,6 +166,8 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             KeyValuePair.Create($"ConnectionStrings:{connectionName}", _database?.RuntimeConnectionString),
             KeyValuePair.Create($"ConnectionStrings:{connectionName}-migrator", _database?.MigratorConnectionString),
             KeyValuePair.Create($"Postgres:Roles:{connectionName}:Runtime", _database?.RuntimeRole),
+            KeyValuePair.Create($"ConnectionStrings:{connectionName}-maintenance", _database?.MaintenanceConnectionString),
+            KeyValuePair.Create($"Postgres:Roles:{connectionName}:Maintenance", _database?.MaintenanceRole),
             .. AuthConfiguration(),
         ]));
         builder.ConfigureServices((context, _) =>
