@@ -37,4 +37,54 @@ public sealed class AddSpeakerValidatorTests
 
         result.ShouldFailWith(ValueObjectErrors.InvalidEmailAddress);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task Validate_MissingGivenName_FailsWithGivenNameRequiredAsync(string? givenName)
+    {
+        var result = await _validator.ValidateAsync(s_valid with { GivenName = givenName! }, TestContext.Current.CancellationToken);
+
+        result.ShouldFailWith(AddSpeakerValidator.Errors.GivenNameRequired);
+        result.FirstError.Target.Should().Be("givenName");
+    }
+
+    [Fact]
+    public async Task Validate_GivenNameTooLong_FailsAtGivenNameAsync()
+    {
+        var result = await _validator.ValidateAsync(s_valid with { GivenName = new string('a', 101) }, TestContext.Current.CancellationToken);
+
+        result.ShouldFailWith(AddSpeakerValidator.Errors.GivenNameTooLong);
+        result.FirstError.Target.Should().Be("givenName");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task Validate_MissingFamilyName_FailsWithFamilyNameRequiredAsync(string? familyName)
+    {
+        var result = await _validator.ValidateAsync(s_valid with { FamilyName = familyName! }, TestContext.Current.CancellationToken);
+
+        result.ShouldFailWith(AddSpeakerValidator.Errors.FamilyNameRequired);
+        result.FirstError.Target.Should().Be("familyName");
+    }
+
+    [Fact]
+    public async Task Validate_FamilyNameTooLong_FailsAtFamilyNameAsync()
+    {
+        var result = await _validator.ValidateAsync(s_valid with { FamilyName = new string('a', 101) }, TestContext.Current.CancellationToken);
+
+        result.ShouldFailWith(AddSpeakerValidator.Errors.FamilyNameTooLong);
+        result.FirstError.Target.Should().Be("familyName");
+    }
+
+    [Fact]
+    public async Task Validate_LongestNames_SucceedsAsync()
+    {
+        var command = s_valid with { GivenName = new string('a', 100), FamilyName = new string('b', 100) };
+
+        var result = await _validator.ValidateAsync(command, TestContext.Current.CancellationToken);
+
+        result.ShouldSucceed();
+    }
 }

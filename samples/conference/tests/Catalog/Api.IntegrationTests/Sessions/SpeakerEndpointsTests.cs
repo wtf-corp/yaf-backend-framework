@@ -7,6 +7,7 @@ using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Domain.ValueObjects;
 using YAF.Samples.Conference.Catalog.Application.Authorization;
+using YAF.Samples.Conference.Catalog.Application.Sessions;
 using YAF.Samples.Conference.Catalog.Application.Sessions.AddSpeaker;
 using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
@@ -73,9 +74,39 @@ public sealed class SpeakerEndpointsTests
         using var response = await client.PostAsJsonAsync(SpeakersOf(session), Command("not an address"), _ct).ConfigureAwait(true);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(_ct).ConfigureAwait(true), cancellationToken: _ct)
+        (await CodeOfAsync(response).ConfigureAwait(true)).Should().Be(ValueObjectErrors.InvalidEmailAddress.Code);
+    }
+
+    [Fact]
+    public async Task AddSpeaker_MissingGivenName_Is400Async()
+    {
+        using var client = _app.CreateClient().As(_organiser, _tenant);
+        var session = await CreateSessionAsync(client).ConfigureAwait(true);
+
+        using var response = await client.PostAsJsonAsync(SpeakersOf(session), new { Email = SyntheticData.Email(3, "speaker"), FamilyName = "Lovelace" }, _ct)
             .ConfigureAwait(true);
-        problem.RootElement.GetProperty("code").GetString().Should().Be(ValueObjectErrors.InvalidEmailAddress.Code);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await CodeOfAsync(response).ConfigureAwait(true)).Should().Be("catalog.add_speaker_validator.given_name_required");
+    }
+
+    // The longest given name the validator takes, in characters of three UTF-8 bytes each, fits the encrypted column and reads back whole.
+    [Fact]
+    public async Task AddSpeaker_LongestGivenName_IsStoredAndReadBackAsync()
+    {
+        using var client = _app.CreateClient().As(_organiser, _tenant);
+        var session = await CreateSessionAsync(client).ConfigureAwait(true);
+        var givenName = new string('€', 100);
+
+        using var response = await client.PostAsJsonAsync(
+            SpeakersOf(session), new { Email = SyntheticData.Email(4, "speaker"), GivenName = givenName, FamilyName = new string('L', 100) }, _ct)
+            .ConfigureAwait(true);
+        Session? found = null;
+        await _app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
+            found = await services.GetRequiredService<ISessionRepository>().FindAsync(session, _ct).ConfigureAwait(true)).ConfigureAwait(true);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        found!.Speakers.Should().ContainSingle().Which.GivenName.Should().Be(givenName);
     }
 
     private static Uri SpeakersOf(SessionId session) => new($"/api/v1/sessions/{session}/speakers", UriKind.Relative);
@@ -87,6 +118,13 @@ public sealed class SpeakerEndpointsTests
         using var created = await client.PostAsJsonAsync("/api/v1/sessions", new CreateSessionCommand("Speakers", 30, "talk", 0m, "EUR"), _ct)
             .ConfigureAwait(true);
         return (await created.Content.ReadFromJsonAsync<CreateSessionResponse>(_ct).ConfigureAwait(true))!.Id;
+    }
+
+    private async Task<string?> CodeOfAsync(HttpResponseMessage response)
+    {
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(_ct).ConfigureAwait(true), cancellationToken: _ct)
+            .ConfigureAwait(true);
+        return problem.RootElement.GetProperty("code").GetString();
     }
 
     // The speaker's stored email and family name, as the test's tenant reads them with SQL.

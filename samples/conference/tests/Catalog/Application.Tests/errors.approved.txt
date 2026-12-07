@@ -1,3 +1,7 @@
+catalog.add_speaker_validator.family_name_required | Validation | A speaker needs a family name.
+catalog.add_speaker_validator.family_name_too_long | Validation | A speaker's family name has at most {MaxLength} characters.
+catalog.add_speaker_validator.given_name_required | Validation | A speaker needs a given name.
+catalog.add_speaker_validator.given_name_too_long | Validation | A speaker's given name has at most {MaxLength} characters.
 catalog.create_session_validator.capacity_out_of_range | Validation | A session takes from {Minimum} to {Maximum} attendees.
 catalog.create_session_validator.price_negative | Validation | The price cannot be negative.
 catalog.create_session_validator.title_too_long | Validation | A session's title has at most {MaxLength} characters.
