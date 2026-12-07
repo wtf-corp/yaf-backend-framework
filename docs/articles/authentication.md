@@ -1,10 +1,8 @@
 # Authentication
 
-Authentication decides who sends a request. A YAF service accepts bearer tokens: JSON web tokens that an OpenID Connect provider issues and signs. The service validates each token in full and makes the caller the actor of the request's execution context, so that a use case, the audit trail and the security events know who acted. What the caller may then do is a matter of authorization, which runs after it.
+Authentication decides who sends a request. A YAF service accepts bearer tokens: JSON web tokens that an OpenID Connect provider issues and signs. When it enables them, it also accepts API keys (see [API keys](#api-keys)). The service validates each token or key in full and makes the caller the actor of the request's execution context, so that a use case, the audit trail and the security events know who acted. What the caller may then do is a matter of authorization, which runs after it.
 
 The types live in `YAF.Http`, in the namespace `YAF.Http.Authentication`. The bearer handler itself is ASP.NET Core's `Microsoft.AspNetCore.Authentication.JwtBearer` (ADR-0035); YAF configures it and does not replace it.
-
-This release has bearer tokens only. The API key scheme of the specification is not built yet.
 
 ## The host
 
@@ -63,6 +61,7 @@ The response never says which check failed. A refused token records the security
 After authentication, and before authorization, a middleware begins the request's execution context:
 
 - **The actor** is made from the validated token. A request without a token is `Principal.Anonymous`. A token that carries the claim `Auth:Jwt:Claims:Service` names is a service's, `Principal.Service(name)`, with the claim's value as the name; a service principal can also carry the methods its entry point gives, `Principal.Service(name, authenticationMethods)`. That claim is not set by default, so no token is taken for a service's. Any other token is a user's, with the token's `amr` and `acr` as the methods and the context class it authenticated with.
+- **A request with an API key** authenticates as the key's owner, the user or the service the key was created for, with `amr = api-key`. A user's key gives `Principal.User` with the owner's id, the method `api-key` and no context class; a service's key gives `Principal.Service(name, authenticationMethods)` with the method `api-key`. The caller has the owner's privileges: the privilege source is asked for the owner's grants, as for a token of the owner. Nothing of the key reaches the execution context.
 - **The tenant** is the one the request names, by default in the header `X-Tenant-Id`. An authenticated caller must hold at least one grant in it; a malformed tenant id, a route or query that names another tenant, or a tenant without a grant of the caller refuses the request with its problem document. The source and the names are the keys of `TenantResolution`.
 - **The correlation id** is new, there is no initiator, and **the origin** is `http`.
 
@@ -78,6 +77,45 @@ An app that keeps its own user ids registers one <xref:YAF.Http.Authentication.I
 
 A service run on its own in Development can use tokens of `dotnet user-jwts`. The tool signs with HS256, writes its keys to `Authentication:Schemes:Bearer:SigningKeys` in user secrets, and its audiences to `Authentication:Schemes:Bearer:ValidAudiences`. When such a key is configured and the environment is Development, a bearer scheme of its own validates the tokens of the issuer `dotnet-user-jwts` in full: signature with those keys, issuer, audience, lifetime and type. Every other provider keeps the asymmetric algorithms. In Development `Auth:Jwt:Authority` and `Auth:Jwt:Audiences` may then be left out, and the service accepts only the tool's tokens. In any other environment a configured key stops the host at startup.
 
+## API keys
+
+An API key lets a caller that cannot obtain a token, such as a script or another system, authenticate as a user or a service. API keys are off by default.
+
+### Turning them on
+
+Set `Auth:ApiKey:Enabled` to `true`. `AddAuthentication()` reads it when the host is built and then adds the API key scheme next to the bearer scheme. Two more extension points become required, and `UseYafHttp()` refuses to start without either, naming each one that is missing:
+
+- an <xref:YAF.Http.Authentication.IApiKeyStore>, the app's own store of keys;
+- a key ring with a usable key of the purpose `api-key-pepper`, registered with `services.AddYafEncryption()` of `YAF.Infrastructure`. The pepper is a secret key under which the stored hashes are computed, so a copy of the store alone is not enough to check a guessed key.
+
+With API keys off, the header `X-Api-Key` is ignored, and no store or pepper is needed.
+
+### Creating a key
+
+<xref:YAF.Http.Authentication.ApiKeys> creates keys; with API keys on, it is registered as a scoped service. `ApiKeys.Create(owner, expiresAt)` takes the principal the key authenticates as, a user (`Principal.User`) or a service (`Principal.Service`), and the time the key stops being accepted. Any other owner throws an `ArgumentException`. It returns a <xref:YAF.Http.Authentication.CreatedApiKey> with two parts:
+
+- `Key`, the key itself, `yaf_<key id>_<secret>`: a random key id as 32 lower-case hexadecimal digits, then a random 32-byte secret as 43 base64url characters. Show it to its owner once, then drop it. It is never stored and cannot be recovered.
+- `Stored`, a <xref:YAF.Http.Authentication.StoredApiKey>: the key id, a random 16-byte salt, the HMAC-SHA-256 of salt and secret under the current pepper key, that pepper key's id, the expiry and the owner. It holds no secret. The app saves it in its store.
+
+The store has one method, `FindAsync(keyId, ct)`. It returns the stored key with that id, every member unchanged, or `null` when there is none. Revoking a key is up to the app: it removes the key from its store or stops returning it. A rotation of the pepper keeps older keys valid as long as the pepper key named with their hash stays in the ring; a key whose pepper key has left the ring is refused.
+
+### Sending a key
+
+The caller sends the key in the header `X-Api-Key`. A request with that header goes to the API key scheme, whether or not it also carries a bearer token; any other request is validated as a bearer token, as before. The key is accepted when:
+
+- the header occurs once and its value has the form of a key;
+- the store has a stored key with its key id;
+- its secret matches the stored hash, compared in constant time;
+- it has not expired.
+
+The tenant is then resolved as for a token: the owner must hold a grant in the tenant the request names.
+
+A refused key is answered with `401` and the code `core.authorization.unauthenticated`, and the response does not say which check failed. The refusal records the security event `authn.failed`, with the kind of failure as its reason (`Malformed`, `UnknownKey`, `UnknownPepperKey`, `InvalidSecret` or `Expired`), and writes log event 3002 with the key id. The key is never logged, only its key id.
+
+### The cache
+
+Stored keys are cached by key id for at most 60 seconds, and never past the key's expiry. The cache holds what the store returned, never a presented key or its secret, and a key id the store does not know is not cached. The secret and the expiry are checked on every request, cached or not. A key removed from the store is therefore refused within 60 seconds.
+
 ## Rules
 
 1. Call `AddYafHttp(http => http.AddAuthentication())` and register an `IPrivilegeSource`; `UseYafHttp()` refuses to start without either.
@@ -86,6 +124,7 @@ A service run on its own in Development can use tokens of `dotnet user-jwts`. Th
 4. Code after the middleware reads the caller from the execution context, not from the token's claims.
 5. Assert on the error code of a refusal, never on its message. Never log a token or a subject.
 6. A development privilege source, such as the sample's, is registered in Development only.
+7. Show a created API key to its owner once and store only its `Stored` part. Never store or log the key.
 
 ## Configuration
 
@@ -118,6 +157,12 @@ For example, with placeholder values:
 ```
 
 The claim names are <xref:YAF.Http.Authentication.JwtClaimOptions>.
+
+`AddAuthentication()` also binds <xref:YAF.Http.Authentication.ApiKeyAuthOptions> from `Auth:ApiKey`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Auth:ApiKey:Enabled` | `false` | Whether the service accepts API keys in the header `X-Api-Key`. When `true`, the app registers an `IApiKeyStore` and a key ring with the `api-key-pepper` purpose. Read when the host is built. |
 
 ## Testing it
 
