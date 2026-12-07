@@ -26,3 +26,7 @@ YAF.Infrastructure.Health.YafHealthTags
 const YAF.Infrastructure.Health.YafHealthTags.Live = "live" -> string!
 const YAF.Infrastructure.Health.YafHealthTags.Ready = "ready" -> string!
 const YAF.Infrastructure.Health.YafHealthTags.Startup = "startup" -> string!
+YAF.Infrastructure.Cryptography.ICryptoSuite
+YAF.Infrastructure.Cryptography.ICryptoSuite.KeyIdOf(string! value) -> string!
+YAF.Infrastructure.Cryptography.ICryptoSuite.Open(System.ReadOnlySpan<byte> key, string! value, System.ReadOnlySpan<byte> associatedData) -> byte[]!
+YAF.Infrastructure.Cryptography.ICryptoSuite.Seal(System.ReadOnlySpan<byte> key, string! keyId, System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> associatedData) -> string!
