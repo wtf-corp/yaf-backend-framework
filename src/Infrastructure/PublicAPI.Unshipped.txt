@@ -30,6 +30,9 @@ YAF.Infrastructure.Cryptography.ICryptoSuite
 YAF.Infrastructure.Cryptography.ICryptoSuite.KeyIdOf(string! value) -> string!
 YAF.Infrastructure.Cryptography.ICryptoSuite.Open(System.ReadOnlySpan<byte> key, string! value, System.ReadOnlySpan<byte> associatedData) -> byte[]!
 YAF.Infrastructure.Cryptography.ICryptoSuite.Seal(System.ReadOnlySpan<byte> key, string! keyId, System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> associatedData) -> string!
+YAF.Infrastructure.Cryptography.ILookupHasher
+YAF.Infrastructure.Cryptography.ILookupHasher.Candidates(string! value) -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Infrastructure.Cryptography.ILookupHasher.Hash(string! value) -> string!
 YAF.Infrastructure.Cryptography.EncryptionOptions
 YAF.Infrastructure.Cryptography.EncryptionOptions.AllowEphemeralKey.get -> bool
 YAF.Infrastructure.Cryptography.EncryptionOptions.AllowEphemeralKey.set -> void
