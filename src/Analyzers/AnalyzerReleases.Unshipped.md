@@ -4,6 +4,7 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
+YAF2008 | YAF.Mementos | Error | StoredInClearAnalyzer
 YAF2009 | YAF.Ids | Warning | RawGuidIdAnalyzer
 YAF2010 | YAF.Mementos | Error | MementoDataAnalyzer
 YAF2011 | YAF.Domain | Warning | SyncVersionAnalyzer
