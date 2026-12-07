@@ -74,6 +74,9 @@ YAF.Domain.Mementos.IVersionedMemento
 YAF.Domain.Mementos.IVersionedMemento.Version.get -> System.Guid
 YAF.Domain.Mementos.IVersionedMemento.Version.set -> void
 YAF.Domain.Mementos.MementoCollections
+YAF.Domain.Mementos.NoDataSubjectAttribute
+YAF.Domain.Mementos.NoDataSubjectAttribute.NoDataSubjectAttribute(string! reason) -> void
+YAF.Domain.Mementos.NoDataSubjectAttribute.Reason.get -> string!
 YAF.Domain.Rules.IBusinessRule
 YAF.Domain.Rules.IBusinessRule.Error.get -> YAF.Core.Results.ErrorDescriptor!
 YAF.Domain.Rules.IBusinessRule.IsSatisfied() -> bool
