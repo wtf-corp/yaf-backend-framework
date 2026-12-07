@@ -112,6 +112,24 @@ public sealed class RotationTests(YafPostgreSqlFixture postgres) : IClassFixture
     }
 
     [Fact]
+    public async Task RunAsync_ErasedValueAfterLookupRotation_ClearsTheHashAndEndsAtZero()
+    {
+        var before = Instance<CourseContext>.NewRingKeys();
+        var connectionString = (await IsolationHost.CreateAsync(postgres, _ct)).ConnectionString;
+        var learner = NewLearner(1);
+        using var service = Service<CourseContext>(connectionString, before);
+        await service.SaveAsync((db, tracker) => new LearnerRepository(db, tracker).AddAsync(learner, _ct).AsTask(), _ct);
+        await service.SaveAsync((db, _) => db.GetService<ISubjectKeys>().DestroyAsync(DataSubjectId.From(learner.Id.Value), _ct), _ct);
+        var rotated = WithCurrent(WithKey(before, KeyPurposes.Lookup, "next"), KeyPurposes.Lookup, "next");
+
+        var remaining = await RunAsync<CourseContext>(connectionString, rotated);
+
+        remaining.Should().Be(0);
+        (await service.ReadAsync((db, _) => db.Database.SqlQuery<string?>($"SELECT email_hash AS \"Value\" FROM learners").SingleAsync(_ct)))
+            .Should().BeNull();
+    }
+
+    [Fact]
     public async Task RunAsync_ConcurrentWrite_Wins()
     {
         var before = Instance<CourseContext>.NewRingKeys();

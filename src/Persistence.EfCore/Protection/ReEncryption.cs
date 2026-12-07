@@ -22,8 +22,9 @@ namespace YAF.Persistence.EfCore.Protection;
 // a subject key is left to the re-wrapping of the subject keys (T33). The rows of a batch that need it are unprotected and protected again by
 // the field protector, with the fields that need no rewriting given as their originals, so only the others get new text. Each changed row
 // is written with a guarded update in the batch's transaction, which changes it only while it still holds the text the pass read, so a
-// concurrent write wins. A value under a destroyed subject key reads as erased and is left as it is. The pass ends with the count of what
-// is left, in the same elevation. Neither values nor keys are logged. Registered as a singleton that takes no scoped service.
+// concurrent write wins. A value under a destroyed subject key reads as erased and keeps its text; its lookup hash is cleared. The pass
+// ends with the count of what is left, in the same elevation. Neither values nor keys are logged. Registered as a singleton that takes no
+// scoped service.
 internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReEncryption
     where TContext : YafDbContext
 {
@@ -144,6 +145,11 @@ internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReE
                 {
                     List<ProtectedRow> unprotect = [.. pending.Select(row => new ProtectedRow(row.Data, TenantOf(row.Data)))];
                     await protector.UnprotectAsync(unprotect, ct).ConfigureAwait(false);
+                    foreach (var (data, field) in pending.SelectMany(row => row.Fields.Select(field => (row.Data, field))).Where(Erased).ToList())
+                    {
+                        data.SetHash(field, null);
+                    }
+
                     await protector.ProtectAsync([.. unprotect.Zip(pending, (row, item) => row with { Originals = Originals(item.Data, item.Fields) })], ct)
                         .ConfigureAwait(false);
                     db.ChangeTracker.DetectChanges();
@@ -219,7 +225,14 @@ internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReE
                 return true;
             }
 
-            return data.ProtectedFields[field].Searchable && data.GetHash(field)?.StartsWith(_lookupKey, StringComparison.Ordinal) != true;
+            // A value under a subject key without a hash read as erased, and its hash was cleared.
+            var hash = data.GetHash(field);
+            return data.ProtectedFields[field].Searchable
+                && (hash is null ? !keyId.StartsWith(SubjectKeyIdPrefix, StringComparison.Ordinal) : !hash.StartsWith(_lookupKey, StringComparison.Ordinal));
         }
+
+        // A searchable field whose stored value read as erased: its hash, the lookup of erased data, is cleared, since it cannot be rewritten.
+        private static bool Erased((IProtectedData Data, int Field) item)
+            => item.Data.ProtectedFields[item.Field].Searchable && item.Data.GetStored(item.Field) is not null && item.Data.GetClear(item.Field) is null;
     }
 }
