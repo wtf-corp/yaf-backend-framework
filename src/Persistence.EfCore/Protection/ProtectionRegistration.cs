@@ -1,5 +1,8 @@
+using System.Reflection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using YAF.Application.Security.Protection;
 
 namespace YAF.Persistence.EfCore.Protection;
 
@@ -7,20 +10,67 @@ namespace YAF.Persistence.EfCore.Protection;
 /// Registers the services of field protection for a context (<c>05</c> §6). <c>AddYafDbContext</c> calls it once per context, so that
 /// protection's registrations stay in this file: the subject key store of a context that implements <see cref="ISubjectKeysDbContext"/>,
 /// scoped as the key ring it wraps keys with, which is also its <see cref="ISubjectKeys"/>, and the instance's cache of unwrapped keys, a
-/// singleton that takes no scoped service; the field protector and re-encryption are added here.
+/// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
+/// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; re-encryption is
+/// added here.
 /// </summary>
 internal static class ProtectionRegistration
 {
+    private const BindingFlags AllInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
     public static IServiceCollection Add<TContext>(IServiceCollection services)
         where TContext : YafDbContext
     {
-        if (typeof(ISubjectKeysDbContext).IsAssignableFrom(typeof(TContext)))
+        var keepsSubjectKeys = typeof(ISubjectKeysDbContext).IsAssignableFrom(typeof(TContext));
+        if (keepsSubjectKeys)
         {
             services.TryAddScoped<SubjectKeyStore<TContext>>();
             services.TryAddSingleton<SubjectKeyCache<TContext>>();
             services.TryAddScoped<ISubjectKeys>(provider => provider.GetRequiredService<SubjectKeyStore<TContext>>());
         }
 
+        if (keepsSubjectKeys || HasProtectedData(typeof(TContext)))
+        {
+            services.AddYafKeyPurpose(KeyPurposes.Encryption);
+            services.AddYafKeyPurpose(KeyPurposes.Lookup);
+            services.TryAddScoped<IFieldProtector, FieldProtector<TContext>>();
+        }
+
         return services;
+    }
+
+    // Whether a data class the context's sets reach, through the sets' types and their child collections and references, has protected
+    // fields. The model is not built when services are registered, so its entity types are found from the context's DbSet properties, public
+    // or not. A data class the context configures only in OnModelCreating, with no set that reaches it, is not found: the context then has
+    // no IFieldProtector, and the repository base, which requires one for a protected data class, throws instead of saving clear text.
+    private static bool HasProtectedData(Type context)
+    {
+        var pending = new Stack<Type>(context.GetProperties(AllInstance)
+            .Where(property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
+            .Select(property => property.PropertyType.GetGenericArguments()[0]));
+        var seen = new HashSet<Type>();
+        while (pending.TryPop(out var type))
+        {
+            if (!seen.Add(type))
+            {
+                continue;
+            }
+
+            if (typeof(IProtectedData).IsAssignableFrom(type))
+            {
+                return true;
+            }
+
+            foreach (var property in type.GetProperties(AllInstance))
+            {
+                var reached = property.PropertyType.IsGenericType ? property.PropertyType.GetGenericArguments()[0] : property.PropertyType;
+                if (typeof(AggregateData).IsAssignableFrom(reached) || typeof(OwnedEntityData).IsAssignableFrom(reached))
+                {
+                    pending.Push(reached);
+                }
+            }
+        }
+
+        return false;
     }
 }
