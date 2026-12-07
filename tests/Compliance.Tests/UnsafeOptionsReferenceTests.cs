@@ -2,7 +2,7 @@ using YAF.Compliance;
 
 namespace Compliance.Tests;
 
-// 09 §9; ADR-0005; ADR-0021 decisions 5 and 8; plan 0020, T51.
+// 09 §9; ADR-0005; ADR-0021 decisions 5 and 8; plan 0020, T51; plan 0023, T11.
 public sealed class UnsafeOptionsReferenceTests
 {
     [Fact]
@@ -16,6 +16,7 @@ public sealed class UnsafeOptionsReferenceTests
         UnsafeOptionsReference.Registry().Entries.Should().NotBeEmpty();
         UnsafeOptionsReference.Registry().Entries.Should().AllSatisfy(entry => committed.Should().Contain($"| `{entry.Key}` | {entry.Value} |"));
         committed.Should().Contain("| `Persistence:DisableRowLevelSecurity` |");
+        committed.Should().Contain("| `Encryption:AllowEphemeralKey` |");
     }
 
     [Fact]
