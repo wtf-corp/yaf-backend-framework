@@ -70,6 +70,7 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
             if (apiKeys)
             {
                 services.AddScoped<ApiKeys>();
+                services.AddSingleton<ApiKeyCache>();
                 authentication.AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, configureOptions: null);
             }
 

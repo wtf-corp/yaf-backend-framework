@@ -19,13 +19,15 @@ namespace YAF.Http.Authentication;
 /// (<c>09</c> §8) with the kind of the failure as its reason and writes log event 3002 with the key id, never the key, and the challenge
 /// is a <c>401</c> problem document with <see cref="AuthorizationErrors.Unauthenticated"/>, which does not say which check failed.
 /// </summary>
-/// <remarks>Resolved per request, with <see cref="ApiKeys"/> over the scoped key ring.</remarks>
+/// <remarks>Resolved per request, with <see cref="ApiKeys"/> over the scoped key ring. Stored keys come through the
+/// <see cref="ApiKeyCache"/>; the secret and the expiry are checked on every request.</remarks>
 internal sealed partial class ApiKeyAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
     ApiKeys apiKeys,
     IApiKeyStore store,
+    ApiKeyCache cache,
     ISecurityEventRecorder recorder,
     TimeProvider timeProvider)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
@@ -47,7 +49,7 @@ internal sealed partial class ApiKeyAuthenticationHandler(
             return Refuse(keyId: null, "Malformed");
         }
 
-        var stored = await store.FindAsync(keyId, Context.RequestAborted).ConfigureAwait(false);
+        var stored = await cache.FindAsync(keyId, store, Context.RequestAborted).ConfigureAwait(false);
         if (stored is null)
         {
             return Refuse(keyId, "UnknownKey");
