@@ -308,6 +308,8 @@ public sealed class RegistrationProcess : ProcessManager<RegistrationProcess.Sta
 
 `IIntegrationEventPublisher` (writes to the outbox; `06-messaging.md`), `IJobScheduler` (`07-jobs-and-scheduling.md`), `IBusinessEventRecorder`, `ISecurityEventRecorder`, `IObjectStore`, `IFieldProtector` / `IKeyProvider`, `IMarkupSanitizer` (implemented by `YAF.Markup.HtmlSanitizer`), `IPrivilegeSource` and `IPrivilegeCacheInvalidator`, `INotificationBroadcaster` (server-sent events), `IFeatureFlags` (thin wrapper so `Microsoft.FeatureManagement` stays optional), `IClock` is **not** declared — use `TimeProvider`.
 
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q8; deviation 1): `IKeyRing` is declared here too, beside `IKeyProvider`. Its implementation stays in `YAF.Infrastructure` (`05-persistence.md` §6, `09-security.md` §6).
+
 ## 11. Acceptance criteria
 
 - Tests for the five dispatcher guarantees of §5, including a missing and a duplicate handler.

@@ -139,7 +139,7 @@ Settled elsewhere and therefore not open: the test libraries (ADR-0018), the cro
 
 > **Amended 2026-12-01**, by the owner's decisions of 2026-12-01 (`specs/0016-m3-maintenance/plan.md`, decision log): the row "`[Union]` support on `Result`" moves from the table to the sentence above.
 
-> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q7): the row "Commit-safe order for the audit sealer" is settled. Each audit row records the id of the transaction that wrote it in `xact_id` (`bigint`). The sealer takes, under an advisory transaction lock, only rows with `xact_id` below `pg_snapshot_xmin(pg_current_snapshot())`, ordered by `(xact_id, id)`. The write path takes no lock (`05-persistence.md` §7).
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q7): the row "Commit-safe order for the audit sealer" is settled. Each audit row records the id of the transaction that wrote it in `xact_id` (`bigint`). The sealer takes, under an advisory transaction lock, only rows with `xact_id` below `pg_snapshot_xmin(pg_current_snapshot())::text::bigint`, ordered by `(xact_id, id)`. The write path takes no lock (`05-persistence.md` §7).
 
 ## 5. Suggested first plans
 

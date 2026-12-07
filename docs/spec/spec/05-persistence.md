@@ -221,7 +221,7 @@ Driven by classification on the **memento interface** members:
 
 > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q7 and Q9; deviation 3):
 >
-> - The audit row also has `xact_id` (`bigint`), the id of the transaction that wrote it, filled by the column's default. The sealer takes, under an advisory transaction lock, only rows with `xact_id` below `pg_snapshot_xmin(pg_current_snapshot())`, ordered by `(xact_id, id)`. That is the commit-safe order above, and the write path still takes no lock (`18-build-plan.md` §4).
+> - The audit row also has `xact_id` (`bigint`), the id of the transaction that wrote it, filled by the column's default `pg_current_xact_id()::text::bigint`. The sealer takes, under an advisory transaction lock, only rows with `xact_id` below `pg_snapshot_xmin(pg_current_snapshot())::text::bigint`, ordered by `(xact_id, id)`. Both functions return `xid8`, which PostgreSQL gives no documented ordering and Npgsql does not map, so the default and the bound are both cast to `bigint`. That is the commit-safe order above, and the write path still takes no lock (`18-build-plan.md` §4).
 > - `yaf_audit_seals` also has `occurred_at`, copied from the audited row, as its partition column, with the key `(audit_id, occurred_at)`. A seal so lands in the month of its audit row, and a month of `yaf_audit` is dropped together with the same month of `yaf_audit_seals`.
 > - Auditing applies to a context that implements `IAuditDbContext` (§2). There every aggregate and its children are audited unless marked `[NotAudited("reason")]`; a context without it audits nothing. The template and the sample implement it.
 

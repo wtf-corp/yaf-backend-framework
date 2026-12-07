@@ -113,6 +113,8 @@ Rules:
   > **Amended 2026-12-04**, by `specs/0018-identity-tenancy/plan.md` (T11), to the note of 2026-11-27: `YAF.Http` is the first of YAF's own entry-point packages that sees the scope factory. From M4 on its execution-context middleware begins each request's scope (`04-application.md` §7).
 
   > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviations 12 and 13, confirmed by the owner on 2026-12-07), to the notes above. `YAF.Persistence.EfCore` also grants `InternalsVisibleTo` to `Persistence.EfCore.PostgreSql.Tests`: its internal subject key store, field protector and audit sealer need PostgreSQL to be tested, which only that project has. `YAF.Persistence.EfCore` and `YAF.Persistence.EfCore.PostgreSql` are entry-point packages that see the scope factory, for their background work (`04-application.md` §7).
+  >
+  > Every exception to "only the package's own test project" departs from ADR-0006: its decision rule, its enforcement row "`InternalsVisibleTo` test" (only the matching test assembly is named) and its guidance for agents ("Do not add `InternalsVisibleTo` for anything but the package's own test project"). These are the scope-factory grants of `YAF.Application` to `YAF.Testing.Integration`, `YAF.Http`, `YAF.Persistence.EfCore` and `YAF.Persistence.EfCore.PostgreSql`, and the test grants of `YAF.Application` to `Infrastructure.Tests` and of `YAF.Persistence.EfCore` to `Persistence.EfCore.PostgreSql.Tests`. The earlier notes did not record this. ADR-0006 is to be amended or superseded by an ADR the owner approves, through the follow-up issue of plan 0023; until then the exceptions listed here stand.
 
 ## 3. Dependency graph
 
