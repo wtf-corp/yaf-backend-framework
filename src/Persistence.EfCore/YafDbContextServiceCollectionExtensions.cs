@@ -9,6 +9,7 @@ using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Infrastructure;
 using YAF.Infrastructure.Health;
+using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Health;
 using YAF.Persistence.EfCore.Interceptors;
@@ -66,6 +67,11 @@ public static class YafDbContextServiceCollectionExtensions
     /// <c>Persistence:DisableRowLevelSecurity</c> as an unsafe option with
     /// <see cref="YafApplicationServiceCollectionExtensions.AddYafUnsafeOption"/>: outside Development a host that turns it on without
     /// listing it in <c>Security:AcknowledgedUnsafe</c> does not start.
+    /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IAuditDbContext"/> it registers <see cref="AuditOptions"/> the same way, from the section
+    /// <c>Audit</c>; an <c>Audit:SealLagThreshold</c> or <c>Audit:SealInterval</c> that is not a positive time span fails startup. For another
+    /// context it registers no audit setting.
     /// </para>
     /// <para>
     /// It calls <see cref="YafInfrastructureServiceCollectionExtensions.AddYafInfrastructure"/>, so the service records security events to
@@ -129,6 +135,7 @@ public static class YafDbContextServiceCollectionExtensions
             timeout: TimeSpan.FromSeconds(2),
             typeof(TContext));
         ProtectionRegistration.Add<TContext>(services);
+        AuditRegistration.Add<TContext>(services);
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();

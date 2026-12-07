@@ -1,3 +1,5 @@
+Audit:SealInterval | TimeSpan | 00:00:05 | -
+Audit:SealLagThreshold | TimeSpan | 00:01:00 | -
 Auth:Jwt:Algorithms | list of string | [RS256, ES256, PS256] | -
 Auth:Jwt:Audiences | list of string | [] | -
 Auth:Jwt:Authority | Uri | - | -

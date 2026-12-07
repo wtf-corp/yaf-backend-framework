@@ -7,6 +7,15 @@ Every configuration key the YAF packages read, by section. A key here is a publi
 A `[SecretData]` key never shows a default and has no value in a committed file. A fixed key is read once at startup; a reloadable one takes a changed value while the process runs.
 `<name>` stands for the name of an entry, such as a provider's name.
 
+## `Audit`
+
+`YAF.Persistence.EfCore.Audit.AuditOptions` in `YAF.Persistence.EfCore`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Audit:SealInterval` | TimeSpan | `00:00:05` | no | no | no | Gets or sets how long the sealer waits between two runs (key `Audit:SealInterval`). The default is 5 seconds; a value that is not a positive time span of at most 49.17:02:47 fails startup. |
+| `Audit:SealLagThreshold` | TimeSpan | `00:01:00` | no | no | no | Gets or sets how old the oldest unsealed audit row may be (key `Audit:SealLagThreshold`, a time span such as `00:01:00`). Beyond it readiness is degraded and the security event `audit.seal_lag` is recorded. The default is 1 minute; a value that is not a positive time span of at most 49.17:02:47 fails startup. |
+
 ## `Auth:Jwt`
 
 `YAF.Http.Authentication.JwtAuthOptions` in `YAF.Http`, fixed at startup.
