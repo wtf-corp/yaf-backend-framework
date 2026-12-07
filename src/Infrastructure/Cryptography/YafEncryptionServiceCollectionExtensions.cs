@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using YAF.Application;
 using YAF.Application.Configuration;
 using YAF.Application.Security.Protection;
 
@@ -10,6 +12,7 @@ namespace YAF.Infrastructure.Cryptography;
 public static class YafEncryptionServiceCollectionExtensions
 {
     private const string Section = "Encryption";
+    private const string MigratorWorker = "YAF.Persistence.EfCore.Migrator.MigratorWorker`1";
 
     /// <summary>
     /// Registers <see cref="EncryptionOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the
@@ -23,6 +26,14 @@ public static class YafEncryptionServiceCollectionExtensions
     /// A host does not start, and the failure names the key, when a key of <c>Encryption:Keys</c> is not base64, when a key id is not
     /// <c>[a-z0-9-]{1,32}</c>, or when <c>Encryption:KeyProvider</c> names a key under which no package registered an
     /// <see cref="IKeyProvider"/>: reference that provider's package and call its <c>Add</c> method.
+    /// </para>
+    /// <para>
+    /// Each ring a registered component needs (<see cref="KeyPurposeServiceCollectionExtensions.AddYafKeyPurpose"/>) must have a current key of
+    /// 256 bits, and no two of those rings may hold the same key material; otherwise the host does not start, and the failure names
+    /// <c>Encryption:Current:&lt;purpose&gt;</c> or the key. In Development a ring without a current key gets a random key for the process
+    /// when <c>Encryption:AllowEphemeralKey</c> is <see langword="true"/>, with a startup warning (event <c>EphemeralKeyGenerated</c>);
+    /// <c>Encryption:AllowEphemeralKey</c> is an unsafe option, refused outside Development unless <c>Security:AcknowledgedUnsafe</c> lists
+    /// it, and even then no ring gets a random key there. A host that runs the migrator worker requires no ring, since it never encrypts.
     /// </para>
     /// <para><c>AddYafInfrastructure</c> calls it.</para>
     /// </remarks>
@@ -43,6 +54,23 @@ public static class YafEncryptionServiceCollectionExtensions
         services.TryAddKeyedSingleton<IKeyProvider, ConfigurationKeyProvider>(ConfigurationKeyProvider.Key);
         services.TryAddSingleton<IKeyProvider>(provider =>
             provider.GetRequiredKeyedService<IKeyProvider>(provider.GetRequiredService<IOptions<EncryptionOptions>>().Value.KeyProvider));
+        services.AddYafUnsafeOption(
+            $"{Section}:{nameof(EncryptionOptions.AllowEphemeralKey)}",
+            "Gives a ring that has no current key a random key for the process in Development, so values it protects cannot be read by another "
+            + "process; outside Development a ring without a usable key still fails the start.");
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(KeyRingStartupCheck)))
+        {
+            // The descriptors are read once the container is built, when every hosted service is registered.
+            services.AddSingleton(provider => new KeyRingStartupCheck(provider, services.Any(IsMigratorWorker)));
+            services.AddSingleton<IStartupCheck>(provider => provider.GetRequiredService<KeyRingStartupCheck>());
+        }
+
         return services;
     }
+
+    // MigratorWorker<TDbContext> of YAF.Persistence.EfCore, which references this package and so cannot be named here.
+    private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
+        descriptor.ServiceType == typeof(IHostedService)
+        && descriptor is { IsKeyedService: false, ImplementationType: { IsGenericType: true } type }
+        && type.GetGenericTypeDefinition().FullName == MigratorWorker;
 }

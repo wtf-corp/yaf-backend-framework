@@ -14,4 +14,5 @@ Every switch is named `Allow…` or `Disable…` and is `false` by default. Outs
 
 | Key | What it weakens |
 |---|---|
+| `Encryption:AllowEphemeralKey` | Gives a ring that has no current key a random key for the process in Development, so values it protects cannot be read by another process; outside Development a ring without a usable key still fails the start. |
 | `Persistence:DisableRowLevelSecurity` | Serves a database whose tenant-owned tables have no row-level security policy: the migrator warns about such a table instead of refusing to finish, so only the query filters isolate its tenants. |

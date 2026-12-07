@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
+using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 using Xunit;
@@ -24,7 +25,8 @@ namespace YAF.Testing.Integration.Security;
 /// <remarks>
 /// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}"/> refuses Production, so each test starts the app of
 /// <typeparamref name="TEntryPoint"/> in a plain <see cref="WebApplicationFactory{TEntryPoint}"/> of its own, in Production, with the
-/// app's own services and no test double. Each host gets a generated <c>Redaction:Hmac:Key</c>, and, unless the test removes it, an
+/// app's own services and no test double. Each host gets a generated <c>Redaction:Hmac:Key</c>, a generated current key for the ring of
+/// every purpose of <see cref="KeyPurposes.All"/>, and, unless the test removes it, an
 /// <see cref="IPrivilegeSource"/> that grants nothing when the app registers none, so that it gets past <c>UseYafHttp</c> to the startup
 /// checks. The unsafe options are the keys of the app's <see cref="UnsafeOptionsRegistry"/>. A test asserts the failure that names the key
 /// or the extension point: an <see cref="OptionsValidationException"/>, or an <see cref="AggregateException"/> holding one, for an unsafe
@@ -141,7 +143,8 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
     private static YafAssertionException Failure(string message, Exception? thrown) =>
         thrown is null ? new YafAssertionException(message) : new YafAssertionException(message, thrown);
 
-    // The app in Production, with a generated redaction key, and with the stand-in privilege source or without any.
+    // The app in Production, with a generated redaction key and a generated key for every ring, and with the stand-in privilege source or
+    // without any.
     private sealed class ProductionApp(IEnumerable<KeyValuePair<string, string?>> settings, bool privilegeSource) : WebApplicationFactory<TEntryPoint>
     {
         public List<string>? UnsafeOptions { get; private set; }
@@ -154,6 +157,11 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
             [
                 KeyValuePair.Create<string, string?>("Redaction:Hmac:KeyId", "1"),
                 KeyValuePair.Create<string, string?>("Redaction:Hmac:Key", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+                .. KeyPurposes.All.SelectMany(purpose => new[]
+                {
+                    KeyValuePair.Create<string, string?>($"Encryption:Keys:{purpose}:startup-guards", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+                    KeyValuePair.Create<string, string?>($"Encryption:Current:{purpose}", "startup-guards"),
+                }),
                 .. settings,
             ]));
             builder.ConfigureTestServices(services =>
