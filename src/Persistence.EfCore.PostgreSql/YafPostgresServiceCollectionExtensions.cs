@@ -31,7 +31,10 @@ public static class YafPostgresServiceCollectionExtensions
     /// same credentials, which needs <c>CREATEDB</c> on that role, and migrates under a session advisory lock keyed by the database and
     /// context names, so that migrators started together apply each migration once. Then it grants the role named by
     /// <c>Postgres:Roles:&lt;connectionName&gt;:Runtime</c> <c>USAGE</c> on the model's schemas and <c>SELECT, INSERT, UPDATE, DELETE</c> on
-    /// their tables, and the same as default privileges for the tables its role creates there later. It creates no role.
+    /// their tables, and the same as default privileges for the tables its role creates there later. When
+    /// <c>Postgres:Roles:&lt;connectionName&gt;:Maintenance</c> names a role, it grants that role <c>CONNECT</c>, <c>USAGE</c> on the schemas
+    /// and <c>EXECUTE</c> on the partition functions <c>yaf_create_month</c> and <c>yaf_drop_month</c>, and nothing else; without that key it
+    /// grants the maintenance role nothing. It creates no role.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -51,7 +54,9 @@ public static class YafPostgresServiceCollectionExtensions
     /// <para>
     /// The migrator throws <see cref="InvalidOperationException"/> naming the key when the migrator's connection string or the runtime
     /// role's key is missing, or when, outside Development, the migrator's connection string does not set <c>SSL Mode=VerifyFull</c>; it
-    /// checks before it connects, and Development allows any SSL mode there too. It throws
+    /// checks before it connects, and Development allows any SSL mode there too. It throws naming
+    /// <c>Postgres:Roles:&lt;connectionName&gt;:Maintenance</c> when that role does not exist, is a superuser, has <c>BYPASSRLS</c>, owns a
+    /// table or has a privilege on a table of the model. It throws
     /// naming the database and <c>CREATEDB</c> when the database is missing and its role may not create it. A service that does not migrate
     /// needs no migrator connection string: nothing checks it at startup. With
     /// <see cref="PersistenceOptions.DisableRowLevelSecurity"/> on, the migrator logs a warning naming a tenant-owned table without
@@ -88,6 +93,7 @@ public static class YafPostgresServiceCollectionExtensions
             services.GetRequiredService<IServiceScopeFactory>(),
             configuration.GetConnectionString($"{connectionName}-migrator"),
             configuration[$"Postgres:Roles:{connectionName}:Runtime"],
+            configuration[$"Postgres:Roles:{connectionName}:Maintenance"],
             services.GetRequiredService<TimeProvider>(),
             connectionName,
             development,
