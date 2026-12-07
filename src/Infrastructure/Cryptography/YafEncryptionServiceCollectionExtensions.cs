@@ -19,7 +19,10 @@ public static class YafEncryptionServiceCollectionExtensions
     /// section <c>Encryption</c>; the key provider <c>configuration</c> as a keyed <see cref="IKeyProvider"/>, which reads the rings from
     /// <c>Encryption:Keys:&lt;purpose&gt;:&lt;id&gt;</c> and <c>Encryption:Current:&lt;purpose&gt;</c>; and an <see cref="IKeyProvider"/>
     /// that is the keyed provider named by <c>Encryption:KeyProvider</c>. An <see cref="IKeyProvider"/> the host registered first is kept.
-    /// Calling it again registers nothing twice.
+    /// It also registers the <c>yaf1</c> <see cref="ICryptoSuite"/> and the scoped <see cref="IKeyRing"/> that protects, unprotects and hashes
+    /// with the rings of that provider; the key ring records <c>crypto.key_missing</c> and <c>crypto.decrypt_failed</c> through the
+    /// <see cref="YAF.Application.Security.ISecurityEventRecorder"/> and counts <c>yaf.crypto.operations</c> by purpose. Calling it again
+    /// registers nothing twice.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -54,6 +57,9 @@ public static class YafEncryptionServiceCollectionExtensions
         services.TryAddKeyedSingleton<IKeyProvider, ConfigurationKeyProvider>(ConfigurationKeyProvider.Key);
         services.TryAddSingleton<IKeyProvider>(provider =>
             provider.GetRequiredKeyedService<IKeyProvider>(provider.GetRequiredService<IOptions<EncryptionOptions>>().Value.KeyProvider));
+        services.TryAddSingleton<ICryptoSuite, Yaf1CryptoSuite>();
+        services.TryAddSingleton<KeyRing.Rings>();
+        services.TryAddScoped<IKeyRing, KeyRing>();
         services.AddYafUnsafeOption(
             $"{Section}:{nameof(EncryptionOptions.AllowEphemeralKey)}",
             "Gives a ring that has no current key a random key for the process in Development, so values it protects cannot be read by another "
