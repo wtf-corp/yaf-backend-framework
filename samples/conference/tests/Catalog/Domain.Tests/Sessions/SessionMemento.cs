@@ -32,4 +32,8 @@ internal sealed class SessionMemento : Session.IMemento
     public Money Price { get; set; } = null!;
 
     public Period? Schedule { get; set; }
+
+    public IList<Speaker.IMemento> Speakers { get; } = [];
+
+    public Speaker.IMemento NewSpeaker() => new SpeakerMemento();
 }

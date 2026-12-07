@@ -9,6 +9,11 @@ namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Persistence;
 // The catalog's model as dotnet ef builds it, through the design-time factory; building it opens no connection (05 §1–2).
 public sealed class CatalogModelTests
 {
+    // The members of a speaker's memento with no column of their own: the encrypted ones are stored as …Protected (and …Hash when
+    // searchable), and IsErased is not mapped (05 §6).
+    private static readonly string[] s_protectedOrUnmapped =
+        [nameof(Speaker.IMemento.Email), nameof(Speaker.IMemento.GivenName), nameof(Speaker.IMemento.IsErased)];
+
     [Fact]
     public void Sessions_MapsEveryMementoMember()
     {
@@ -19,7 +24,22 @@ public sealed class CatalogModelTests
         sessions.GetTableName().Should().Be("sessions");
         sessions.GetProperties().Select(member => member.Name)
             .Concat(sessions.GetComplexProperties().Select(member => member.Name))
+            .Concat(sessions.GetNavigations().Select(CollectionOf<Session.IMemento>))
             .Should().Contain(MembersOf<Session.IMemento>());
+    }
+
+    [Fact]
+    public void Speakers_MapsEveryMementoMember()
+    {
+        using var context = new CatalogDbContextFactory().CreateDbContext([]);
+
+        var speakers = context.Model.FindEntityType(typeof(SpeakerData))!;
+
+        speakers.GetTableName().Should().Be("speakers");
+        speakers.GetProperties().Select(member => member.Name)
+            .Should().Contain(MembersOf<Speaker.IMemento>().Except(s_protectedOrUnmapped))
+            .And.Contain(["EmailProtected", "EmailHash", "GivenNameProtected"])
+            .And.NotContain(s_protectedOrUnmapped);
     }
 
     [Fact]
@@ -34,6 +54,13 @@ public sealed class CatalogModelTests
 
     private static IEnumerable<string> MembersOf<TMemento>() =>
         typeof(TMemento).GetInterfaces().Prepend(typeof(TMemento)).SelectMany(contract => contract.GetProperties()).Select(member => member.Name);
+
+    // The member of a memento that holds the collection a navigation maps: the one whose items the navigation's data class implements.
+    private static string CollectionOf<TMemento>(INavigation navigation) =>
+        typeof(TMemento).GetProperties()
+            .Single(member => member.PropertyType.IsGenericType
+                && member.PropertyType.GetGenericArguments()[0].IsAssignableFrom(navigation.TargetEntityType.ClrType))
+            .Name;
 
     // The properties of a type and, recursively, of its complex properties' types.
     private static IEnumerable<IProperty> PropertiesOf(ITypeBase type) =>

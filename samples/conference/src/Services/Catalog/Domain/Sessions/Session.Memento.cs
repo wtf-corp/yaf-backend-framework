@@ -8,8 +8,8 @@ namespace YAF.Samples.Conference.Catalog.Domain.Sessions;
 public sealed partial class Session
 {
     /// <summary>
-    /// The stored state of a session, implemented by the data class of the service's infrastructure. It holds no personal data, so it
-    /// names no data subject.
+    /// The stored state of a session, implemented by the data class of the service's infrastructure. It holds no personal data of its own,
+    /// so it names no data subject; each speaker is the data subject of its own memento.
     /// </summary>
     public interface IMemento : IAggregateMemento
     {
@@ -31,6 +31,13 @@ public sealed partial class Session
 
         /// <summary>Gets or sets when the session takes place, or <see langword="null"/> while it is not scheduled.</summary>
         Period? Schedule { get; set; }
+
+        /// <summary>Gets the speakers' stored states, in the order the speakers were added.</summary>
+        IList<Speaker.IMemento> Speakers { get; }
+
+        /// <summary>Creates an empty stored state for a speaker the session does not have yet.</summary>
+        /// <returns>The new speaker's stored state.</returns>
+        Speaker.IMemento NewSpeaker();
     }
 
     /// <inheritdoc />
@@ -43,6 +50,7 @@ public sealed partial class Session
         memento.Format = Format;
         memento.Price = Price;
         memento.Schedule = Schedule;
+        MementoCollections.Sync(memento.Speakers, _speakers, memento.NewSpeaker);
     }
 
     /// <inheritdoc />
@@ -55,5 +63,6 @@ public sealed partial class Session
         Format = memento.Format;
         Price = memento.Price;
         Schedule = memento.Schedule;
+        _speakers.AddRange(memento.Speakers.Select(Speaker.Restore));
     }
 }

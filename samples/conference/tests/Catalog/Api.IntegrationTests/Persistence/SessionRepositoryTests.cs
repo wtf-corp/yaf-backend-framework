@@ -40,4 +40,25 @@ public sealed class SessionRepositoryTests(CatalogApiHost app)
         found.Should().BeEquivalentTo(new { session.Id, session.Title, session.Capacity, session.Status, session.Format, session.Price, session.Schedule });
     }
     #endregion
+
+    // The speakers' clear members come back; the encrypted ones need the repository's protection (plan 0023, T28), which T63 proves.
+    [Fact]
+    public async Task Add_ThenFind_RestoresTheSpeakersAsync()
+    {
+        var email = EmailAddress.Create("speaker-0001@example.test").ShouldSucceed();
+        var price = new Money(49m, Currency.FromCode("EUR").ShouldSucceed());
+        var session = Session.Create(SessionId.New(), "Domain modelling", 30, SessionFormat.Talk, price).ShouldSucceed();
+        session.AddSpeaker(SpeakerId.New(), email, "Given-0001", "Family-0001").ShouldSucceed();
+        await app.SeedAsync(_tenant, _organiser, async services =>
+        {
+            await services.GetRequiredService<ISessionRepository>().AddAsync(session, _ct).ConfigureAwait(true);
+            await services.GetRequiredService<CatalogDbContext>().SaveChangesAsync(_ct).ConfigureAwait(true);
+        }).ConfigureAwait(true);
+        Session? found = null;
+
+        await app.SeedAsync(_tenant, _organiser, async services =>
+            found = await services.GetRequiredService<ISessionRepository>().FindAsync(session.Id, _ct).ConfigureAwait(true)).ConfigureAwait(true);
+
+        found!.Speakers.Should().ContainSingle().Which.Should().BeEquivalentTo(new { session.Speakers[0].Id, session.Speakers[0].FamilyName });
+    }
 }

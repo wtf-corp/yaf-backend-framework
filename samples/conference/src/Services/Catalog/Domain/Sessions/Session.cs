@@ -10,10 +10,15 @@ namespace YAF.Samples.Conference.Catalog.Domain.Sessions;
 /// <summary>A session of a conference that people register for. It starts as a <see cref="SessionStatus.Draft"/>.</summary>
 public sealed partial class Session : AggregateRoot<SessionId, Session, Session.IMemento>, IOriginator<Session, Session.IMemento>
 {
+    private readonly List<Speaker> _speakers = [];
+
     private Session(SessionId id)
         : base(id)
     {
     }
+
+    /// <summary>Gets the speakers, in the order they were added.</summary>
+    public IReadOnlyList<Speaker> Speakers => _speakers;
 
     /// <summary>Creates a draft session and raises <see cref="SessionCreated"/>.</summary>
     /// <param name="id">The new session's id, from <see cref="SessionId.New"/>.</param>
@@ -67,6 +72,36 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
 
         Status = SessionStatus.Published;
         Raise(new SessionPublished(Id));
+        return Result.Success();
+    }
+
+    /// <summary>Adds a speaker after the ones the session has. It raises no event.</summary>
+    /// <param name="id">The new speaker's id, from <see cref="SpeakerId.New"/>.</param>
+    /// <param name="email">The speaker's email address; no other speaker of the session may have it.</param>
+    /// <param name="givenName">The given name.</param>
+    /// <param name="familyName">The family name.</param>
+    /// <returns>
+    /// Success, or the error <see cref="Errors.SpeakerDuplicate"/> when a speaker has <paramref name="email"/>, or
+    /// <see cref="Errors.SpeakerLimitExceeded"/> when the session has as many speakers as its format takes.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="email"/>, <paramref name="givenName"/> or <paramref name="familyName"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is the default of its type.</exception>
+    public Result AddSpeaker(SpeakerId id, EmailAddress email, string givenName, string familyName)
+    {
+        var speaker = Speaker.Create(id, email, givenName, familyName);
+        if (_speakers.Exists(other => other.Email == email))
+        {
+            return Errors.SpeakerDuplicate;
+        }
+
+        if (_speakers.Count >= Format.MaxSpeakers)
+        {
+            return Errors.SpeakerLimitExceeded;
+        }
+
+        _speakers.Add(speaker);
         return Result.Success();
     }
 
