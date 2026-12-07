@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Configuration;
 
@@ -21,4 +22,12 @@ internal static class AuditRegistration
 
         return services;
     }
+
+    /// <summary>
+    /// The interceptors of the audit trail for a context, appended by <c>AddYafDbContext</c> after its stamping, tenant and versioning
+    /// interceptors: the <see cref="AuditInterceptor"/> for a context that implements <see cref="IAuditDbContext"/>, none for another.
+    /// </summary>
+    public static IEnumerable<IInterceptor> Interceptors<TContext>(IYafDbContextServices services)
+        where TContext : YafDbContext
+        => typeof(IAuditDbContext).IsAssignableFrom(typeof(TContext)) ? [new AuditInterceptor(services)] : [];
 }
