@@ -11,6 +11,7 @@ using YAF.Application.Configuration;
 using YAF.Application.Security.Protection;
 using YAF.Application.Telemetry;
 using YAF.Infrastructure.Cryptography;
+using YAF.Testing;
 
 namespace Infrastructure.Tests.Cryptography;
 
@@ -18,6 +19,7 @@ namespace Infrastructure.Tests.Cryptography;
 public sealed class KeyRingStartupCheckTests
 {
     [Fact]
+    [Control("S3")]
     public async Task Production_RequiredRingWithoutCurrentKey_FailsNamingTheKey()
     {
         var key = Key();
@@ -31,6 +33,7 @@ public sealed class KeyRingStartupCheckTests
     }
 
     [Fact]
+    [Control("S3")]
     public async Task Production_CurrentKeyNot256Bits_Fails()
     {
         var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
@@ -48,6 +51,7 @@ public sealed class KeyRingStartupCheckTests
     }
 
     [Fact]
+    [Control("S3")]
     public async Task Production_TwoPurposesShareAKey_Fails()
     {
         var key = Key();
@@ -108,6 +112,7 @@ public sealed class KeyRingStartupCheckTests
     }
 
     [Fact]
+    [Control("S3")]
     public async Task Development_NoKeyAndEphemeralNotAllowed_Fails()
     {
         using var host = Host(Environments.Development, [KeyPurposes.Encryption]);
@@ -119,6 +124,7 @@ public sealed class KeyRingStartupCheckTests
     }
 
     [Fact]
+    [Control("S3")]
     public async Task Production_EphemeralAllowedAndAcknowledged_StillRequiresAKey()
     {
         using var host = Host(
@@ -165,6 +171,7 @@ public sealed class KeyRingStartupCheckTests
     }
 
     [Fact]
+    [Control("S3")]
     public async Task AllowEphemeralKey_IsAnUnsafeOption()
     {
         var services = new ServiceCollection().AddYafEncryption();
