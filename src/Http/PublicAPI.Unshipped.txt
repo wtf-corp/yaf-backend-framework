@@ -1,4 +1,8 @@
 #nullable enable
+YAF.Http.Authentication.ApiKeyAuthOptions
+YAF.Http.Authentication.ApiKeyAuthOptions.ApiKeyAuthOptions() -> void
+YAF.Http.Authentication.ApiKeyAuthOptions.Enabled.get -> bool
+YAF.Http.Authentication.ApiKeyAuthOptions.Enabled.set -> void
 YAF.Http.Authentication.ApiKeys
 YAF.Http.Authentication.ApiKeys.ApiKeys(YAF.Application.Security.Protection.IKeyRing! keyRing) -> void
 YAF.Http.Authentication.ApiKeys.Create(YAF.Application.Context.Principal! owner, System.DateTimeOffset expiresAt) -> YAF.Http.Authentication.CreatedApiKey!
@@ -17,6 +21,8 @@ YAF.Http.Authentication.ExternalIdentity.Issuer.get -> string!
 YAF.Http.Authentication.ExternalIdentity.Issuer.init -> void
 YAF.Http.Authentication.ExternalIdentity.Subject.get -> string!
 YAF.Http.Authentication.ExternalIdentity.Subject.init -> void
+YAF.Http.Authentication.IApiKeyStore
+YAF.Http.Authentication.IApiKeyStore.FindAsync(string! keyId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Http.Authentication.StoredApiKey?>
 YAF.Http.Authentication.IUserIdResolver
 YAF.Http.Authentication.IUserIdResolver.ResolveAsync(YAF.Http.Authentication.ExternalIdentity! identity, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Ids.UserId?>
 YAF.Http.Authentication.JwtAuthOptions
