@@ -23,6 +23,106 @@ YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.Fin
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.ListAsync(YAF.Domain.Specifications.Specification<TMemento>! specification, YAF.Persistence.EfCore.Paging.Page page, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<TAggregate!>!>
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.RemoveAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.UpdateAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Persistence.EfCore.Audit.AuditAnchorRow
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.AnchoredAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.AnchoredAt.set -> void
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.AuditAnchorRow() -> void
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.Hash.get -> string!
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.Hash.set -> void
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.Id.set -> void
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.Sequence.get -> long
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.Sequence.set -> void
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditAnchorRow.TenantId.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.AuditCheckpointRow() -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.Id.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.KeyId.get -> string!
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.KeyId.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.LastHash.get -> string!
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.LastHash.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.LastSequence.get -> long
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.LastSequence.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.Month.get -> System.DateOnly
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.Month.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.RowCount.get -> long
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.RowCount.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.Signature.get -> string!
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.Signature.set -> void
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditCheckpointRow.TenantId.set -> void
+YAF.Persistence.EfCore.Audit.AuditedAttribute
+YAF.Persistence.EfCore.Audit.AuditedAttribute.AuditedAttribute() -> void
+YAF.Persistence.EfCore.Audit.AuditOptions
+YAF.Persistence.EfCore.Audit.AuditOptions.AuditOptions() -> void
+YAF.Persistence.EfCore.Audit.AuditOptions.SealInterval.get -> System.TimeSpan
+YAF.Persistence.EfCore.Audit.AuditOptions.SealInterval.set -> void
+YAF.Persistence.EfCore.Audit.AuditOptions.SealLagThreshold.get -> System.TimeSpan
+YAF.Persistence.EfCore.Audit.AuditOptions.SealLagThreshold.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow
+YAF.Persistence.EfCore.Audit.AuditRow.Actor.get -> string!
+YAF.Persistence.EfCore.Audit.AuditRow.Actor.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.AuditRow() -> void
+YAF.Persistence.EfCore.Audit.AuditRow.Changes.get -> string!
+YAF.Persistence.EfCore.Audit.AuditRow.Changes.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.CorrelationId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditRow.CorrelationId.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.Entity.get -> string!
+YAF.Persistence.EfCore.Audit.AuditRow.Entity.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.EntityId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditRow.EntityId.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditRow.Id.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.Initiator.get -> string?
+YAF.Persistence.EfCore.Audit.AuditRow.Initiator.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.OccurredAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Audit.AuditRow.OccurredAt.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.Operation.get -> string!
+YAF.Persistence.EfCore.Audit.AuditRow.Operation.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.Origin.get -> string!
+YAF.Persistence.EfCore.Audit.AuditRow.Origin.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditRow.TenantId.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.TraceId.get -> string?
+YAF.Persistence.EfCore.Audit.AuditRow.TraceId.set -> void
+YAF.Persistence.EfCore.Audit.AuditRow.XactId.get -> long
+YAF.Persistence.EfCore.Audit.AuditRow.XactId.set -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow
+YAF.Persistence.EfCore.Audit.AuditSealRow.AuditId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditSealRow.AuditId.set -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow.AuditSealRow() -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow.Hash.get -> string!
+YAF.Persistence.EfCore.Audit.AuditSealRow.Hash.set -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow.OccurredAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Audit.AuditSealRow.OccurredAt.set -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow.PrevHash.get -> string!
+YAF.Persistence.EfCore.Audit.AuditSealRow.PrevHash.set -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow.Sequence.get -> long
+YAF.Persistence.EfCore.Audit.AuditSealRow.Sequence.set -> void
+YAF.Persistence.EfCore.Audit.AuditSealRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Audit.AuditSealRow.TenantId.set -> void
+YAF.Persistence.EfCore.Audit.IAuditAnchor
+YAF.Persistence.EfCore.Audit.IAuditAnchor.AnchorAsync(YAF.Core.Ids.TenantId tenant, long sequence, string! hash, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Persistence.EfCore.Audit.IAuditChainVerifier
+YAF.Persistence.EfCore.Audit.IAuditChainVerifier.VerifyAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
+YAF.Persistence.EfCore.Audit.IAuditCheckpoints
+YAF.Persistence.EfCore.Audit.IAuditCheckpoints.WriteAsync(System.DateOnly month, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Persistence.EfCore.Audit.IAuditDbContext
+YAF.Persistence.EfCore.Audit.IAuditDbContext.AuditAnchors.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Audit.AuditAnchorRow!>!
+YAF.Persistence.EfCore.Audit.IAuditDbContext.AuditCheckpoints.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Audit.AuditCheckpointRow!>!
+YAF.Persistence.EfCore.Audit.IAuditDbContext.AuditRows.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Audit.AuditRow!>!
+YAF.Persistence.EfCore.Audit.IAuditDbContext.AuditSeals.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Audit.AuditSealRow!>!
+YAF.Persistence.EfCore.Audit.IAuditRowSource
+YAF.Persistence.EfCore.Audit.IAuditRowSource.NextBatchAsync(int maxRows, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<YAF.Persistence.EfCore.Audit.AuditRow!>!>!
+YAF.Persistence.EfCore.Audit.IAuditSealer
+YAF.Persistence.EfCore.Audit.IAuditSealer.SealAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<int>!
+YAF.Persistence.EfCore.Audit.NotAuditedAttribute
+YAF.Persistence.EfCore.Audit.NotAuditedAttribute.NotAuditedAttribute(string! reason) -> void
+YAF.Persistence.EfCore.Audit.NotAuditedAttribute.Reason.get -> string!
 YAF.Persistence.EfCore.Conventions.EnumerationConverter<TEnumeration>
 YAF.Persistence.EfCore.Conventions.EnumerationConverter<TEnumeration>.EnumerationConverter() -> void
 YAF.Persistence.EfCore.Conventions.TypedIdConverter<TId>

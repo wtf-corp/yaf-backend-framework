@@ -8,6 +8,7 @@ using YAF.Http;
 using YAF.Http.Logging;
 using YAF.Infrastructure;
 using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.PostgreSql;
 
 namespace YAF.Compliance;
@@ -51,7 +52,17 @@ internal static class ReferenceHost
         return builder.Services;
     }
 
-    // The context AddYafPostgres needs a type for; it is never created.
+    // The context AddYafPostgres needs a type for; it is never created. It opts in to the audit trail, so that the settings registered only
+    // for an audit context are listed.
     private sealed class ReferenceDbContext(DbContextOptions<ReferenceDbContext> options, IYafDbContextServices services)
-        : YafDbContext(options, services);
+        : YafDbContext(options, services), IAuditDbContext
+    {
+        public DbSet<AuditRow> AuditRows => Set<AuditRow>();
+
+        public DbSet<AuditSealRow> AuditSeals => Set<AuditSealRow>();
+
+        public DbSet<AuditCheckpointRow> AuditCheckpoints => Set<AuditCheckpointRow>();
+
+        public DbSet<AuditAnchorRow> AuditAnchors => Set<AuditAnchorRow>();
+    }
 }
