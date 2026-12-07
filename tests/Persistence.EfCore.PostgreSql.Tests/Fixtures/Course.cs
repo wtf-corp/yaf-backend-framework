@@ -41,6 +41,7 @@ internal sealed class Course : AggregateRoot<CourseId, Course, Course.IMemento>,
     {
     }
 
+    [NoDataSubject("a course's contacts are a test fixture's synthetic addresses, not one person's data")]
     internal interface IMemento : IAggregateMemento
     {
         [PublicData]
@@ -55,7 +56,9 @@ internal sealed class Course : AggregateRoot<CourseId, Course, Course.IMemento>,
         CourseFormat? AlternativeFormat { get; set; }
         Currency Currency { get; set; }
         Currency? SettlementCurrency { get; set; }
+        [StoredInClear("the test model keeps testing the converter of the plain EmailAddress column")]
         EmailAddress Contact { get; set; }
+        [StoredInClear("the test model keeps testing the converter of the plain nullable EmailAddress column")]
         EmailAddress? DeputyContact { get; set; }
         Percentage Discount { get; set; }
         Percentage? EarlyDiscount { get; set; }

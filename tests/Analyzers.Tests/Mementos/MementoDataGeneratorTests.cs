@@ -10,6 +10,7 @@ public sealed class MementoDataGeneratorTests
 {
     private const string Usings = """
         using System;
+        using YAF.Core.Classification;
         using YAF.Core.Ids;
         using YAF.Domain;
         using YAF.Domain.Mementos;
@@ -122,6 +123,7 @@ public sealed class MementoDataGeneratorTests
                     SessionStatus Status { get; set; }
                     SessionFormat Format { get; set; }
                     Money Price { get; set; }
+                    [StoredInClear("a plain column, so that the type is kept; the protected shape is ProtectedStorageGeneratorTests'")]
                     EmailAddress Contact { get; set; }
                     DateTimeOffset StartsAt { get; set; }
                 }
