@@ -122,3 +122,7 @@ YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.StartupG
 YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.EachUnsafeOptionOnFailsNamingIt() -> void
 YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.EachRequiredExtensionPointMissingFailsNamingIt() -> void
 YAF.Testing.Integration.Security.StartupGuards<TEntryPoint, TDbContext>.AcknowledgedUnsafeOptionsFailNothingNamingThem() -> void
+YAF.Testing.Integration.YafTestDatabase.MaintenanceConnectionString.get -> string?
+YAF.Testing.Integration.YafTestDatabase.MaintenanceConnectionString.init -> void
+YAF.Testing.Integration.YafTestDatabase.MaintenanceRole.get -> string?
+YAF.Testing.Integration.YafTestDatabase.MaintenanceRole.init -> void

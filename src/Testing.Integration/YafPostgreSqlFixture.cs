@@ -58,14 +58,15 @@ public sealed class YafPostgreSqlFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Creates a new, empty database in the container with two login roles as in production (15 §3.2): a migrator that owns the database,
-    /// and a runtime role that may only connect. Neither is a superuser or has <c>BYPASSRLS</c>, <c>CREATEDB</c> or <c>CREATEROLE</c>.
+    /// Creates a new, empty database in the container with three login roles as in production (15 §3.2, 05 §4): a migrator that owns the
+    /// database, and a runtime and a maintenance role that may only connect. None is a superuser or has <c>BYPASSRLS</c>, <c>CREATEDB</c>
+    /// or <c>CREATEROLE</c>.
     /// </summary>
     /// <param name="name">The database name, under the rules of <see cref="CreateDatabaseAsync"/>. The roles are named after it with the
-    /// suffixes <c>_migrator</c> and <c>_runtime</c>; a role name that would exceed 63 bytes keeps its first 54 characters and ends in a hash
-    /// of the whole.</param>
-    /// <returns>The connection strings of the database as each role, with passwords generated for this call, and the runtime role's
-    /// name.</returns>
+    /// suffixes <c>_migrator</c>, <c>_runtime</c> and <c>_maintenance</c>; a role name that would exceed 63 bytes keeps its first 54
+    /// characters and ends in a hash of the whole.</param>
+    /// <returns>The connection strings of the database as each role, with passwords generated for this call, and the names of the runtime
+    /// and maintenance roles.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty, longer than 63 characters or has another character.</exception>
     /// <exception cref="InvalidOperationException">PostgreSQL refused to create the database or a role, for example because the name is
     /// taken; the message carries the server's error.</exception>
@@ -74,22 +75,30 @@ public sealed class YafPostgreSqlFixture : IAsyncLifetime
         ValidateName(name);
         var migrator = RoleName(name, "_migrator");
         var runtime = RoleName(name, "_runtime");
+        var maintenance = RoleName(name, "_maintenance");
         var migratorPassword = RandomNumberGenerator.GetHexString(32, lowercase: true);
         var runtimePassword = RandomNumberGenerator.GetHexString(32, lowercase: true);
+        var maintenancePassword = RandomNumberGenerator.GetHexString(32, lowercase: true);
 
-        // PUBLIC loses its default CONNECT and TEMPORARY on the database, so the runtime role has CONNECT and nothing else. Since
-        // PostgreSQL 15 only the database's owner may create in schema public.
+        // PUBLIC loses its default CONNECT and TEMPORARY on the database, so the runtime and maintenance roles have CONNECT and nothing
+        // else. Since PostgreSQL 15 only the database's owner may create in schema public.
         await RunScriptAsync(
             name,
             $"""
             CREATE ROLE "{migrator}" LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{migratorPassword}';
             CREATE ROLE "{runtime}" LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{runtimePassword}';
+            CREATE ROLE "{maintenance}" LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '{maintenancePassword}';
             CREATE DATABASE "{name}" OWNER "{migrator}";
             REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;
             GRANT CONNECT ON DATABASE "{name}" TO "{runtime}";
+            GRANT CONNECT ON DATABASE "{name}" TO "{maintenance}";
             """).ConfigureAwait(false);
 
-        return new YafTestDatabase(ConnectionStringFor(name, migrator, migratorPassword), ConnectionStringFor(name, runtime, runtimePassword), runtime);
+        return new YafTestDatabase(ConnectionStringFor(name, migrator, migratorPassword), ConnectionStringFor(name, runtime, runtimePassword), runtime)
+        {
+            MaintenanceConnectionString = ConnectionStringFor(name, maintenance, maintenancePassword),
+            MaintenanceRole = maintenance,
+        };
     }
 
     /// <summary>Starts the container. xUnit calls this once, before the first test that uses the fixture.</summary>
