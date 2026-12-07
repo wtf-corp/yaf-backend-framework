@@ -3,6 +3,7 @@ YAF.Http.Authentication.ApiKeyAuthOptions
 YAF.Http.Authentication.ApiKeyAuthOptions.ApiKeyAuthOptions() -> void
 YAF.Http.Authentication.ApiKeyAuthOptions.Enabled.get -> bool
 YAF.Http.Authentication.ApiKeyAuthOptions.Enabled.set -> void
+YAF.Http.Authentication.ApiKeyDefaults
 YAF.Http.Authentication.ApiKeys
 YAF.Http.Authentication.ApiKeys.ApiKeys(YAF.Application.Security.Protection.IKeyRing! keyRing) -> void
 YAF.Http.Authentication.ApiKeys.Create(YAF.Application.Context.Principal! owner, System.DateTimeOffset expiresAt) -> YAF.Http.Authentication.CreatedApiKey!
@@ -100,6 +101,7 @@ YAF.Http.ProblemDetailsOptions.TypeBaseUri.set -> void
 YAF.Http.YafHttpBuilder
 YAF.Http.YafHttpBuilder.AddAuthentication() -> YAF.Http.YafHttpBuilder!
 YAF.Http.YafHttpExtensions
+const YAF.Http.Authentication.ApiKeyDefaults.Scheme = "ApiKey" -> string!
 override YAF.Http.Authentication.CreatedApiKey.ToString() -> string!
 override YAF.Http.Authentication.ExternalIdentity.Equals(object? obj) -> bool
 override YAF.Http.Authentication.ExternalIdentity.GetHashCode() -> int
