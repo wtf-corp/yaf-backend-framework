@@ -15,6 +15,11 @@ namespace YAF.Analyzers.Mementos;
 /// </summary>
 /// <remarks>
 /// <para>
+/// A protected member (<see cref="ProtectedMembers"/>), <c>Email</c>, has the storage shape of 05 §6 instead: the mapped
+/// <c>string? EmailProtected</c> for the stored text, the mapped <c>string? EmailHash</c> when the member is <c>[Searchable]</c>, and
+/// <c>Email</c> with <c>[NotMapped]</c>, the clear value. <c>IDataSubjectOwnedMemento.IsErased</c> is <c>[NotMapped]</c> too.
+/// </para>
+/// <para>
 /// A child collection, <c>IList&lt;Seat.IMemento&gt; Seats { get; }</c>, becomes the mapped <c>List&lt;SeatData&gt; SeatRows</c> (the
 /// child entity's name and <c>Rows</c>; the member's name and <c>Rows</c> when another collection has the same child, or when the child
 /// interface is not nested in its entity) and an explicit implementation of <c>Seats</c> that is a view over the rows: adds and removes
@@ -87,6 +92,9 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
         }
 
         """;
+
+    // On a member no column holds: the clear value of a protected member, and the erased flag.
+    private const string NotMapped = "    [global::System.ComponentModel.DataAnnotations.Schema.NotMapped]\n";
 
     private static readonly SymbolDisplayFormat s_typeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -162,8 +170,21 @@ internal sealed class MementoDataGenerator : IIncrementalGenerator
             }
 
             // "\n" rather than AppendLine, so that the generated text is the same on every operating system.
+            var isProtected = ProtectedMembers.IsProtected(property);
+            if (isProtected)
+            {
+                properties.Append("    /// <summary>The stored text of <c>").Append(property.Name).Append("</c>, which EF Core maps.</summary>\n")
+                    .Append("    public string? ").Append(property.Name).Append("Protected { get; set; }\n");
+                if (ProtectedMembers.IsSearchable(property))
+                {
+                    properties.Append("    /// <summary>The lookup hash of <c>").Append(property.Name).Append("</c>, which EF Core maps.</summary>\n")
+                        .Append("    public string? ").Append(property.Name).Append("Hash { get; set; }\n");
+                }
+            }
+
             var initializer = property.Type.IsReferenceType && property.NullableAnnotation != NullableAnnotation.Annotated ? " = null!;" : string.Empty;
             properties.Append("    /// <inheritdoc/>\n")
+                .Append(isProtected || ProtectedMembers.IsErasedFlag(property) ? NotMapped : string.Empty)
                 .Append("    public ").Append(property.Type.ToDisplayString(s_typeFormat)).Append(' ').Append(property.Name)
                 .Append(" { get; set; }").Append(initializer).Append('\n');
         }
