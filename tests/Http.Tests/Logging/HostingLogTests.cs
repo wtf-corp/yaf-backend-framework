@@ -134,8 +134,51 @@ public sealed partial class HostingLogTests
         LogAssert.ContainsNo(logs, Email);
     }
 
+    // #1125 item 2: the selector matches a provider's rules under its full type name and its alias ("Fake"), so the app's rule under the
+    // alias beats its rule under the full name here, and YAF's rule keeps it.
+    [Fact]
+    public void AppRulesNamingTheProviderByAliasAndFullName_KeepHostingOff()
+    {
+        var enabled = HostingEnabled(
+            HostingCategory,
+            static logging => AddRule(logging, "Fake", LogLevel.None, filter: null).AddFilter<FakeLoggerProvider>(null, LogLevel.Trace),
+            LogLevel.Warning);
+
+        enabled.Should().Equal(false);
+    }
+
+    [Fact]
+    public void AppFilterFunctionUnderTheAlias_StillApplies()
+    {
+        var enabled = HostingEnabled(
+            HostingCategory,
+            static logging => AddRule(logging, "Fake", level: null, static (_, _, _) => false)
+                .AddFilter<FakeLoggerProvider>(null, LogLevel.Trace),
+            LogLevel.Warning);
+
+        enabled.Should().Equal(false);
+    }
+
+    [Fact]
+    public void AppRuleUnderTheAliasOnly_StillApplies()
+    {
+        var enabled = HostingEnabled(
+            HostingCategory, static logging => AddRule(logging, "Fake", LogLevel.None, filter: null), LogLevel.Warning);
+
+        enabled.Should().Equal(false);
+    }
+
     [LoggerMessage(EventId = 9401, Level = LogLevel.Warning, Message = "A hosting warning")]
     private static partial void HostingWarning(ILogger logger);
+
+    // An app rule for "Microsoft.AspNetCore" under a provider name of the test's choice, which no AddFilter overload takes.
+    private static ILoggingBuilder AddRule(
+        ILoggingBuilder logging, string provider, LogLevel? level, Func<string?, string?, LogLevel, bool>? filter)
+    {
+        logging.Services.Configure<LoggerFilterOptions>(
+            options => options.Rules.Add(new LoggerFilterRule(provider, "Microsoft.AspNetCore", level, filter)));
+        return logging;
+    }
 
     // Whether the category's logger is enabled at each level, in a host with the fake provider and the app's own rules.
     private static bool[] HostingEnabled(string category, Action<ILoggingBuilder> configure, params LogLevel[] levels)
