@@ -16,9 +16,11 @@ namespace YAF.Infrastructure.Redaction;
 // is the element it is: its Key and Value take the collection's classification as their own (plan 0021, T4). Without any, a number,
 // boolean, date, enum or typed id is Internal and kept, and any other value is erased; so is anything deeper than MaxDepth.
 // It is finite and does not throw on what the value does (plan 0021, T3): a reference already on the path being written is erased,
-// which ends a cycle; a getter that throws erases its member; a collection is written up to MaxElements elements, or up to where its
-// enumerator throws; a whole value is written up to MaxValues values, and past them each value is erased and no collection is
-// enumerated further. Nothing of a caught exception is written. OutOfMemoryException is not caught.
+// which ends a cycle; a getter that throws erases its member, and a scalar whose text fails (a typed id, IFormattable or ToString
+// written by an app) is erased (plan 0022, T3); a collection is written up to MaxElements elements, or up to where its enumerator
+// throws; a whole value is written up to MaxValues values, and past them each value is erased without its getter being called and no
+// collection is enumerated further. Nothing of a caught exception is written. OutOfMemoryException is not caught, nor is a failure of
+// the redactor: the callers guard against that.
 internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedactingFormatter
 {
     private const int MaxDepth = 16;
@@ -135,6 +137,12 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
             if (property.CanRead && property.GetIndexParameters().Length == 0)
             {
                 writer.WritePropertyName(property.Name);
+                if (walk.Spent)
+                {
+                    writer.WriteStringValue(string.Empty);
+                    continue;
+                }
+
                 object? member;
                 try
                 {
@@ -177,7 +185,8 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
         }
         else
         {
-            writer.WriteStringValue(redactor.Redact(Text(value)));
+            var text = Text(value);
+            writer.WriteStringValue(text is null ? string.Empty : redactor.Redact(text));
         }
     }
 
@@ -192,24 +201,36 @@ internal sealed class RedactingFormatter(IRedactorProvider redactors) : IRedacti
                 writer.WriteStringValue(value.ToString());
                 break;
             case float or double when !double.IsFinite(Convert.ToDouble(value, CultureInfo.InvariantCulture)):
-                writer.WriteStringValue(Text(value));
+                writer.WriteStringValue(Text(value) ?? string.Empty);
                 break;
-            case byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal:
-                writer.WriteRawValue(Text(value));
+            case byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal
+                when Text(value) is { } number:
+                writer.WriteRawValue(number);
                 break;
             default:
-                writer.WriteStringValue(Text(value));
+                writer.WriteStringValue(Text(value) ?? string.Empty);
                 break;
         }
     }
 
-    private static string Text(object value) => value switch
+    // The value's text, or null where producing it threw: the caller then writes an erased value.
+    private static string? Text(object value)
     {
-        byte[] bytes => Convert.ToBase64String(bytes),
-        ITypedId id => id.Value.ToString(),
-        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-        _ => value.ToString() ?? string.Empty,
-    };
+        try
+        {
+            return value switch
+            {
+                byte[] bytes => Convert.ToBase64String(bytes),
+                ITypedId id => id.Value.ToString(),
+                IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+                _ => value.ToString() ?? string.Empty,
+            };
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
 
     private static bool IsScalar(object value)
         => value is string or byte[] or ITypedId || value.GetType().IsPrimitive || value is decimal or Enum or DateTime or DateTimeOffset
