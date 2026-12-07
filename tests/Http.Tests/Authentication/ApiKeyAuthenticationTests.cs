@@ -126,7 +126,14 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
 
         await host.StopAsync();
 
-        var secrets = new[] { valid, expired, unknown }.Select(key => key[(key.LastIndexOf('_', StringComparison.Ordinal) + 1)..]).ToList();
+        // 09 §3: a key is yaf_, 32 lower-case hexadecimal digits, _ and the secret, 43 base64url characters. The secret is taken by
+        // position, since base64url can itself contain _.
+        const int SecretStart = 4 + 32 + 1;
+        const int SecretLength = 43;
+        var keys = new[] { valid, expired, unknown };
+        keys.Should().AllSatisfy(key => key.Should().MatchRegex("^yaf_[0-9a-f]{32}_[A-Za-z0-9_-]{43}$"));
+        var secrets = keys.Select(key => key[SecretStart..]).ToList();
+        secrets.Should().AllSatisfy(secret => secret.Length.Should().Be(SecretLength));
         var texts = host.Logs.Entries
             .SelectMany(entry => entry.Values.Select(value => value.Value?.ToString() ?? string.Empty).Append(entry.Exception?.ToString() ?? string.Empty))
             .ToList();
