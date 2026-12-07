@@ -53,7 +53,9 @@ public static class YafDbContextServiceCollectionExtensions
     /// execution context. An added tenant-owned row without a tenant gets the context's tenant; a save throws
     /// <see cref="InvalidOperationException"/>, naming the entity type, when an added, modified or deleted tenant-owned row belongs to another
     /// tenant or the context has no tenant. An added or modified aggregate root row gets a new version, which it keeps for the later saves of the
-    /// same transaction; the update of a row is conditional on the version it was loaded with.
+    /// same transaction; the update of a row is conditional on the version it was loaded with. In a context that implements
+    /// <see cref="IAuditDbContext"/> the save also writes one row to <c>yaf_audit</c>, in its transaction, for each audited entity it adds,
+    /// modifies or deletes.
     /// <para>
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already
     /// registered without it, for example by a plain <c>AddDbContext</c>: that registration would lack YAF's conventions, interceptors and
@@ -146,6 +148,7 @@ public static class YafDbContextServiceCollectionExtensions
                 new StampingInterceptor(yafServices),
                 new TenantInterceptor(yafServices),
                 new VersioningInterceptor());
+            options.AddInterceptors(AuditRegistration.Interceptors<TContext>(yafServices));
             configure(options);
             ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new YafDbContextOptionsExtension());
         });
