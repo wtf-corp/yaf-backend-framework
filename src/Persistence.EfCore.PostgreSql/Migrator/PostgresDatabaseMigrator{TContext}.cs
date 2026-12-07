@@ -19,7 +19,10 @@ namespace YAF.Persistence.EfCore.PostgreSql.Migrator;
 /// advisory lock keyed by the database and context names, so two migrators started together apply each migration once. Then, still under
 /// the lock, it installs the partition functions and creates the current and the next month, in UTC by the <see cref="TimeProvider"/>, of
 /// each table partitioned by month (plan 0023, T37), grants the role named by <c>Postgres:Roles:&lt;name&gt;:Runtime</c> the rows of the
-/// model's tables (T34), and fails when that role could get past row-level security or a tenant-owned table is not under it (T75).
+/// model's tables (T34), and fails when that role could get past row-level security or a tenant-owned table is not under it (T75). When
+/// <c>Postgres:Roles:&lt;name&gt;:Maintenance</c> names a role, it fails when that role is a superuser, has <c>BYPASSRLS</c>, owns a table
+/// or has a privilege on a table of the model, and otherwise grants it the partition functions and nothing else (plan 0023, T42); without
+/// that key it grants the maintenance role nothing.
 /// </summary>
 /// <remarks>
 /// Its context has the model, naming convention and provider options of the service's context and none of its interceptors: no tenant,
@@ -34,6 +37,7 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
     IServiceScopeFactory scopes,
     string? migratorConnectionString,
     string? runtimeRole,
+    string? maintenanceRole,
     TimeProvider timeProvider,
     string connectionName,
     bool development,
@@ -95,6 +99,16 @@ internal sealed class PostgresDatabaseMigrator<TContext>(
                     await IsolationCheck.CheckAsync(
                             (NpgsqlConnection)context.Database.GetDbConnection(), context.Model, role, disableRowLevelSecurity, logger, ct)
                         .ConfigureAwait(false);
+                    if (maintenanceRole is { Length: > 0 })
+                    {
+                        await RoleGrants.GrantMaintenanceAsync(
+                                (NpgsqlConnection)context.Database.GetDbConnection(),
+                                context.Model,
+                                maintenanceRole,
+                                $"Postgres:Roles:{connectionName}:Maintenance",
+                                ct)
+                            .ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
