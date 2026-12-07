@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Persistence.EfCore.Tests" />
+    <!-- The subject key store, the protector and the sealer need PostgreSQL to be tested (plan 0023, deviation 12; the owner's decision of 2026-12-07). -->
+    <InternalsVisibleTo Include="Persistence.EfCore.PostgreSql.Tests" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />

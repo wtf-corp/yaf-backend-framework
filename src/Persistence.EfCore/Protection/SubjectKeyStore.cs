@@ -1,0 +1,102 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using YAF.Application.Security.Protection;
+using YAF.Core.Ids;
+
+namespace YAF.Persistence.EfCore.Protection;
+
+// 05 §6 (Per-subject keys); 09 §6 (key wrapping); plan 0023, T24 and Q7. The data key of a data subject in a tenant: 32 random bytes, stored
+// in yaf_subject_keys wrapped by the key ring's encryption purpose, with the associated data "subject-key" ‖ key id ‖ tenant id (the ids as
+// 16 bytes each in RFC 9562 order), so a wrapped key copied to another row or tenant does not unwrap. The keys of a batch are read in one
+// query; the missing ones are inserted with one statement in the context's transaction and read again, so a rolled-back save leaves no key
+// and a key inserted concurrently by another save wins. A key that does not unwrap throws (fail closed). Neither a key nor a wrapped key is
+// logged. Registered scoped for a context that implements ISubjectKeysDbContext, as the key ring is.
+internal sealed class SubjectKeyStore<TContext>(TContext context, IKeyRing keyRing, TimeProvider timeProvider)
+    where TContext : YafDbContext
+{
+    private const int KeyBytes = 32;
+    private static readonly byte[] s_associatedDataPrefix = Encoding.UTF8.GetBytes("subject-key");
+
+    // Gets the data key of each subject in the tenant, creating the missing ones in the context's current transaction. A command outside a
+    // transaction is read-only, so creating a key without one fails.
+    public async Task<IReadOnlyDictionary<DataSubjectId, SubjectKey>> ResolveAsync(
+        TenantId tenant, IReadOnlyCollection<DataSubjectId> subjects, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(subjects);
+        var keys = new Dictionary<DataSubjectId, SubjectKey>();
+        var ids = subjects.Select(subject => subject.Value).Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return keys;
+        }
+
+        Unwrap(await ReadAsync(tenant, ids, ct).ConfigureAwait(false), tenant, keys);
+        var missing = ids.Where(id => !keys.ContainsKey(DataSubjectId.From(id))).ToArray();
+        if (missing.Length > 0)
+        {
+            await InsertAsync(tenant, missing, ct).ConfigureAwait(false);
+            Unwrap(await ReadAsync(tenant, missing, ct).ConfigureAwait(false), tenant, keys);
+        }
+
+        return keys;
+    }
+
+    private Task<List<SubjectKeyRow>> ReadAsync(TenantId tenant, Guid[] subjects, CancellationToken ct)
+        => context.Set<SubjectKeyRow>()
+            .AsNoTracking()
+            .Where(row => row.TenantId == tenant.Value && subjects.Contains(row.SubjectId) && row.DestroyedAt == null)
+            .ToListAsync(ct);
+
+    // One statement for every missing subject; a subject whose key another transaction inserted meanwhile keeps that key.
+    private async Task InsertAsync(TenantId tenant, Guid[] subjects, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow();
+        var ids = new Guid[subjects.Length];
+        var wrapped = new string[subjects.Length];
+        var key = new byte[KeyBytes];
+        try
+        {
+            for (var i = 0; i < subjects.Length; i++)
+            {
+                ids[i] = Guid.CreateVersion7(now);
+                RandomNumberGenerator.Fill(key);
+                wrapped[i] = keyRing.Protect(KeyPurposes.Encryption, key, AssociatedData(ids[i], tenant));
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+
+        var entityType = context.Model.FindEntityType(typeof(SubjectKeyRow))!;
+        var table = context.GetService<ISqlGenerationHelper>().DelimitIdentifier(entityType.GetTableName()!, entityType.GetSchema());
+        var sql = "INSERT INTO " + table + " (id, tenant_id, subject_id, wrapped_key, created_at) "
+            + "SELECT k.id, {0}, k.subject_id, k.wrapped_key, {1} FROM unnest({2}, {3}, {4}) AS k(id, subject_id, wrapped_key) "
+            + "ON CONFLICT (tenant_id, subject_id) WHERE destroyed_at IS NULL DO NOTHING";
+        await context.Database.ExecuteSqlRawAsync(sql, [tenant.Value, now, ids, subjects, wrapped], ct).ConfigureAwait(false);
+    }
+
+    private void Unwrap(List<SubjectKeyRow> rows, TenantId tenant, Dictionary<DataSubjectId, SubjectKey> keys)
+    {
+        foreach (var row in rows)
+        {
+            var key = keyRing.Unprotect(KeyPurposes.Encryption, row.WrappedKey, AssociatedData(row.Id, tenant));
+            keys[DataSubjectId.From(row.SubjectId)] = new SubjectKey(row.Id, key);
+        }
+    }
+
+    private static byte[] AssociatedData(Guid id, TenantId tenant)
+    {
+        var data = new byte[s_associatedDataPrefix.Length + 32];
+        s_associatedDataPrefix.CopyTo(data, 0);
+        id.TryWriteBytes(data.AsSpan(s_associatedDataPrefix.Length, 16), bigEndian: true, out _);
+        tenant.Value.TryWriteBytes(data.AsSpan(s_associatedDataPrefix.Length + 16, 16), bigEndian: true, out _);
+        return data;
+    }
+}
+
+// A subject's data key: its id, which a value encrypted with it names as s.<id>, and the 32 clear bytes.
+internal sealed record SubjectKey(Guid Id, byte[] Key);
