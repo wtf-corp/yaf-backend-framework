@@ -9,7 +9,8 @@ namespace YAF.Http.Authentication;
 /// <summary>
 /// Turns the claims of a validated bearer token into the <see cref="Principal"/> of the request (<c>09</c> §3). A token without a subject
 /// is refused. A token with the claim that <see cref="JwtClaimOptions.Service"/> names is a service's. Any other is a user's, whose id the
-/// registered <see cref="IUserIdResolver"/> gives, or else <see cref="UserIdDerivation"/>.
+/// registered <see cref="IUserIdResolver"/> gives, or else <see cref="UserIdDerivation"/>. A request the API key scheme authenticated is its
+/// <see cref="ApiKeyIdentity.Owner"/>, a user or a service, with <c>amr = api-key</c>.
 /// </summary>
 /// <remarks>
 /// The resolver's answers are kept per issuer and subject for <see cref="PrivilegeCacheOptions.Lifetime"/>, at most
@@ -26,13 +27,23 @@ internal sealed class PrincipalFactory(
 
     /// <summary>
     /// Gets the principal of <paramref name="user"/>: <see cref="Principal.Anonymous"/> when it is not authenticated, otherwise a service
-    /// or a user; <see langword="null"/> when its token has no subject and is refused.
+    /// or a user; <see langword="null"/> when its token has no subject, or its API key's owner is neither a user nor a service, and is refused.
     /// </summary>
     public async ValueTask<Principal?> CreateAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         if (user.Identity?.IsAuthenticated != true)
         {
             return Principal.Anonymous;
+        }
+
+        if (user.Identity is ApiKeyIdentity { Owner: var owner })
+        {
+            return owner switch
+            {
+                { Kind: PrincipalKind.User, UserId: { } ownerId } => Principal.User(ownerId, [ApiKeyIdentity.Method], authenticationContext: null),
+                { Kind: PrincipalKind.Service, Name: { } name } => Principal.Service(name, [ApiKeyIdentity.Method]),
+                _ => null,
+            };
         }
 
         var claims = authOptions.Value.Claims;

@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,15 +16,19 @@ namespace YAF.Http.Authentication;
 /// <c>Bearer</c> is the one bearer scheme; with providers it is a policy scheme that forwards to the scheme of the token's issuer
 /// (<see cref="ProviderSelection"/>), as it is when the key of <see cref="DevelopmentIssuer"/> is trusted; that key may then be the only
 /// issuer, with no authority. The metadata is read over HTTPS outside Development; <see cref="JwtAuthOptionsValidation"/> refuses to start with an authority that is not HTTPS there.
+/// With <c>Auth:ApiKey:Enabled</c> <c>Bearer</c> is that policy scheme with a single provider too, and it sends a request with the header
+/// <c>X-Api-Key</c> to the scheme <see cref="ApiKeyDefaults.Scheme"/> (<see cref="ApiKeyAuthenticationHandler"/>); any other request is selected as before.
 /// </summary>
 internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHostEnvironment environment, DevelopmentIssuer? developmentIssuer = null)
     : IConfigureNamedOptions<JwtBearerOptions>
 {
     private const string Section = "Auth:Jwt";
 
+    private const string ApiKeyEnabled = "Auth:ApiKey:Enabled";
+
     /// <summary>
     /// Registers bearer authentication as the default scheme, bound to the section <c>Auth:Jwt</c>, with one scheme per configured
-    /// provider. Calling it again changes nothing.
+    /// provider, and the API key scheme when <c>Auth:ApiKey:Enabled</c> is <see langword="true"/>. Calling it again changes nothing.
     /// </summary>
     public static void Register(IHostApplicationBuilder builder)
     {
@@ -44,19 +50,29 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         }
 
         var trusted = developmentIssuer?.IsTrusted == true;
+        var apiKeys = builder.Configuration.GetValue<bool>(ApiKeyEnabled);
         var authentication = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
         var providers = section.GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key).ToList();
-        if (providers.Count == 0 && !trusted)
+        if (providers.Count == 0 && !trusted && !apiKeys)
         {
             authentication.AddJwtBearer();
         }
         else
         {
             services.AddSingleton<ProviderSelection>();
+            Func<HttpContext, string> bearer = trusted ? DevelopmentIssuer.Select : ProviderSelection.Select;
             authentication.AddPolicyScheme(
                 JwtBearerDefaults.AuthenticationScheme,
                 displayName: null,
-                policy => policy.ForwardDefaultSelector = trusted ? DevelopmentIssuer.Select : ProviderSelection.Select);
+                policy => policy.ForwardDefaultSelector = apiKeys
+                    ? context => context.Request.Headers.ContainsKey(ApiKeyAuthenticationHandler.Header) ? ApiKeyDefaults.Scheme : bearer(context)
+                    : bearer);
+            if (apiKeys)
+            {
+                services.AddScoped<ApiKeys>();
+                authentication.AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, configureOptions: null);
+            }
+
             // Without providers the development issuer is trusted here, and the top level is a provider only when it is set.
             if (section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
             {
