@@ -80,6 +80,23 @@ This file orders the work for the software factory (ADR-0029) building the frame
 > - The heartbeat registry (`IHeartbeatRegistry`, `07` §4) and the liveness check move from M8 to M5; the hosted loops of M7 and M8 register with it.
 > - The switch that the amendment of 2026-12-04 calls `RowLevelSecurity = false` is `Persistence:DisableRowLevelSecurity` (decision log Q5; `05-persistence.md` §4).
 
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q1, Q2, Q3 and Q10; deviations 9 and 10). M6 is one plan, in nine lanes, where §5 suggests two or three (Q10). M6 builds and proves what its components support. Each remaining part goes to the milestone that builds its component (Q1):
+>
+> - From `05` §6 and §11: listing a `[StoredInClear]` member in the generated data inventory (M12, with the inventory tooling of `11` §6). M6 proves that the member is a plain column and that its reason is kept.
+> - From `05` §6 and §11: evicting a destroyed subject key in other instances through `privacy.subject-erased.v1` (M12, with erasure end to end; the event needs the messaging of M7). M6 evicts in the destroying instance at once and in the others when the cache entry expires.
+> - From `05` §7 and §11: the legal hold that blocks a partition drop, and dropping months by retention period, scheduled by the retention job (M10). Read audit, `[AuditRead]` and `data.read` (M12, with the query API over security events and read audit of `11` §7).
+> - From `05` §6 and §7: scheduling `ReEncryptionJob` and `AuditChainVerificationJob`, and `Audit:VerifySchedule` (M8, with the job runner and cron).
+> - From `09` §6 and `05` §4: the key ring of purpose `messaging` and encrypted outbox and job payloads (M7, M8); the KMS wrap operation for subject keys and `YAF.Cryptography.AwsKms` (M7). M6 wraps subject keys with the key ring and reads keys from configuration.
+> - From `09` §3 and `15` §5: failed-credential throttling, `authn.throttled` and the throttling case of `ApiKeyAttacks` (M9, with rate limiting, as the amendment of 2026-12-04 says).
+> - From `09` §6: refusing ASP.NET Core Data Protection with ephemeral keys in `AddYafHttp` (M9, with the HTTP breadth).
+> - From `10` §2 row `Audit`: `Audit:Anchor` (with the first anchor adapter; 1.0 ships the table anchor only). M6 registers the table anchor as the default `IAuditAnchor`, which an app may replace.
+> - From `05` §9: idempotent seeders in the migrator (M13, with the template).
+> - From `16` §3: `Attendee`, `GetAttendee` with `[AuditRead]` and `ListAttendees` (M7, with `Registrations`); `Conference.IMemento.WebhookSecret` (M9). The sample shows field protection on a session's speakers until then (`16-reference-sample.md` §3).
+>
+> Until M8 the background work runs as follows (Q2). The sealer is a hosted singleton loop, as `05` §7 says. Re-encryption, chain verification and partition maintenance are services with one entry each (`IReEncryption.RunAsync`, `IAuditChainVerifier.VerifyAsync`, `IPartitionMaintenance`), which apps and tests call. M8 wraps the first two in a job and a cron job; M10 calls the third from the retention job.
+>
+> M6 builds the drop of one expired month of `yaf_audit`, with the same month of `yaf_audit_seals`, as the maintenance role and only after its checkpoints (Q3). Until M10 "expired" means any month before the current one: there is no retention period yet, so the checkpoints are the only guard, and the database function enforces the order (`05-persistence.md` §4). M10 adds retention periods, the scheduled purge, legal holds and the drop of the event tables' months.
+
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 
 Parallelism: within a milestone the orchestrator runs tickets in parallel worktrees when they do not depend on each other and their `touches` do not overlap. Independent packages (the two broker adapters, the two HTTP styles, the three optional adapters of M11) are the natural candidates, each against the conformance or parity suite, whose ticket comes first and blocks them. Tickets that touch a shared file (`Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder) run one after another.
@@ -121,6 +138,8 @@ Parallelism: within a milestone the orchestrator runs tickets in parallel worktr
 Settled elsewhere and therefore not open: the test libraries (ADR-0018), the cron library and the policy for later .NET versions (ADR-0003), the dispatcher (ADR-0009), `[Union]` support on `Result` (ADR-0031; `specs/0006-core/plan.md`, decision log Q3).
 
 > **Amended 2026-12-01**, by the owner's decisions of 2026-12-01 (`specs/0016-m3-maintenance/plan.md`, decision log): the row "`[Union]` support on `Result`" moves from the table to the sentence above.
+
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q7): the row "Commit-safe order for the audit sealer" is settled. Each audit row records the id of the transaction that wrote it in `xact_id` (`bigint`). The sealer takes, under an advisory transaction lock, only rows with `xact_id` below `pg_snapshot_xmin(pg_current_snapshot())::text::bigint`, ordered by `(xact_id, id)`. The write path takes no lock (`05-persistence.md` §7).
 
 ## 5. Suggested first plans
 

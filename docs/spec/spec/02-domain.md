@@ -311,6 +311,8 @@ The mechanisms that act on these markers (encryption, per-subject keys, redactio
 
 > **Amended 2026-11-25**, by the owner's decisions of 2026-11-25 (`specs/0009-domain/plan.md`, decision log Q4): the `[Retention]` example reads as in `11-privacy-and-compliance.md` §4. The markers `[NoDataSubject]`, `[Retention]` and `[OnErasure]` ship in `YAF.Domain` with their readers in M6, M10 and M12 (`18-build-plan.md` §2); `IDataSubjectOwnedMemento` and `ISoftDeletableMemento` ship in M2.
 
+> **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviation 8). `IDataSubjectOwnedMemento` also has `bool IsErased` (get and set): persistence sets it when a value's subject key was destroyed, and the generated data class does not map it. `AggregateRoot<TId, TSelf, TMemento>.IsErased` is true when the memento it was restored from says so (`05-persistence.md` §6). Two analyzers enforce rules of this section. `YAF2012` (error): a memento with a personal member that is neither `IDataSubjectOwnedMemento` nor marked `[NoDataSubject]`. `YAF5002` (error): a protected member of a type the field protector cannot store; supported are `string`, `byte[]`, the single-value value objects of `YAF.Domain` and their nullable forms.
+
 ## 12. Acceptance criteria
 
 - `YAF.Domain` and `YAF.Core` build with zero warnings, public API fully XML-documented, and have no package dependency other than the one named in §2.

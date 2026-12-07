@@ -119,6 +119,8 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 - ASP.NET Core Data Protection, when used by the app, MUST have a persisted, protected key ring; `AddYafHttp` fails startup outside Development if Data Protection is used with ephemeral keys.
 - TLS: outbound connections to database, broker, object store and identity provider require TLS outside Development (startup checks per adapter).
 
+> **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q8; deviation 1): the contracts `IKeyRing` and `IKeyProvider` are declared in `YAF.Application`, with the other ports of `04-application.md` §10. The key ring's implementation, `ICryptoSuite` and the lookup hasher stay in `YAF.Infrastructure`. `YAF.Http` hashes API keys with the `api-key-pepper` ring through that contract, without a reference to `YAF.Infrastructure` (`05-persistence.md` §6).
+
 ## 7. Input and output handling
 
 - Binding: strict JSON (`08-http.md` §3). Size, depth and collection-length limits (`[MaxItems]` validator rule; default cap 1 000 items per collection member).
