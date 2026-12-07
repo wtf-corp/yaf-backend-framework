@@ -1,0 +1,4 @@
+ProtectedExhibit.IMemento.AccessCode
+ProtectedExhibit.IMemento.Email
+ProtectedExhibit.IMemento.Phone
+Showcase.IMemento.Contact
