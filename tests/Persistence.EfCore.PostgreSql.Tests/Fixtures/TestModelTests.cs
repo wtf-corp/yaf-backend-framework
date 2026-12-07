@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using YAF.Application.Security.Protection;
+using YAF.Persistence.EfCore.Audit;
 using YAF.Testing.Integration;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Fixtures;
@@ -72,5 +73,33 @@ public sealed class TestModelTests(YafPostgreSqlFixture postgres) : IClassFixtur
                 $"SELECT relname AS \"Value\" FROM pg_class WHERE relname IN ('learners', 'yaf_subject_keys') AND relrowsecurity AND relforcerowsecurity")
             .ToListAsync(cancellation).ConfigureAwait(true);
         forced.Should().BeEquivalentTo(["learners", "yaf_subject_keys"]);
+    }
+
+    [Fact]
+    public void Model_HasTheAuditTables()
+    {
+        using var factory = new CourseContextFactory();
+        using var context = factory.CreateDbContext([]);
+
+        var tables = context.Model.GetEntityTypes().Select(entity => entity.GetTableName());
+
+        context.Should().BeAssignableTo<IAuditDbContext>();
+        tables.Should().Contain(["yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor"]);
+    }
+
+    [Fact]
+    public async Task Migrate_PartitionsTheAuditRowsAndSealsByMonth()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var database = await postgres.CreateDatabaseWithRolesAsync("test_model_audit").ConfigureAwait(true);
+        using var factory = new CourseContextFactory(database.MigratorConnectionString);
+        await using var context = factory.CreateDbContext([]);
+
+        await context.Database.MigrateAsync(cancellation).ConfigureAwait(true);
+
+        var partitioned = await context.Database
+            .SqlQuery<string>($"SELECT relname::text AS \"Value\" FROM pg_class WHERE relname LIKE 'yaf_audit%' AND relkind = 'p'")
+            .ToListAsync(cancellation).ConfigureAwait(true);
+        partitioned.Should().BeEquivalentTo(["yaf_audit", "yaf_audit_seals"]);
     }
 }

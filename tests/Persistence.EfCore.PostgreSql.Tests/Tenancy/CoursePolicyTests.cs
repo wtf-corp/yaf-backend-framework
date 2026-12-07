@@ -8,8 +8,9 @@ using YAF.Testing.Integration;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
-// The migrations CourseRowLevelSecurity and LearnerProtection put the policy yaf_tenant on the tables of the test model, so the tests of
-// this project run under row-level security as the runtime role (05 §4 item 2; plan 0018, T88).
+// The migrations CourseRowLevelSecurity, LearnerProtection and CourseAuditTrail put the policy yaf_tenant on the tables of the test model,
+// so the tests of this project run under row-level security as the runtime role (05 §4 item 2; plan 0018, T88). A month of a partitioned
+// table carries no policy of its own and is not in the set.
 [Trait("Category", "Docker")]
 public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
@@ -30,7 +31,9 @@ public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFix
                 """)
             .ToListAsync(_ct);
 
-        protectedTables.Should().BeEquivalentTo(["courses", "lessons", "learners", "yaf_subject_keys"]);
+        protectedTables.Should().BeEquivalentTo([
+            "courses", "lessons", "learners", "yaf_subject_keys", "yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor",
+        ]);
     }
 
     [Fact]
