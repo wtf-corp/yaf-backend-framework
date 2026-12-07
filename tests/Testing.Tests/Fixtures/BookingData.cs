@@ -19,6 +19,8 @@ internal sealed class BookingData : Booking.IMemento
 
     public Guid DataSubjectId { get; set; }
 
+    public bool IsErased { get; set; }
+
     public string Title { get; set; } = string.Empty;
 
     public BookingFlaw Flaw { get; set; }

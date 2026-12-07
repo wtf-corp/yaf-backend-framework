@@ -61,7 +61,7 @@ The base contracts are in the namespace `YAF.Domain.Mementos`:
 | `ITenantOwnedMemento` | `TenantId` | The persistence layer, from the tenant context |
 | `IStampedMemento` | `CreatedAt`, `CreatedBy`, `ModifiedAt`, `ModifiedBy` | The persistence layer |
 | `ISoftDeletableMemento` | `DeletedAt`, `DeletedBy` | The persistence layer, on removal |
-| `IDataSubjectOwnedMemento` | `DataSubjectId` | The domain |
+| `IDataSubjectOwnedMemento` | `DataSubjectId`; `IsErased` | `DataSubjectId` the domain; `IsErased` the persistence layer, when the data subject's key is destroyed. The restored aggregate's `IsErased` reads it |
 | `IAggregateMemento` | The first four | |
 | `IOwnedEntityMemento` | `Id` and the stamps; no tenant and no version, which the root covers | |
 

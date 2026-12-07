@@ -18,12 +18,13 @@ public sealed class MementoValueFillerTests
         typeof(IDataSubjectOwnedMemento).GetProperty(nameof(IDataSubjectOwnedMemento.DataSubjectId))!,
     ];
 
-    // The members persistence fills (02 §5): the tenant, the stamps and the deletion.
+    // The members persistence fills (02 §5, 05 §6): the tenant, the stamps, the deletion and the erasure of the data subject's key.
     private static readonly PropertyInfo[] s_persistenceMembers =
     [
         .. typeof(ITenantOwnedMemento).GetProperties(),
         .. typeof(IStampedMemento).GetProperties(),
         .. typeof(ISoftDeletableMemento).GetProperties(),
+        typeof(IDataSubjectOwnedMemento).GetProperty(nameof(IDataSubjectOwnedMemento.IsErased))!,
     ];
 
     [Fact]

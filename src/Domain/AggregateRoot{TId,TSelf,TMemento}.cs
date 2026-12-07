@@ -39,6 +39,13 @@ public abstract class AggregateRoot<TId, TSelf, TMemento> : Entity<TId, TSelf, T
     /// </summary>
     public AggregateVersion Version { get; private set; }
 
+    /// <summary>
+    /// Gets a value indicating whether the aggregate was restored from a memento of the data subject whose key is destroyed
+    /// (<see cref="IDataSubjectOwnedMemento.IsErased"/>): its personal members hold their defaults. <see langword="false"/> for an
+    /// aggregate whose memento names no data subject.
+    /// </summary>
+    public bool IsErased { get; private set; }
+
     /// <inheritdoc/>
     public IReadOnlyList<IDomainEvent> DomainEvents { get; }
 
@@ -69,7 +76,11 @@ public abstract class AggregateRoot<TId, TSelf, TMemento> : Entity<TId, TSelf, T
     /// <param name="memento">The memento to write into.</param>
     private protected override void SnapshotBase(TMemento memento) => memento.Version = Version.Value;
 
-    /// <summary>Reads the aggregate's version from <paramref name="memento"/>.</summary>
+    /// <summary>Reads the aggregate's version, and whether its data subject's key is destroyed, from <paramref name="memento"/>.</summary>
     /// <param name="memento">The stored state.</param>
-    private protected override void RestoreBase(TMemento memento) => Version = AggregateVersion.From(memento.Version);
+    private protected override void RestoreBase(TMemento memento)
+    {
+        Version = AggregateVersion.From(memento.Version);
+        IsErased = memento is IDataSubjectOwnedMemento { IsErased: true };
+    }
 }

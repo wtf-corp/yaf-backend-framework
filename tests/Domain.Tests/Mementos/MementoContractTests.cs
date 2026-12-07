@@ -53,7 +53,7 @@ public sealed class MementoContractTests
     {
         var properties = InheritedProperties(typeof(IDataSubjectOwnedMemento));
 
-        properties.Should().BeEquivalentTo([new Member("DataSubjectId", typeof(Guid))]);
+        properties.Should().BeEquivalentTo([new Member("DataSubjectId", typeof(Guid)), new Member("IsErased", typeof(bool))]);
     }
 
     [Fact]
