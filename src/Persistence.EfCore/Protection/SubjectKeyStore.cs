@@ -18,12 +18,16 @@ namespace YAF.Persistence.EfCore.Protection;
 // T25 and Q1: a key read from the table is kept in the instance's SubjectKeyCache, and a cached key is used without a query; a key this store
 // created is not cached, since its transaction may still roll back. DestroyAsync evicts the key here at once; other instances stop using it
 // when their entry expires.
+// T33: re-encryption re-wraps the keys not under the current encryption key, in batches by id, each in a transaction of its own: a key is
+// unwrapped and wrapped again with the same bytes and associated data, so the values under it stay readable, and written with a guarded
+// update that changes it only while it still holds the wrapped key read and is not destroyed. A destroyed key is never read or unwrapped.
 internal sealed class SubjectKeyStore<TContext>(
     TContext context, IKeyRing keyRing, SubjectKeyCache<TContext> cache, ISecurityEventRecorder recorder, TimeProvider timeProvider)
     : ISubjectKeys
     where TContext : YafDbContext
 {
     private const int KeyBytes = 32;
+    private const int RewrapBatchSize = 500;
     private static readonly byte[] s_associatedDataPrefix = Encoding.UTF8.GetBytes("subject-key");
     private readonly HashSet<DataSubjectId> _created = [];
 
@@ -87,6 +91,65 @@ internal sealed class SubjectKeyStore<TContext>(
             Tenant = tenant,
             Resource = typeof(TContext).Name,
         });
+    }
+
+    // Re-wraps every key of the tenants the query filter lets through that is not under the current encryption key.
+    public async Task RewrapAsync(CancellationToken ct)
+    {
+        var strategy = context.Database.CreateExecutionStrategy();
+        for (var after = Guid.Empty; ;)
+        {
+            var (read, last) = await strategy.ExecuteAsync(
+                after, async (_, from, token) => await RewrapBatchAsync(from, token).ConfigureAwait(false), null, ct).ConfigureAwait(false);
+            if (read < RewrapBatchSize)
+            {
+                return;
+            }
+
+            after = last;
+        }
+    }
+
+    // Counts the keys not under the current encryption key.
+    public Task<int> CountNotRewrappedAsync(CancellationToken ct) => NotRewrapped().CountAsync(ct);
+
+    // Re-wraps the next batch of keys after the id, in a transaction of its own; returns the number of keys read and the last id.
+    private async Task<(int Read, Guid Last)> RewrapBatchAsync(Guid after, CancellationToken ct)
+    {
+        var transaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using (transaction.ConfigureAwait(false))
+        {
+            var rows = await NotRewrapped().Where(row => row.Id > after).OrderBy(row => row.Id).Take(RewrapBatchSize).ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                var associatedData = AssociatedData(row.Id, TenantId.From(row.TenantId));
+                var key = keyRing.Unprotect(KeyPurposes.Encryption, row.WrappedKey, associatedData);
+                string wrapped;
+                try
+                {
+                    wrapped = keyRing.Protect(KeyPurposes.Encryption, key, associatedData);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(key);
+                }
+
+                await context.Set<SubjectKeyRow>()
+                    .Where(current => current.Id == row.Id && current.WrappedKey == row.WrappedKey && current.DestroyedAt == null)
+                    .ExecuteUpdateAsync(current => current.SetProperty(r => r.WrappedKey, wrapped), ct)
+                    .ConfigureAwait(false);
+            }
+
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return (rows.Count, rows.Count > 0 ? rows[^1].Id : after);
+        }
+    }
+
+    private IQueryable<SubjectKeyRow> NotRewrapped()
+    {
+        var current = "yaf1:" + keyRing.CurrentKeyId(KeyPurposes.Encryption) + ":";
+        return context.Set<SubjectKeyRow>().AsNoTracking().Where(row => row.DestroyedAt == null && !row.WrappedKey.StartsWith(current));
     }
 
     private Task<List<SubjectKeyRow>> ReadAsync(TenantId tenant, Guid[] subjects, CancellationToken ct)

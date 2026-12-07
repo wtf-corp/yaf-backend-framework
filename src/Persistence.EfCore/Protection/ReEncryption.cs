@@ -19,8 +19,9 @@ namespace YAF.Persistence.EfCore.Protection;
 // principal, in one standing cross-tenant elevation (reason re-encryption), over every entity type of the context whose data class has
 // protected fields, in batches of 500 by id. A value needs rewriting when it was stored before its member was protected (no yaf1: prefix),
 // when its ring key is not the current encryption key, or when its lookup hash is missing or not under the current lookup key; a value under
-// a subject key is left to the re-wrapping of the subject keys (T33). The rows of a batch that need it are unprotected and protected again by
-// the field protector, with the fields that need no rewriting given as their originals, so only the others get new text. Each changed row
+// a subject key is left to the re-wrapping of the subject keys (T33), which follows in the same elevation and whose keys not yet re-wrapped
+// count as left. The rows of a batch that need it are unprotected and protected again by the field protector, with the fields that need no
+// rewriting given as their originals, so only the others get new text. Each changed row
 // is written with a guarded update in the batch's transaction, which changes it only while it still holds the text the pass read, so a
 // concurrent write wins. A value under a destroyed subject key reads as erased and keeps its text; its lookup hash is cleared. The pass
 // ends with the count of what is left, in the same elevation. Neither values nor keys are logged. Registered as a singleton that takes no
@@ -57,6 +58,7 @@ internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReE
                         services.GetRequiredService<IFieldProtector>(),
                         services.GetRequiredService<IKeyRing>(),
                         services.GetRequiredService<ICryptoSuite>());
+                    var subjectKeys = services.GetService<SubjectKeyStore<TContext>>();
                     var entityTypes = pass.Db.Model.GetEntityTypes()
                         .Where(entityType => typeof(IProtectedData).IsAssignableFrom(entityType.ClrType) && entityType.GetTableName() is not null)
                         .OrderBy(entityType => entityType.Name, StringComparer.Ordinal)
@@ -67,9 +69,14 @@ internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReE
                         {
                             await pass.RewriteAsync(entityType, ct).ConfigureAwait(false);
                         }
+
+                        if (subjectKeys is not null)
+                        {
+                            await subjectKeys.RewrapAsync(ct).ConfigureAwait(false);
+                        }
                     }
 
-                    var remaining = 0L;
+                    var remaining = subjectKeys is null ? 0L : await subjectKeys.CountNotRewrappedAsync(ct).ConfigureAwait(false);
                     foreach (var entityType in entityTypes)
                     {
                         remaining += await pass.CountAsync(entityType, ct).ConfigureAwait(false);
