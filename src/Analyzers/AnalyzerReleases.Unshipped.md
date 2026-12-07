@@ -8,6 +8,7 @@ YAF2008 | YAF.Mementos | Error | StoredInClearAnalyzer
 YAF2009 | YAF.Ids | Warning | RawGuidIdAnalyzer
 YAF2010 | YAF.Mementos | Error | MementoDataAnalyzer
 YAF2011 | YAF.Domain | Warning | SyncVersionAnalyzer
+YAF2012 | YAF.Mementos | Error | DataSubjectAnalyzer
 YAF3001 | YAF.Errors | Error | CatalogueAnalyzer
 YAF3002 | YAF.Errors | Error | DuplicateCodeAnalyzer
 YAF3003 | YAF.Errors | Warning | TemplateArgumentAnalyzer
