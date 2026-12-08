@@ -16,8 +16,8 @@ using static Persistence.EfCore.PostgreSql.Tests.Protection.RepositoryProtection
 namespace Persistence.EfCore.PostgreSql.Tests.Audit;
 
 // The verifier hands each verified head to IAuditAnchor, whose default appends a row to yaf_audit_anchor and logs event 2008; an anchor the
-// app registers replaces it; the next verification starts from the latest anchor that is later than the latest checkpoint (05 §7, §11 audit
-// 4; 12 §2; plan 0023, T48). A snapshot's xmin is held back by a transaction open anywhere on the server, so the class has a container of
+// app registers replaces it; the chain still starts from the latest checkpoint, and an anchor is only checked against its seal (05 §7, §11
+// audit 4; 12 §2; plan 0023, T48, the owner's decision of 2026-12-08). A snapshot's xmin is held back by a transaction open anywhere on the server, so the class has a container of
 // its own.
 [Trait("Category", "Docker")]
 [Control("S10")]
@@ -115,7 +115,7 @@ public sealed class AuditAnchorTests(YafPostgreSqlFixture postgres) : IClassFixt
     }
 
     [Fact]
-    public async Task VerifyAsync_StartsFromTheLatestAnchor()
+    public async Task VerifyAsync_RowAlteredBeforeAnchor_RecordsChainBroken()
     {
         var database = await NewDatabaseAsync();
         using var writer = Writer(database, _first);
@@ -126,12 +126,13 @@ public sealed class AuditAnchorTests(YafPostgreSqlFixture postgres) : IClassFixt
         await SaveCourseAsync(writer, "Two");
         await SealAsync(system);
 
-        // The row anchored at sequence 1 is altered: the next run starts after it, as it starts after a checkpoint.
+        // The row anchored at sequence 1 is altered, its seal left alone: the next run recomputes it, since only a checkpoint is a start.
         await MigratorAsync(database, "UPDATE yaf_audit SET origin = 'forged' WHERE tenant_id = $1 AND entity_id = "
             + "(SELECT entity_id FROM yaf_audit WHERE tenant_id = $1 ORDER BY xact_id, id LIMIT 1) RETURNING id::text");
 
-        (await VerifyAsync(system)).Should().BeTrue();
-        (await MigratorAsync(database, "SELECT sequence::text FROM yaf_audit_anchor ORDER BY sequence")).Should().Equal("1", "2");
+        (await VerifyAsync(system)).Should().BeFalse();
+        system.Events.Should().ContainSingle(e => e.Type == SecurityEventTypes.AuditChainBroken).Which.Tenant.Should().Be(_first);
+        (await MigratorAsync(database, "SELECT sequence::text FROM yaf_audit_anchor")).Should().Equal("1");
     }
 
     [Fact]
