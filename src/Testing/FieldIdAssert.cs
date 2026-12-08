@@ -14,7 +14,9 @@ namespace YAF.Testing;
 /// The ids are read from the data classes in the assemblies that implement <see cref="IProtectedData"/>, which the memento data generator
 /// emits for a <c>[MementoData]</c> class with a protected member. A field's id is its <c>[FieldId]</c> pin or <c>&lt;memento
 /// type&gt;.&lt;member&gt;</c>. When a memento type or a protected member is renamed, pin the recorded id with <c>[FieldId("…")]</c>; never
-/// edit or remove a line of the approved file to make the test pass. Only added lines are a change to accept. The test project must set
+/// edit or remove a line of the approved file to make the test pass. Only added lines are a change to accept. A field id is unique within the
+/// service, also through a pin, since a value sealed under an id opens as any field with that id: before comparing, a repeated id fails,
+/// naming the id and the classes that use it. The test project must set
 /// <c>&lt;DeterministicSourcePaths&gt;false&lt;/DeterministicSourcePaths&gt;</c>, as for <see cref="Approvals.Verify"/>.
 /// </remarks>
 /// <example>
@@ -38,15 +40,42 @@ public static class FieldIdAssert
     /// <param name="path">Supplied by the compiler; do not pass it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="assemblies"/> or <paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="name"/> is empty or white space.</exception>
-    /// <exception cref="YafAssertionException">As <see cref="Approvals.Verify"/>: the approved file is missing or differs, the received file
-    /// is written and the message lists the added and removed ids.</exception>
+    /// <exception cref="YafAssertionException">An id is used by two protected members, before anything is compared: the message names each
+    /// repeated id and the classes that use it. Otherwise as <see cref="Approvals.Verify"/>: the approved file is missing or differs, the
+    /// received file is written and the message lists the added and removed ids.</exception>
     public static void MatchesApproved(IEnumerable<Assembly> assemblies, string name = "fields", [CallerFilePath] string path = "")
     {
         ArgumentNullException.ThrowIfNull(assemblies);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        var fields = assemblies.Distinct().SelectMany(assembly => assembly.GetTypes()).Where(IsData).SelectMany(Fields);
-        Approvals.Verify(Render(fields), name, path);
+        var data = assemblies.Distinct().SelectMany(assembly => assembly.GetTypes()).Where(IsData).Select(Create).ToList();
+        RefuseRepeatedIds(data);
+        Approvals.Verify(Render(data.SelectMany(item => item.ProtectedFields)), name, path);
+    }
+
+    /// <summary>Fails when one field id is used by two protected members, naming each repeated id and the classes that use it.</summary>
+    internal static void RefuseRepeatedIds(IEnumerable<IProtectedData> data)
+    {
+        var repeated = data
+            .SelectMany(item => item.ProtectedFields.Select(field => (field.FieldId, Class: item.GetType().FullName)))
+            .GroupBy(use => use.FieldId, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .ToList();
+        if (repeated.Count == 0)
+        {
+            return;
+        }
+
+        var message = new StringBuilder("A field id is used by more than one protected member, and a value sealed under it would open as any of ")
+            .Append("them. Give each member its own id with [FieldId(\"…\")] (05 §6):");
+        foreach (var group in repeated)
+        {
+            var classes = group.Select(use => use.Class).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            message.Append("\n  ").Append(group.Key).Append(": ").AppendJoin(", ", classes);
+        }
+
+        throw new YafAssertionException(message.ToString());
     }
 
     /// <summary>Writes one line per field with its id, ordered by id, each ending in <c>\n</c>.</summary>
@@ -70,6 +99,5 @@ public static class FieldIdAssert
         && type.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == MementoData);
 
     // The fields are an instance member of the interface; a generated data class has a parameterless constructor.
-    private static IReadOnlyList<ProtectedField> Fields(Type type) =>
-        ((IProtectedData)Activator.CreateInstance(type, nonPublic: true)!).ProtectedFields;
+    private static IProtectedData Create(Type type) => (IProtectedData)Activator.CreateInstance(type, nonPublic: true)!;
 }
