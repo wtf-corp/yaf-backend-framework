@@ -2,7 +2,9 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using YAF.Application.Security.Protection;
+using YAF.Infrastructure.Health;
 
 namespace YAF.Persistence.EfCore.Protection;
 
@@ -12,7 +14,8 @@ namespace YAF.Persistence.EfCore.Protection;
 /// scoped as the key ring it wraps keys with, which is also its <see cref="ISubjectKeys"/>, and the instance's cache of unwrapped keys, a
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
-/// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service.
+/// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
+/// while values are left (<c>12</c> §6).
 /// </summary>
 internal static class ProtectionRegistration
 {
@@ -34,7 +37,14 @@ internal static class ProtectionRegistration
             services.AddYafKeyPurpose(KeyPurposes.Encryption);
             services.AddYafKeyPurpose(KeyPurposes.Lookup);
             services.TryAddScoped<IFieldProtector, FieldProtector<TContext>>();
-            services.TryAddSingleton<IReEncryption, ReEncryption<TContext>>();
+            services.TryAddSingleton<ReEncryption<TContext>>();
+            services.TryAddSingleton<IReEncryption>(provider => provider.GetRequiredService<ReEncryption<TContext>>());
+            services.AddHealthChecks().Add(new HealthCheckRegistration(
+                $"yaf.reencryption.{typeof(TContext).Name}",
+                provider => new ReEncryptionHealthCheck(provider.GetRequiredService<ReEncryption<TContext>>().LastRemaining),
+                HealthStatus.Degraded,
+                [YafHealthTags.Ready],
+                TimeSpan.FromSeconds(2)));
         }
 
         return services;
