@@ -22,6 +22,9 @@ namespace YAF.Persistence.EfCore.Protection;
 // member's default and marks its object erased; a value whose key the tenant does not have, whose subject key id is not in the format, or
 // that does not open under its associated data, throws and records crypto.decrypt_failed (fail closed): its text is never returned in its
 // place. The keys unwrapped are zeroed when the batch is read, also when it throws.
+// Plan 0024, T30: a row of a shared class that declares protected data comes with the empty tenant id, which fills the tenant part of
+// the associated data as it is (05 §6, as amended on 2026-12-08); crypto.decrypt_failed then names no tenant, so no event claims the
+// all-zero tenant.
 internal sealed class FieldProtector<TContext>(
     IKeyRing keyRing,
     ICryptoSuite cryptoSuite,
@@ -165,7 +168,7 @@ internal sealed class FieldProtector<TContext>(
             Type = SecurityEventTypes.CryptoDecryptFailed,
             Severity = SecurityEventSeverity.Critical,
             Outcome = SecurityEventOutcome.Failure,
-            Tenant = tenant,
+            Tenant = tenant.Value == Guid.Empty ? null : tenant,
             Resource = fieldId,
             Reason = reason,
         });

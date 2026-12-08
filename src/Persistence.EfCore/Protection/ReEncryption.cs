@@ -36,6 +36,9 @@ namespace YAF.Persistence.EfCore.Protection;
 // yaf.crypto.reencrypt.remaining{purpose} and to log event 2009, and the total is kept for the readiness check. A pass that rewrote at least
 // one value of a purpose and leaves none records crypto.key_rotated for it: the old key of that ring may then be removed. Soft-
 // deleted rows are visited and counted too.
+//
+// The rows of a shared class that declares protected data have no tenant: they are read and rewritten with the empty tenant id, as the
+// repository writes them (05 §6; plan 0024, T30).
 internal sealed partial class ReEncryption<TContext>(IServiceScopeFactory scopes, IMeterFactory meterFactory, ILogger<ReEncryption<TContext>> logger)
     : IReEncryption
     where TContext : YafDbContext
@@ -280,7 +283,9 @@ internal sealed partial class ReEncryption<TContext>(IServiceScopeFactory scopes
             => (Task<IReadOnlyList<IProtectedData>>)s_load.MakeGenericMethod(entityType.ClrType)
                 .Invoke(null, [db, entityType.FindPrimaryKey()!.Properties[0].Name, offset, tracked, ct])!;
 
-        private TenantId TenantOf(IProtectedData data) => TenantId.From((Guid)db.Entry(data).Property(TenantFilters.TenantId).CurrentValue!);
+        private TenantId TenantOf(IProtectedData data) => data.GetType().GetCustomAttribute<SharedAcrossTenantsAttribute>() is { ProtectedData: true }
+            ? TenantId.From(Guid.Empty)
+            : TenantId.From((Guid)db.Entry(data).Property(TenantFilters.TenantId).CurrentValue!);
 
         // The clear value of each field that needs no rewriting, so the protector keeps its text; null for the others, which it protects
         // again. A field that read as erased has no clear value and keeps its text too.

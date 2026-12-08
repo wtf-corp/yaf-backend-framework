@@ -96,6 +96,18 @@ Destroying the key does not reach:
 - a member stored in clear, a member encrypted with the key ring and a lookup hash, in their row: they are erased by overwriting or deleting the row;
 - the user ids that the stamps (`created_by`, `modified_by`) and security events carry. These are pseudonymous personal data, which stay until their store's retention ends.
 
+## Data shared across tenants
+
+Protected values belong to a tenant, so the startup check `protected-data` stops a host whose context reaches a data class with protected members that is marked <xref:YAF.Persistence.EfCore.SharedAcrossTenantsAttribute>. Data that every tenant reads, such as the credentials of a service whose exchange rates are cached for all tenants, may still be protected: the class declares it with <xref:YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.ProtectedData>. The declaration is a design choice made per class, visible in its code and in the review list of the shared classes, not an unsafe option, so it is allowed in every environment:
+
+[!code-csharp[](../../tests/Persistence.EfCore.PostgreSql.Tests/Protection/SharedProtectedDataTests.cs#shared-protected-data)]
+
+Such a class may hold key-ring members only: `[SecretData]` members and the personal members of a memento marked `[NoDataSubject("reason")]`. A member that needs a data subject's key still fails the start, since that key belongs to a tenant.
+
+**Its key.** The values are encrypted with the `encryption` ring. The tenant part of the associated data holds the empty tenant id, 16 zero bytes, as a fixed filler; the format and the suite do not change, and no tenant id is reserved. The logical field id is unique per class, so it keeps shared values and tenant-owned values apart: a value copied from a shared row into a tenant's row does not decrypt, nor the reverse. The repository base, the read-model helpers and the re-encryption pass all use the empty tenant id for such a class, and its values rotate with the ring like any other. A value that does not decrypt records `crypto.decrypt_failed` without a tenant.
+
+**Its personal data.** The rows belong to no data subject and have no subject key, so no subject erasure reaches them and nothing is crypto-shredded. No eraser exists for them. Their personal data leaves only through the class's `[Retention]` purge, which deletes or anonymises the rows.
+
 ## Rotating a key
 
 Rotate a key of the `encryption` or the `lookup` ring in three deployments, so that no instance meets a key it does not have:
