@@ -1,6 +1,7 @@
 using System.Reflection;
 using Testing.Tests.Fixtures;
 using YAF.Application.Security.Protection;
+using YAF.Core.Ids;
 using YAF.Testing;
 
 namespace Testing.Tests;
@@ -61,5 +62,68 @@ public sealed class FieldIdAssertTests : IDisposable
         var text = FieldIdAssert.Render(data.ProtectedFields);
 
         text.Should().Be("ProtectedExhibit.IMemento.AccessCode\nProtectedExhibit.IMemento.Email\nProtectedExhibit.IMemento.Phone\n");
+    }
+
+    [Fact]
+    public void TwoFieldsWithOneId_FailsNamingTheIdAndBothClasses()
+    {
+        var act = () => FieldIdAssert.RefuseRepeatedIds([new PinnedFirst(), new PinnedSecond()]);
+
+        act.Should().Throw<YafAssertionException>()
+            .Which.Message.Should().Contain("Pinned.Email")
+            .And.Contain(typeof(PinnedFirst).FullName!)
+            .And.Contain(typeof(PinnedSecond).FullName!);
+    }
+
+    [Fact]
+    public void DistinctIds_Pass()
+    {
+        var act = () => FieldIdAssert.RefuseRepeatedIds([new PinnedFirst(), new ProtectedExhibitData(), new ShowcaseData()]);
+
+        act.Should().NotThrow();
+    }
+
+    // Stand-ins for two data classes whose [FieldId] pins collide. They carry no [MementoData], so MatchesApproved does not read them.
+    private abstract class StandIn : IProtectedData
+    {
+        public abstract IReadOnlyList<ProtectedField> ProtectedFields { get; }
+
+        public Guid RowId => Guid.Empty;
+
+        public DataSubjectId? DataSubject => null;
+
+        public byte[]? GetClear(int field) => null;
+
+        public void SetClear(int field, byte[]? value)
+        {
+        }
+
+        public string? GetStored(int field) => null;
+
+        public void SetStored(int field, string? value)
+        {
+        }
+
+        public string? GetHash(int field) => null;
+
+        public void SetHash(int field, string? value)
+        {
+        }
+
+        public void MarkErased()
+        {
+        }
+    }
+
+    private sealed class PinnedFirst : StandIn
+    {
+        public override IReadOnlyList<ProtectedField> ProtectedFields { get; } =
+            [new("Pinned.Email", FieldProtection.KeyRing, Searchable: false)];
+    }
+
+    private sealed class PinnedSecond : StandIn
+    {
+        public override IReadOnlyList<ProtectedField> ProtectedFields { get; } =
+            [new("Other.Note", FieldProtection.KeyRing, Searchable: false), new("Pinned.Email", FieldProtection.KeyRing, Searchable: false)];
     }
 }
