@@ -73,7 +73,7 @@ No option of the YAF packages is reloadable yet. The column "Reloadable" of the 
 
 ## Unsafe switches
 
-Some settings weaken a control. Such a switch is a boolean named `Allow…` or `Disable…` in the last segment of its key, `false` by default. The package that reads it registers it with `services.AddYafUnsafeOption(key, reason)`, which adds it to the <xref:YAF.Application.Configuration.UnsafeOptionsRegistry> and adds the startup check `unsafe-options`. A key not named this way throws an `ArgumentException`. The one switch so far is `Persistence:DisableRowLevelSecurity`, which `AddYafDbContext` registers (see [Persistence](persistence.md)).
+Some settings weaken a control. Such a switch is a boolean named `Allow…` or `Disable…` in the last segment of its key, `false` by default. The package that reads it registers it with `services.AddYafUnsafeOption(key, reason)`, which adds it to the <xref:YAF.Application.Configuration.UnsafeOptionsRegistry> and adds the startup check `unsafe-options`. A key not named this way throws an `ArgumentException`. The switches of the YAF packages are listed, with what each weakens, on the generated [unsafe options](../compliance/unsafe-options.md) page, for example `Persistence:DisableRowLevelSecurity`, which `AddYafDbContext` registers (see [Persistence](persistence.md)).
 
 The check reads each registered key as a boolean; unset is `false`:
 
