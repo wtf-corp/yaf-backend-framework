@@ -1,8 +1,8 @@
 namespace YAF.Persistence.EfCore.Audit;
 
 /// <summary>
-/// Verifies the audit trail's hash chains (<c>05</c> §7): recomputes each tenant's chain from its latest checkpoint or anchor and hands each
-/// verified head to <see cref="IAuditAnchor"/>.
+/// Verifies the audit trail's hash chains (<c>05</c> §7): recomputes each tenant's chain from its latest checkpoint, or from the genesis when
+/// it has none, and hands each verified head to <see cref="IAuditAnchor"/>.
 /// </summary>
 /// <remarks>
 /// Implemented by <c>YAF.Persistence.EfCore</c> for a context that implements <see cref="IAuditDbContext"/>. A hash that does not match, a

@@ -48,6 +48,10 @@ public static class YafModelBuilderExtensions
     /// implements <see cref="ISecurityEventsDbContext"/> it maps <see cref="SecurityEventRow"/> to the table <c>yaf_security_events</c> (key
     /// <c>id</c> and <c>occurred_at</c>), shared across tenants with no filter. For another context it maps neither.
     /// </para>
+    /// <para>
+    /// For each <see cref="ProtectedAttribute"/> member of a data class, the length set on its
+    /// <c>…Protected</c> member is the clear length of the value, and YAF sets the column to the length of the longest ciphertext.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">

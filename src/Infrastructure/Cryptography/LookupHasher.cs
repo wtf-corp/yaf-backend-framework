@@ -22,8 +22,9 @@ internal sealed class LookupHasher(IKeyRing keyRing) : ILookupHasher
 
     private string HashUnder(string keyId, byte[] data) => $"{keyId}:{Base64Url.EncodeToString(keyRing.Hmac(KeyPurposes.Lookup, keyId, data))}";
 
-    // NFC, trimmed, lower-cased with the invariant culture (Q7). Lower case is the stored format, so CA1308's upper case is not an option:
-    // each Unicode scalar is lowered with Rune.ToLowerInvariant, as SnakeCaseNamingConvention lowers its characters.
+    // NFC, trimmed, lower-cased with the invariant culture (Q7): each Unicode scalar is lowered with Rune.ToLowerInvariant. CA1308 guards
+    // text that is lowered and later upper-cased again, which loses characters. A lookup hash is one-way and never turned back into text,
+    // so lowering is safe here (plan 0024, Q5).
     private static byte[] Normalise(string value)
     {
         ArgumentNullException.ThrowIfNull(value);

@@ -25,7 +25,7 @@ namespace YAF.Persistence.EfCore.Protection;
 ///
 /// var rows = await db.Speakers.AsNoTracking()
 ///     .OrderBy(speaker => speaker.FamilyName)
-///     .Skip(page.Index * page.Size).Take(page.Size)
+///     .Skip(page.Offset).Take(page.Limit)
 ///     .Select(speaker => new SpeakerRow(speaker.Id, speaker.FamilyName, speaker.EmailProtected))
 ///     .ToUnprotectedListAsync(ct);
 /// </code>
