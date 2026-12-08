@@ -4,10 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using Persistence.EfCore.PostgreSql.Tests.Tenancy;
 using YAF.Application;
 using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore.PostgreSql;
@@ -129,6 +131,40 @@ public sealed class SubjectKeyStoreTests(YafPostgreSqlFixture postgres) : IClass
         (await CountRowsAsync(host, _tenant)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task ResolveAsync_UnwrapThrows_ZeroesTheGatheredKeys()
+    {
+        var host = await IsolationHost.CreateAsync(postgres, _ct);
+        DataSubjectId[] subjects = [DataSubjectId.New(), DataSubjectId.New()];
+        await ResolveAndCommitAsync(host, _tenant, subjects);
+        using var scope = Open(host, _tenant);
+        var ring = new RecordingKeyRing(scope.Ring, failOnUnwrap: 2);
+
+        var resolve = () => scope.StoreWith(ring).ResolveAsync(_tenant, subjects, _ct);
+
+        await resolve.Should().ThrowExactlyAsync<CryptographicException>();
+        ring.Unwrapped.Should().ContainSingle().Which.Should().HaveCount(32);
+        ring.Unwrapped[0].All(b => b == 0).Should().BeTrue("the key unwrapped before the failure is zeroed; its bytes are not printed");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_InsertFails_ZeroesTheGatheredKeys()
+    {
+        var host = await IsolationHost.CreateAsync(postgres, _ct);
+        var stored = DataSubjectId.New();
+        await ResolveAndCommitAsync(host, _tenant, [stored]);
+        using var scope = Open(host, _tenant);
+        var ring = new RecordingKeyRing(scope.Ring, failOnUnwrap: 0);
+
+        // Outside a transaction a command is read-only, so the insert of the second subject's key fails.
+        var resolve = () => scope.StoreWith(ring).ResolveAsync(_tenant, [stored, DataSubjectId.New()], _ct);
+
+        (await resolve.Should().ThrowExactlyAsync<PostgresException>()).Which.SqlState.Should()
+            .Be(PostgresErrorCodes.ReadOnlySqlTransaction);
+        ring.Unwrapped.Should().ContainSingle().Which.Should().HaveCount(32);
+        ring.Unwrapped[0].All(b => b == 0).Should().BeTrue("the key unwrapped before the failed insert is zeroed; its bytes are not printed");
+    }
+
     private Scope Open(IsolationHost host, TenantId tenant) => new(host.ConnectionString, tenant, _ringKeys);
 
     // Resolves the subjects' keys for the tenant in a transaction of their own, which commits.
@@ -181,6 +217,13 @@ public sealed class SubjectKeyStoreTests(YafPostgreSqlFixture postgres) : IClass
 
         public SubjectKeyStore<CourseContext> Store { get; }
 
+        public IKeyRing Ring => _scope.ServiceProvider.GetRequiredService<IKeyRing>();
+
+        // A subject key store of the scope on its context, with the key ring given.
+        public SubjectKeyStore<CourseContext> StoreWith(IKeyRing ring) => new(
+            Context, ring, _scope.ServiceProvider.GetRequiredService<SubjectKeyCache<CourseContext>>(),
+            _scope.ServiceProvider.GetRequiredService<ISecurityEventRecorder>(), _scope.ServiceProvider.GetRequiredService<TimeProvider>());
+
         // Runs the work in a transaction of the context, through its execution strategy as the unit of work does, and commits it or rolls it
         // back.
         public Task<T> InTransactionAsync<T>(Func<Task<T>> work, bool commit, CancellationToken ct)
@@ -198,5 +241,32 @@ public sealed class SubjectKeyStoreTests(YafPostgreSqlFixture postgres) : IClass
             _scope.Dispose();
             _services.Dispose();
         }
+    }
+
+    // The key ring, except that it keeps each key it unwraps and fails on the unwrap with the number given (0: never).
+    private sealed class RecordingKeyRing(IKeyRing ring, int failOnUnwrap) : IKeyRing
+    {
+        public List<byte[]> Unwrapped { get; } = [];
+
+        public string CurrentKeyId(string purpose) => ring.CurrentKeyId(purpose);
+
+        public IReadOnlyList<string> KeyIds(string purpose) => ring.KeyIds(purpose);
+
+        public string Protect(string purpose, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData)
+            => ring.Protect(purpose, plaintext, associatedData);
+
+        public byte[] Unprotect(string purpose, string value, ReadOnlySpan<byte> associatedData)
+        {
+            if (Unwrapped.Count + 1 == failOnUnwrap)
+            {
+                throw new CryptographicException("The key does not unwrap (test).");
+            }
+
+            var key = ring.Unprotect(purpose, value, associatedData);
+            Unwrapped.Add(key);
+            return key;
+        }
+
+        public byte[] Hmac(string purpose, string keyId, ReadOnlySpan<byte> data) => ring.Hmac(purpose, keyId, data);
     }
 }

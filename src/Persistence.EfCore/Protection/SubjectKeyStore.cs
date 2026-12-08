@@ -32,12 +32,36 @@ internal sealed class SubjectKeyStore<TContext>(
     private readonly HashSet<DataSubjectId> _created = [];
 
     // Gets the data key of each subject in the tenant, creating the missing ones in the context's current transaction, for a write. A command
-    // outside a transaction is read-only, so creating a key without one fails.
+    // outside a transaction is read-only, so creating a key without one fails. Plan 0025, T4: when it throws, the keys gathered before are
+    // zeroed, as UnwrapLiveAsync does.
     public async Task<IReadOnlyDictionary<DataSubjectId, SubjectKey>> ResolveAsync(
         TenantId tenant, IReadOnlyCollection<DataSubjectId> subjects, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(subjects);
         var keys = new Dictionary<DataSubjectId, SubjectKey>();
+        var resolved = false;
+        try
+        {
+            await GatherAsync(tenant, subjects, keys, ct).ConfigureAwait(false);
+            resolved = true;
+            return keys;
+        }
+        finally
+        {
+            if (!resolved)
+            {
+                foreach (var key in keys.Values)
+                {
+                    CryptographicOperations.ZeroMemory(key.Key);
+                }
+            }
+        }
+    }
+
+    // Gathers the subjects' keys into keys: from the cache, from the table, and created for the missing ones.
+    private async Task GatherAsync(
+        TenantId tenant, IReadOnlyCollection<DataSubjectId> subjects, Dictionary<DataSubjectId, SubjectKey> keys, CancellationToken ct)
+    {
         foreach (var subject in subjects.Distinct())
         {
             if (cache.TryGet(tenant, subject, out var cached))
@@ -49,7 +73,7 @@ internal sealed class SubjectKeyStore<TContext>(
         var ids = subjects.Where(subject => !keys.ContainsKey(subject)).Select(subject => subject.Value).Distinct().ToArray();
         if (ids.Length == 0)
         {
-            return keys;
+            return;
         }
 
         foreach (var (subject, key) in Unwrap(await ReadAsync(tenant, ids, ct).ConfigureAwait(false), tenant, keys))
@@ -67,8 +91,6 @@ internal sealed class SubjectKeyStore<TContext>(
             _created.UnionWith(missing.Select(DataSubjectId.From));
             Unwrap(await ReadAsync(tenant, missing, ct).ConfigureAwait(false), tenant, keys);
         }
-
-        return keys;
     }
 
     // Plan 0024, T9: unwraps the live keys of the tenant with the ids, by id, for a read. It never inserts: an id that is not a live key, also
