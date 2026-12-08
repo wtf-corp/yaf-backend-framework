@@ -71,6 +71,25 @@ public sealed class KeyRingStartupCheckTests
     }
 
     [Fact]
+    [Control("S3")]
+    public async Task OlderKeyNot256Bits_FailsNamingIt()
+    {
+        var older = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        using var host = Host(
+            Environments.Production,
+            [KeyPurposes.Encryption],
+            ("Encryption:Keys:encryption:2026-11", older),
+            ("Encryption:Keys:encryption:2026-12", Key()),
+            ("Encryption:Current:encryption", "2026-12"));
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        var failure = (await start.Should().ThrowAsync<OptionsValidationException>()).Which;
+        failure.Failures.Should().ContainSingle().Which.Should().Contain("Encryption:Keys:encryption:2026-11").And.Contain("256")
+            .And.NotContain("Encryption:Keys:encryption:2026-12").And.NotContain(older);
+    }
+
+    [Fact]
     public async Task Production_EveryRequiredRingWithAUsableCurrentKey_Starts()
     {
         using var host = Host(
@@ -109,6 +128,45 @@ public sealed class KeyRingStartupCheckTests
         audit.Keys.Should().ContainSingle(key => key.Id == audit.CurrentKeyId).Which.Material.Length.Should().Be(32);
         encryption.Keys[0].Material.ToArray().Should().NotEqual(audit.Keys[0].Material.ToArray());
         check.EphemeralRing(KeyPurposes.Lookup).Should().BeNull();
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task Development_NamedCurrentKeyMissing_FailsEvenWithEphemeralAllowed()
+    {
+        var key = Key();
+        using var host = Host(
+            Environments.Development,
+            [KeyPurposes.Encryption],
+            ("Encryption:AllowEphemeralKey", "true"),
+            ("Encryption:Keys:encryption:2026-11", key),
+            ("Encryption:Current:encryption", "2026-12"));
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        var failure = (await start.Should().ThrowAsync<OptionsValidationException>()).Which;
+        failure.Failures.Should().ContainSingle().Which.Should().Contain("Encryption:Current:encryption").And.Contain("Encryption:Keys:encryption")
+            .And.NotContain("AllowEphemeralKey").And.NotContain(key);
+        host.Services.GetFakeLogCollector().GetSnapshot().Should().NotContain(record => record.Id.Id == TelemetryCatalog.EphemeralKeyGenerated);
+        host.Services.GetRequiredService<KeyRingStartupCheck>().EphemeralRing(KeyPurposes.Encryption).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Development_NoCurrentKeyId_StillUsesTheEphemeralKey()
+    {
+        using var host = Host(
+            Environments.Development,
+            [KeyPurposes.Encryption],
+            ("Encryption:AllowEphemeralKey", "true"),
+            ("Encryption:Keys:encryption:2026-11", Key()));
+
+        await host.StartAsync(TestContext.Current.CancellationToken);
+        await host.StopAsync(TestContext.Current.CancellationToken);
+
+        host.Services.GetFakeLogCollector().GetSnapshot().Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.EphemeralKeyGenerated)
+            .Which.GetStructuredStateValue("ConfigurationKey").Should().Be("Encryption:Current:encryption");
+        var ring = host.Services.GetRequiredService<KeyRingStartupCheck>().EphemeralRing(KeyPurposes.Encryption)!;
+        ring.Keys.Should().ContainSingle(key => key.Id == ring.CurrentKeyId).Which.Material.Length.Should().Be(32);
     }
 
     [Fact]

@@ -11,9 +11,10 @@ using YAF.Application.Telemetry;
 namespace YAF.Infrastructure.Cryptography;
 
 // 05 §6 (Keys); 09 §1 S3, §6; ADR-0011; plan 0023, T11. Each ring a registered component needs (AddYafKeyPurpose) must have a current
-// 256-bit key, and no two of those rings may share key material. Outside Development a ring without one fails the start; in Development it
-// gets a random key for the process when Encryption:AllowEphemeralKey is true, with a warning, and fails otherwise. A host that runs the
-// migrator worker never encrypts and requires no ring. Failures name configuration keys and never quote a key.
+// 256-bit key, every older key of those rings is 256 bits too, and no two of those rings may share key material. A ring without a current
+// key fails the start, except that in Development a ring whose Encryption:Current:<purpose> is unset gets a random key for the process when
+// Encryption:AllowEphemeralKey is true, with a warning; a named current key the ring does not hold fails in every environment (plan 0024,
+// T8). A host that runs the migrator worker never encrypts and requires no ring. Failures name configuration keys and never quote a key.
 internal sealed partial class KeyRingStartupCheck(IServiceProvider services, bool migratorHost) : IStartupCheck
 {
     private const int KeySize = 32;
@@ -56,24 +57,28 @@ internal sealed partial class KeyRingStartupCheck(IServiceProvider services, boo
             var ring = await provider.GetAsync(purpose, ct).ConfigureAwait(false);
             var currentKey = $"Encryption:Current:{purpose}";
             var current = ring.CurrentKeyId is { } id ? ring.Keys.FirstOrDefault(key => key.Id == id) : null;
-            if (current is null && development && options.AllowEphemeralKey)
+            if (ring.CurrentKeyId is null && development && options.AllowEphemeralKey)
             {
                 _ephemeral[purpose] = new KeyRingContent(EphemeralKeyId, [new RingKey(EphemeralKeyId, RandomNumberGenerator.GetBytes(KeySize))]);
                 Log.EphemeralKeyGenerated(Logger(), purpose, currentKey);
             }
-            else if (current is null)
+            else if (ring.CurrentKeyId is null)
             {
-                var message = ring.CurrentKeyId is null
-                    ? $"The ring {purpose} has no current key: set {currentKey} to the id of a 256-bit key of Encryption:Keys:{purpose}."
-                    : $"{currentKey} names a key that the ring {purpose} does not hold: add it to Encryption:Keys:{purpose}.";
+                var message = $"The ring {purpose} has no current key: set {currentKey} to the id of a 256-bit key of Encryption:Keys:{purpose}.";
                 problems.Add((currentKey, development
                     ? $"{message} In Development, {AllowEphemeralKeyKey} set to true uses a random key for the process instead."
                     : message));
             }
-            else if (current.Material.Length != KeySize)
+            else if (current is null)
             {
-                var key = $"Encryption:Keys:{purpose}:{current.Id}";
-                problems.Add((key, $"{key}, the current key of the ring {purpose}, is not 256 bits: use 32 random bytes."));
+                problems.Add((currentKey, $"{currentKey} names a key that the ring {purpose} does not hold: add it to Encryption:Keys:{purpose}."));
+            }
+
+            foreach (var ringKey in ring.Keys.Where(ringKey => ringKey.Material.Length != KeySize))
+            {
+                var key = $"Encryption:Keys:{purpose}:{ringKey.Id}";
+                var role = ReferenceEquals(ringKey, current) ? "the current key" : "an older key";
+                problems.Add((key, $"{key}, {role} of the ring {purpose}, is not 256 bits: use 32 random bytes."));
             }
 
             keys.AddRange(ring.Keys.Select(key => (purpose, $"Encryption:Keys:{purpose}:{key.Id}", key.Material)));
