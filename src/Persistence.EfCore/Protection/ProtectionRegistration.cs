@@ -17,7 +17,9 @@ namespace YAF.Persistence.EfCore.Protection;
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
 /// while values are left (<c>12</c> §6). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/> gets
-/// the startup check <see cref="ProtectedDataStartupCheck"/>, which refuses it.
+/// the startup check <see cref="ProtectedDataStartupCheck"/>, which refuses it. The protector and the subject keys are the host's, not bound
+/// per context, so a second context with protected data or subject keys is refused with an <see cref="InvalidOperationException"/> naming
+/// both (<c>05</c> §5).
 /// </summary>
 internal static class ProtectionRegistration
 {
@@ -27,6 +29,21 @@ internal static class ProtectionRegistration
         where TContext : YafDbContext
     {
         var keepsSubjectKeys = typeof(ISubjectKeysDbContext).IsAssignableFrom(typeof(TContext));
+        var protectedClasses = ProtectedDataClasses(typeof(TContext));
+        if (keepsSubjectKeys || protectedClasses.Count > 0)
+        {
+            var first = services.Select(descriptor => descriptor.ImplementationInstance).OfType<ProtectedContext>().FirstOrDefault();
+            if (first is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{typeof(TContext).FullName} holds protected data or implements {nameof(ISubjectKeysDbContext)}, and so does "
+                    + $"{first.Context.FullName}, registered before it: a host's field protector and subject keys belong to one context. "
+                    + $"Keep the protected data and the subject keys in {first.Context.Name}.");
+            }
+
+            services.AddSingleton(new ProtectedContext(typeof(TContext)));
+        }
+
         if (keepsSubjectKeys)
         {
             services.TryAddScoped<SubjectKeyStore<TContext>>();
@@ -34,7 +51,6 @@ internal static class ProtectionRegistration
             services.TryAddScoped<ISubjectKeys>(provider => provider.GetRequiredService<SubjectKeyStore<TContext>>());
         }
 
-        var protectedClasses = ProtectedDataClasses(typeof(TContext));
         var shared = protectedClasses.Where(type => type.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false)).ToList();
         if (shared.Count > 0)
         {
@@ -94,4 +110,7 @@ internal static class ProtectionRegistration
 
         return found;
     }
+
+    // Records the one context of the host with protected data or subject keys.
+    private sealed record ProtectedContext(Type Context);
 }

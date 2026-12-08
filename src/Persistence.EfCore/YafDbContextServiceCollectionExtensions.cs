@@ -62,6 +62,14 @@ public static class YafDbContextServiceCollectionExtensions
     /// model check. Register the context with this method alone.
     /// </para>
     /// <para>
+    /// A service with several contexts keeps YAF's tables in one of them (<c>05</c> §5). The call throws
+    /// <see cref="InvalidOperationException"/>, naming both contexts, when <typeparamref name="TContext"/> implements
+    /// <see cref="IAuditDbContext"/>, <see cref="ISecurityEventsDbContext"/> or <see cref="IBusinessEventsDbContext"/> and a context
+    /// registered before it implements the same interface, or when it implements <see cref="ISubjectKeysDbContext"/> or reaches a data class
+    /// with protected fields and a context registered before it does either: the services over those tables, the field protector and the
+    /// subject keys are the host's, not bound per context. A further context with none of them is accepted.
+    /// </para>
+    /// <para>
     /// It registers <see cref="PagingOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the
     /// section <c>Paging</c> of the host's configuration; a <c>Paging:MaxLimit</c> that is not a whole number of at least 1 fails startup.
     /// </para>
