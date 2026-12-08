@@ -11,6 +11,7 @@ public interface IApiKeyStore
     /// <summary>Finds the stored key with the id <paramref name="keyId"/>.</summary>
     /// <param name="keyId">The key id, as <see cref="ApiKeys.TryParse"/> gave it.</param>
     /// <param name="ct">Cancels the lookup.</param>
-    /// <returns>The stored key; <see langword="null"/> when there is none with that id.</returns>
+    /// <returns>The stored key whose <see cref="StoredApiKey.KeyId"/> is exactly <paramref name="keyId"/>; <see langword="null"/> when there
+    /// is none with that id. The handler refuses a stored key of any other id as unknown.</returns>
     ValueTask<StoredApiKey?> FindAsync(string keyId, CancellationToken ct);
 }
