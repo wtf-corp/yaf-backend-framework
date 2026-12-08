@@ -86,7 +86,7 @@ public static class UnprotectedQueryableExtensions
     // EF Core gives no public way from a query to its context. Its query provider keeps the query compiler, which keeps the factory of the
     // query contexts, and a query context names the context (verified against Microsoft.EntityFrameworkCore 11.0.0). The protector is the
     // one of the application's services the context was created with, as for the repository base; without one, nothing is unprotected.
-    private static IFieldProtector ProtectorOf(IQueryProvider provider)
+    internal static IFieldProtector ProtectorOf(IQueryProvider provider)
     {
         const BindingFlags Field = BindingFlags.Instance | BindingFlags.NonPublic;
         var compiler = provider.GetType().GetField("_queryCompiler", Field)?.GetValue(provider);
