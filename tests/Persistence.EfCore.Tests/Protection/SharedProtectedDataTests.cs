@@ -96,6 +96,48 @@ public sealed class SharedProtectedDataTests
         await start.Should().NotThrowAsync();
     }
 
+    // Plan 0025, T1 (deviation 1): the classes with protected fields in an aggregate's graph declare ProtectedData = true exactly when the
+    // aggregate's data class does. The repository seals the whole graph under the root's tenant; the read-model helpers and re-encryption
+    // read each class's own declaration.
+    [Fact]
+    public async Task Start_DeclaredChildUnderTenantOwnedRoot_FailsNamingBoth()
+    {
+        var start = () => StartAsync<GraphContext<VaultData>>(
+            (options, services) => new GraphContext<VaultData>(options, services), new VaultData { SecretsRows = { new VaultSecretData() } });
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .WithMessage($"*protected-data*{nameof(VaultData)}*{nameof(VaultSecretData)}*drop its declaration*");
+    }
+
+    [Fact]
+    public async Task Start_DeclaredRootWithTenantOwnedProtectedChild_Fails()
+    {
+        var start = () => StartAsync<GraphContext<FeedData>>(
+            (options, services) => new GraphContext<FeedData>(options, services), new FeedData { CredentialsRows = { new FeedCredentialData() } });
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .WithMessage($"*protected-data*{nameof(FeedData)}*{nameof(FeedCredentialData)}*tenant-owned*move its protected fields*");
+    }
+
+    [Fact]
+    public async Task Start_SharedRootWithoutDeclarationOverDeclaredChild_Fails()
+    {
+        var start = () => StartAsync<GraphContext<CatalogueData>>(
+            (options, services) => new GraphContext<CatalogueData>(options, services), new CatalogueData { KeysRows = { new CatalogueKeyData() } });
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .WithMessage($"*protected-data*{nameof(CatalogueData)}*{nameof(CatalogueKeyData)}*declare*on {typeof(CatalogueData).FullName} too*");
+    }
+
+    [Fact]
+    public async Task Start_DeclaredRootAndDeclaredChild_Starts()
+    {
+        var start = () => StartAsync<GraphContext<ProviderData>>(
+            (options, services) => new GraphContext<ProviderData>(options, services), new ProviderData { KeysRows = { new ProviderKeyData() } });
+
+        await start.Should().NotThrowAsync();
+    }
+
     // A host without the hosting package: the configuration and the context's registrations, validated as a host's start validates them.
     private static async Task StartAsync<TContext>(
         Func<DbContextOptions<TContext>, IYafDbContextServices, TContext> create,
@@ -200,6 +242,27 @@ public sealed class SharedProtectedDataTests
         }
     }
 
+    // A context with one set of an aggregate data class and the child data class its graph reaches; every string column gets a length
+    // (05 §2).
+    private sealed class GraphContext<TData>(DbContextOptions<GraphContext<TData>> options, IYafDbContextServices services)
+        : YafDbContext(options, services)
+        where TData : class
+    {
+        public DbSet<TData> Roots => Set<TData>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            foreach (var property in modelBuilder.Model.GetEntityTypes()
+                .SelectMany(type => type.GetDeclaredProperties())
+                .Where(property => property.ClrType == typeof(string)))
+            {
+                property.SetMaxLength(100);
+            }
+
+            modelBuilder.ApplyYafModel(this);
+        }
+    }
+
     private sealed class ProductionEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = Environments.Production;
@@ -257,3 +320,95 @@ internal sealed partial class RateSourceData : IRateSourceMemento;
 [SharedAcrossTenants("test fixture", ProtectedData = true)]
 [MementoData]
 internal sealed partial class DeclaredContactData : IContactMemento;
+
+// Plan 0025, T1: four graphs of an aggregate data class with one child data class that has a [SecretData] member.
+internal interface IVaultMemento : IAggregateMemento
+{
+    [PublicData]
+    string Name { get; set; }
+
+    IList<IVaultSecretMemento> Secrets { get; }
+}
+
+internal interface IVaultSecretMemento : IOwnedEntityMemento
+{
+    [SecretData]
+    string Token { get; set; }
+}
+
+// Tenant-owned, over a child that declares protected data.
+[MementoData]
+internal sealed partial class VaultData : IVaultMemento;
+
+[SharedAcrossTenants("test fixture", ProtectedData = true)]
+[MementoData]
+internal sealed partial class VaultSecretData : IVaultSecretMemento;
+
+internal interface IFeedMemento : IAggregateMemento
+{
+    [PublicData]
+    string Name { get; set; }
+
+    IList<IFeedCredentialMemento> Credentials { get; }
+}
+
+// A child that is tenant-owned in its own right.
+internal interface IFeedCredentialMemento : IOwnedEntityMemento, ITenantOwnedMemento
+{
+    [SecretData]
+    string Token { get; set; }
+}
+
+// Declares protected data, over a tenant-owned child with a protected member.
+[SharedAcrossTenants("test fixture", ProtectedData = true)]
+[MementoData]
+internal sealed partial class FeedData : IFeedMemento;
+
+[MementoData]
+internal sealed partial class FeedCredentialData : IFeedCredentialMemento;
+
+internal interface ICatalogueMemento : IAggregateMemento
+{
+    [PublicData]
+    string Name { get; set; }
+
+    IList<ICatalogueKeyMemento> Keys { get; }
+}
+
+internal interface ICatalogueKeyMemento : IOwnedEntityMemento
+{
+    [SecretData]
+    string Token { get; set; }
+}
+
+// Shared, without protected fields of its own and without the declaration, over a child that declares protected data.
+[SharedAcrossTenants("test fixture")]
+[MementoData]
+internal sealed partial class CatalogueData : ICatalogueMemento;
+
+[SharedAcrossTenants("test fixture", ProtectedData = true)]
+[MementoData]
+internal sealed partial class CatalogueKeyData : ICatalogueKeyMemento;
+
+internal interface IProviderMemento : IAggregateMemento
+{
+    [PublicData]
+    string Name { get; set; }
+
+    IList<IProviderKeyMemento> Keys { get; }
+}
+
+internal interface IProviderKeyMemento : IOwnedEntityMemento
+{
+    [SecretData]
+    string Token { get; set; }
+}
+
+// Declares protected data, as its child does.
+[SharedAcrossTenants("test fixture", ProtectedData = true)]
+[MementoData]
+internal sealed partial class ProviderData : IProviderMemento;
+
+[SharedAcrossTenants("test fixture", ProtectedData = true)]
+[MementoData]
+internal sealed partial class ProviderKeyData : IProviderKeyMemento;

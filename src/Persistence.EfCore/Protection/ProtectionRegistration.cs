@@ -16,8 +16,11 @@ namespace YAF.Persistence.EfCore.Protection;
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
-/// while values are left (<c>12</c> §6). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/> gets
-/// the startup check <see cref="ProtectedDataStartupCheck"/>, which refuses it. The protector and the subject keys are the host's, not bound
+/// while values are left (<c>12</c> §6). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/>, or an
+/// aggregate data class whose graph has a class with protected fields that declares
+/// <see cref="SharedAcrossTenantsAttribute.ProtectedData"/> differently from it, gets the startup check
+/// <see cref="ProtectedDataStartupCheck"/>, which refuses a marked class that does not declare it, one with a field protected with a data
+/// subject's key, and the disagreeing graph (plan 0025, deviation 1). The protector and the subject keys are the host's, not bound
 /// per context, so a context with protected data or subject keys registered after another context is refused with an
 /// <see cref="InvalidOperationException"/> naming both: the first context registered, the unit-of-work context, holds them (<c>05</c> §5).
 /// </summary>
@@ -29,7 +32,8 @@ internal static class ProtectionRegistration
         where TContext : YafDbContext
     {
         var keepsSubjectKeys = typeof(ISubjectKeysDbContext).IsAssignableFrom(typeof(TContext));
-        var protectedClasses = ProtectedDataClasses(typeof(TContext));
+        var reached = Reached(SetTypes(typeof(TContext)));
+        var protectedClasses = reached.Where(type => typeof(IProtectedData).IsAssignableFrom(type)).ToList();
         if ((keepsSubjectKeys || protectedClasses.Count > 0) && unitOfWorkContext is not null)
         {
             throw YafDbContextServiceCollectionExtensions.NotTheUnitOfWorkContext(
@@ -44,9 +48,10 @@ internal static class ProtectionRegistration
         }
 
         var shared = protectedClasses.Where(type => type.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false)).ToList();
-        if (shared.Count > 0)
+        var disagreeing = DisagreeingGraphs(reached);
+        if (shared.Count > 0 || disagreeing.Count > 0)
         {
-            services.AddSingleton<IStartupCheck>(new ProtectedDataStartupCheck(shared));
+            services.AddSingleton<IStartupCheck>(new ProtectedDataStartupCheck(shared, disagreeing));
         }
 
         if (keepsSubjectKeys || protectedClasses.Count > 0)
@@ -67,15 +72,42 @@ internal static class ProtectionRegistration
         return services;
     }
 
-    // The data classes with protected fields that the context's sets reach, through the sets' types and their child collections and
-    // references. The model is not built when services are registered, so its entity types are found from the context's DbSet properties,
-    // public or not. A data class the context configures only in OnModelCreating, with no set that reaches it, is not found: the context then has
-    // no IFieldProtector, and the repository base, which requires one for a protected data class, throws instead of saving clear text.
-    private static List<Type> ProtectedDataClasses(Type context)
+    // The aggregate data classes among the reached ones whose graph has classes with protected fields that declare
+    // SharedAcrossTenants.ProtectedData differently from the aggregate's data class, each with those classes. The repository seals a whole graph
+    // under its root's tenant, the read-model helpers and re-encryption each class under its own declaration, so they agree only when the graph
+    // does (plan 0025, deviation 1).
+    private static Dictionary<Type, IReadOnlyList<Type>> DisagreeingGraphs(List<Type> reached)
     {
-        var pending = new Stack<Type>(context.GetProperties(AllInstance)
-            .Where(property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
-            .Select(property => property.PropertyType.GetGenericArguments()[0]));
+        var graphs = new Dictionary<Type, IReadOnlyList<Type>>();
+        foreach (var aggregate in reached.Where(type => typeof(AggregateData).IsAssignableFrom(type)))
+        {
+            var declares = DeclaresProtectedData(aggregate);
+            var disagreeing = Reached([aggregate])
+                .Where(type => type != aggregate && typeof(IProtectedData).IsAssignableFrom(type) && DeclaresProtectedData(type) != declares)
+                .ToList();
+            if (disagreeing.Count > 0)
+            {
+                graphs.Add(aggregate, disagreeing);
+            }
+        }
+
+        return graphs;
+    }
+
+    private static bool DeclaresProtectedData(Type type) => type.GetCustomAttribute<SharedAcrossTenantsAttribute>()?.ProtectedData == true;
+
+    // The entity types of the context's DbSet properties, public or not. The model is not built when services are registered.
+    private static IEnumerable<Type> SetTypes(Type context) => context.GetProperties(AllInstance)
+        .Where(property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
+        .Select(property => property.PropertyType.GetGenericArguments()[0]);
+
+    // The given types and the data classes they reach, through their child collections and references. Applied to the context's sets it finds
+    // the data classes with protected fields. A data class the context configures only in OnModelCreating, with no set that reaches it, is not
+    // found: the context then has no IFieldProtector, and the repository base, which requires one for a protected data class, throws instead
+    // of saving clear text.
+    private static List<Type> Reached(IEnumerable<Type> types)
+    {
+        var pending = new Stack<Type>(types);
         var seen = new HashSet<Type>();
         var found = new List<Type>();
         while (pending.TryPop(out var type))
@@ -85,11 +117,7 @@ internal static class ProtectionRegistration
                 continue;
             }
 
-            if (typeof(IProtectedData).IsAssignableFrom(type))
-            {
-                found.Add(type);
-            }
-
+            found.Add(type);
             foreach (var property in type.GetProperties(AllInstance))
             {
                 var reached = property.PropertyType.IsGenericType ? property.PropertyType.GetGenericArguments()[0] : property.PropertyType;
