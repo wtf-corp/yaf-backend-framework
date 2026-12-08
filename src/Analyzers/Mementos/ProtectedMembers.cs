@@ -194,13 +194,34 @@ internal static class ProtectedMembers
         property.GetAttributes().FirstOrDefault(attribute => Name(attribute) == FieldIdPin)?.ConstructorArguments[0].Value as string
         ?? $"{property.ContainingType.ToDisplayString(s_sourceName)}.{property.Name}";
 
+    /// <summary>
+    /// Whether the generated code can turn a member of the type into bytes and back: <c>string</c>, <c>byte[]</c>, <c>EmailAddress</c>,
+    /// <c>Currency</c>, <c>Percentage</c> and their nullable forms. A nullable reference type is the same symbol; a nullable value type is
+    /// none of them. YAF5002 reports a protected member of any other type.
+    /// </summary>
+    public static bool IsConvertible(ITypeSymbol type) => Converters(type, "value").ToBytes is not null;
+
     // The expression that gives the member's UTF-8 bytes, and the statement that sets the member from the bytes in value.
     private static (string GetValue, string SetValue) Conversion(ITypeSymbol type, string member, string name)
+    {
+        var (toBytes, fromBytes) = Converters(type, member);
+        if (toBytes is null)
+        {
+            var unsupported = $"throw new global::System.NotSupportedException(\"{name} has a type that cannot be protected.\")";
+            return (unsupported, $"{member} = value is null ? default! : {unsupported}");
+        }
+
+        return ($"{member} is null ? null : {toBytes}", $"{member} = value is null ? default! : {fromBytes}");
+    }
+
+    // The table of conversions: the expression that gives a non-null member's UTF-8 bytes and the one that makes its value from the bytes
+    // in value, or nulls for a type with no conversion.
+    private static (string? ToBytes, string? FromBytes) Converters(ITypeSymbol type, string member)
     {
         const string Utf8 = "global::System.Text.Encoding.UTF8";
         const string Text = Utf8 + ".GetString(value)";
         const string Invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
-        var (toBytes, fromBytes) = type switch
+        return type switch
         {
             { SpecialType: SpecialType.System_String } => ($"{Utf8}.GetBytes({member})", Text),
             IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte } => (member, "value"),
@@ -214,14 +235,6 @@ internal static class ProtectedMembers
                 _ => ((string?)null, (string?)null),
             },
         };
-
-        if (toBytes is null)
-        {
-            var unsupported = $"throw new global::System.NotSupportedException(\"{name} has a type that cannot be protected.\")";
-            return (unsupported, $"{member} = value is null ? default! : {unsupported}");
-        }
-
-        return ($"{member} is null ? null : {toBytes}", $"{member} = value is null ? default! : {fromBytes}");
     }
 
     // The classifications of the member and of its type, which add up.
