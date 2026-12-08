@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Audit;
+using YAF.Persistence.EfCore.Events;
 using YAF.Persistence.EfCore.Protection;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel;
 
@@ -9,13 +10,14 @@ namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 /// <summary>
 /// The Catalog service's context. <see cref="InfrastructureModule.AddCatalogInfrastructure"/> registers it; its schema comes only from the
 /// migrations in <c>Persistence/Migrations/</c> (05 §9). It keeps the speakers' data keys in <c>yaf_subject_keys</c> (05 §6) and the audit
-/// trail of the sessions and their speakers in <c>yaf_audit</c>, sealed and verified by YAF (05 §7).
+/// trail of the sessions and their speakers in <c>yaf_audit</c>, sealed and verified by YAF (05 §7), and the business events it records,
+/// such as <c>session.published</c>, in <c>yaf_business_events</c> (05 §8).
 /// </summary>
 /// <param name="options">The options <c>AddYafPostgres</c> registers.</param>
 /// <param name="services">What YAF's interceptors need.</param>
 #region context
 public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options, IYafDbContextServices services)
-    : YafDbContext(options, services), ISubjectKeysDbContext, IAuditDbContext
+    : YafDbContext(options, services), ISubjectKeysDbContext, IAuditDbContext, IBusinessEventsDbContext
 {
     /// <summary>Gets the stored sessions.</summary>
     internal DbSet<SessionData> Sessions => Set<SessionData>();
@@ -34,6 +36,9 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options,
 
     /// <inheritdoc />
     public DbSet<AuditAnchorRow> AuditAnchors => Set<AuditAnchorRow>();
+
+    /// <inheritdoc />
+    public DbSet<BusinessEventRow> BusinessEvents => Set<BusinessEventRow>();
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
