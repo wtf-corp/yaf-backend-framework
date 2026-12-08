@@ -191,6 +191,11 @@ Driven by classification on the **memento interface** members:
 
 > **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, deviation 7): `fields.approved.txt` sits next to its approval test, as `errors.approved.txt` does (`15-testing.md` §3.1), not in the infrastructure project's `Persistence/` folder shown in §1.
 
+> **Amended 2026-12-08**, by the owner's decisions of 2026-12-08 (`specs/0025-m6-followups/plan.md`, decision log Q1 (a); deviations 1 and 2):
+>
+> - A logical field id is unique within a service, also when it is pinned with `[FieldId("…")]`: no two protected members of the service share an id, since the key ring is the service's. The approval test fails on a repeated id, naming the id and the classes that use it. The note of 2026-12-08 on protected rows shared across tenants (below) reads "unique per class" in this sense.
+> - Every class with protected fields in an aggregate's graph (its owned and child data classes, transitively) declares `[SharedAcrossTenants("reason", ProtectedData = true)]` exactly when the aggregate's data class does. Otherwise the host refuses to start, naming the aggregate's data class and each class that disagrees. A declaring child of a tenant-owned aggregate drops its declaration; a shared aggregate over a declaring child declares it too. A tenant-owned class with protected fields (an `ITenantOwnedMemento`) under a declaring aggregate has its protected fields moved out of that graph, or the aggregate's declaration is dropped; it is never declared shared.
+
 **Searchable members.** `[Searchable]` adds the companion column `<name>_hash` holding HMAC-SHA-256 of the normalised value under a dedicated lookup key, so equality lookups work without storing clear text. The member itself is still encrypted. Hash columns are cleared on erasure (`11` §5).
 
 **Stored in clear by decision.** `[StoredInClear("reason")]` on a `[PersonalData]` member keeps it as an ordinary column, for the cases that need sorting or prefix search (a participant list ordered by surname). The reason appears in the generated data inventory (`11` §6). Analyzer `YAF2008` (error) refuses it on `[SensitivePersonalData]` and `[SecretData]`. Such members are erased by overwrite through the generated eraser, not by crypto-shredding, and they are not protected in backups.
