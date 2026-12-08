@@ -8,7 +8,6 @@ using YAF.Core.Ids;
 using YAF.Domain.Specifications;
 using YAF.Domain.ValueObjects;
 using YAF.Persistence.EfCore;
-using YAF.Persistence.EfCore.Paging;
 using YAF.Testing;
 using YAF.Testing.Integration;
 using static Persistence.EfCore.PostgreSql.Tests.Protection.RepositoryProtectionTests;
@@ -28,10 +27,10 @@ public sealed class SearchableTests(YafPostgreSqlFixture postgres) : IClassFixtu
     {
         using var instance = await StartAsync(Instance<CourseContext>.NewRingKeys());
         Learner[] learners = [NewLearner(1), NewLearner(2), NewLearner(3)];
-        await instance.SaveAsync((db, tracker) => AddAllAsync(new SearchingRepository(db, tracker), learners), _ct);
+        await instance.SaveAsync((db, tracker) => AddAllAsync(new LearnerRepository(db, tracker), learners), _ct);
         var email = Email(2);
 
-        var found = await instance.ReadAsync((db, tracker) => new SearchingRepository(db, tracker).MatchingAsync(l => l.Email == email, _ct).AsTask());
+        var found = await instance.ReadAsync((db, tracker) => new LearnerRepository(db, tracker).MatchingAsync(l => l.Email == email, _ct).AsTask());
 
         found.Should().ContainSingle().Which.Id.Should().Be(learners[1].Id);
     }
@@ -40,12 +39,12 @@ public sealed class SearchableTests(YafPostgreSqlFixture postgres) : IClassFixtu
     public async Task AnyAsync_EqualityOnSearchable_FindsTheRow()
     {
         using var instance = await StartAsync(Instance<CourseContext>.NewRingKeys());
-        await instance.SaveAsync((db, tracker) => new SearchingRepository(db, tracker).AddAsync(NewLearner(1), _ct).AsTask(), _ct);
+        await instance.SaveAsync((db, tracker) => new LearnerRepository(db, tracker).AddAsync(NewLearner(1), _ct).AsTask(), _ct);
         var stored = Email(1);
         var other = Email(2);
 
-        var found = await instance.ReadAsync((db, tracker) => new SearchingRepository(db, tracker).ExistsAsync(l => l.Email == stored, _ct).AsTask());
-        var notFound = await instance.ReadAsync((db, tracker) => new SearchingRepository(db, tracker).ExistsAsync(l => l.Email == other, _ct).AsTask());
+        var found = await instance.ReadAsync((db, tracker) => new ExistsRepository(db, tracker).ExistsAsync(l => l.Email == stored, _ct).AsTask());
+        var notFound = await instance.ReadAsync((db, tracker) => new ExistsRepository(db, tracker).ExistsAsync(l => l.Email == other, _ct).AsTask());
 
         found.Should().BeTrue();
         notFound.Should().BeFalse();
@@ -59,7 +58,7 @@ public sealed class SearchableTests(YafPostgreSqlFixture postgres) : IClassFixtu
         var learner = NewLearner(1);
         using (var old = NewInstance(connectionString, before))
         {
-            await old.SaveAsync((db, tracker) => new SearchingRepository(db, tracker).AddAsync(learner, _ct).AsTask(), _ct);
+            await old.SaveAsync((db, tracker) => new LearnerRepository(db, tracker).AddAsync(learner, _ct).AsTask(), _ct);
         }
 
         // The lookup ring gets a new current key; the old one stays in the ring until re-encryption has rehashed every row.
@@ -72,7 +71,7 @@ public sealed class SearchableTests(YafPostgreSqlFixture postgres) : IClassFixtu
         using var instance = NewInstance(connectionString, rotated);
         var email = Email(1);
 
-        var found = await instance.ReadAsync((db, tracker) => new SearchingRepository(db, tracker).MatchingAsync(l => l.Email == email, _ct).AsTask());
+        var found = await instance.ReadAsync((db, tracker) => new LearnerRepository(db, tracker).MatchingAsync(l => l.Email == email, _ct).AsTask());
 
         found.Should().ContainSingle().Which.Id.Should().Be(learner.Id);
         (await instance.ReadAsync((db, _) => db.Database.SqlQuery<string>($"SELECT email_hash AS \"Value\" FROM learners").SingleAsync(_ct)))
@@ -81,7 +80,7 @@ public sealed class SearchableTests(YafPostgreSqlFixture postgres) : IClassFixtu
 
     private static EmailAddress Email(int index) => EmailAddress.Create(SyntheticData.Email(index, "learner")).Value;
 
-    private async Task AddAllAsync(SearchingRepository repository, IEnumerable<Learner> learners)
+    private async Task AddAllAsync(LearnerRepository repository, IEnumerable<Learner> learners)
     {
         foreach (var learner in learners)
         {
@@ -95,13 +94,10 @@ public sealed class SearchableTests(YafPostgreSqlFixture postgres) : IClassFixtu
     private Instance<CourseContext> NewInstance(string connectionString, IEnumerable<KeyValuePair<string, string?>> ringKeys)
         => new(connectionString, _tenant, ringKeys, new TestClock().TimeProvider);
 
-    // The repository of the protected aggregate, with a list and an existence query as an app writes them (05 §3).
-    private sealed class SearchingRepository(YafDbContext db, IAggregateTracker tracker)
+    // LearnerRepository has no existence query, and AnyAsync is protected: this repository adds only that (05 §3).
+    private sealed class ExistsRepository(YafDbContext db, IAggregateTracker tracker)
         : AggregateRepository<Learner, LearnerId, LearnerData, Learner.IMemento>(db, tracker)
     {
-        public ValueTask<IReadOnlyList<Learner>> MatchingAsync(Expression<Func<Learner.IMemento, bool>> condition, CancellationToken ct)
-            => ListAsync(new Where(condition), new Page(0, 10), ct);
-
         public ValueTask<bool> ExistsAsync(Expression<Func<Learner.IMemento, bool>> condition, CancellationToken ct)
             => AnyAsync(new Where(condition), ct);
 

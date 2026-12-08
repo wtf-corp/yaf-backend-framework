@@ -203,10 +203,28 @@ public sealed class FieldProtectionTests(YafPostgreSqlFixture postgres) : IClass
         services.AddYafDbContext<SecretsContext>(_ => { });
 
         using var provider = services.BuildServiceProvider();
+
+        // The registration creates no context; creating one here only shows CA1812 that the class is used.
         using var scope = provider.CreateScope();
         using var context = new SecretsContext(new DbContextOptions<SecretsContext>(), scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
 
-        context.Should().NotBeAssignableTo<ISubjectKeysDbContext>();
+        typeof(SecretsContext).Should().NotBeAssignableTo<ISubjectKeysDbContext>();
+        provider.GetYafKeyPurposes().Should().Contain([KeyPurposes.Encryption, KeyPurposes.Lookup]);
+        services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
+    }
+
+    // The cohort's set type has no protected field; only its owned mentors, reached through the child collection, have one (#1258).
+    [Fact]
+    public void Add_ProtectedOwnedCollectionBehindUnprotectedSet_RegistersTheProtector()
+    {
+        var services = new ServiceCollection();
+        services.AddYafDbContext<CohortContext>(_ => { });
+
+        using var provider = services.BuildServiceProvider();
+
+        typeof(CohortContext).Should().NotBeAssignableTo<ISubjectKeysDbContext>();
+        typeof(CohortData).Should().NotBeAssignableTo<IProtectedData>();
+        typeof(MentorData).Should().BeAssignableTo<IProtectedData>();
         provider.GetYafKeyPurposes().Should().Contain([KeyPurposes.Encryption, KeyPurposes.Lookup]);
         services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
     }

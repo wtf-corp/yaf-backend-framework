@@ -64,6 +64,9 @@ public sealed class SubjectKeyRewrapTests(YafPostgreSqlFixture postgres) : IClas
             .Should().ContainSingle().Which.Should().Match<SubjectKeyRow>(row => row.WrappedKey.Length == 0 && row.DestroyedAt != null);
         (await last.ReadAsync((db, tracker) => new LearnerRepository(db, tracker).FindAsync(erased.Id, _ct).AsTask()))!
             .IsErased.Should().BeTrue();
+        (await last.ReadAsync((db, _) => db.SubjectKeys.AsNoTracking()
+                .Where(row => row.SubjectId == kept.Id.Value).Select(row => row.WrappedKey).ToListAsync(_ct)))
+            .Should().ContainSingle().Which.Should().StartWith("yaf1:next:");
     }
 
     [Fact]
