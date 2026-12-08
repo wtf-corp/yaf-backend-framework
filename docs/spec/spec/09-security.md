@@ -106,7 +106,7 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 
 | Use | Algorithm | Notes |
 |---|---|---|
-| Field encryption | AES-256-GCM, random 96-bit nonce, 128-bit tag, associated data = logical field id, row id, tenant id | `05-persistence.md` §6 |
+| Field encryption | AES-256-GCM, random 96-bit nonce, 128-bit tag, associated data = logical field id, row id, tenant id (for a shared row the tenant part is the empty id, `05-persistence.md` §6) | `05-persistence.md` §6 |
 | Outbox and job payloads with classified members | Same suite, key ring of purpose `messaging` | `05-persistence.md` §4 |
 | Key wrapping (subject keys) | AES-256-GCM with the key ring, or the KMS's wrap operation | |
 | Lookup hashes, log pseudonyms | HMAC-SHA-256 with dedicated keys | Never the encryption key |

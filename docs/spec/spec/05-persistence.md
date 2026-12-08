@@ -146,6 +146,8 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
 
 Tenant-less entities (reference data) implement no tenant interface and must be marked `[SharedAcrossTenants("reason")]`; an architecture test lists them for review.
 
+> **Amended 2026-12-08**, by the owner's decisions of 2026-12-08 (`specs/0024-m6-maintenance/plan.md`, decision log Q7 (a); deviation 2): the review list shows "protected data" next to the reason of a class marked `[SharedAcrossTenants("reason", ProtectedData = true)]` (§6).
+
 ## 5. Unit of work
 
 `EfUnitOfWork<TDbContext>` implements `IUnitOfWork` as specified in `04-application.md` §6, inside `Database.CreateExecutionStrategy()`. Within one transaction:
@@ -206,6 +208,13 @@ Driven by classification on the **memento interface** members:
 > - `IKeyRing` and `IKeyProvider` are declared in `YAF.Application`, with the other ports of `04-application.md` §10, so that `YAF.Http` can use the `api-key-pepper` ring without a reference to `YAF.Infrastructure`. The implementation stays in `YAF.Infrastructure` (`09-security.md` §6).
 > - `yaf_subject_keys` also has an `id`. A value encrypted with a subject key carries the key id `s.` followed by that key's `id` as 32 lower-case hexadecimal digits, which no key id of a ring can be. A value under a destroyed subject key therefore reads as erased, not as a decryption failure, also after the subject returns with a new key.
 > - A lookup hash is stored as `<key id>:<base64url(HMAC-SHA-256)>`. An equality lookup compares with the hashes under every key of the `lookup` ring, so that ring can rotate without an outage.
+
+> **Amended 2026-12-08**, by the owner's decisions of 2026-12-08 (`specs/0024-m6-maintenance/plan.md`, decision log Q3 and Q7 (a); deviation 2): protected rows shared across tenants. A data class marked `[SharedAcrossTenants]` that holds protected data fails the start, naming the class, unless the class declares it: `[SharedAcrossTenants("reason", ProtectedData = true)]`. The declaration is a design choice of the model, for data every tenant shares (exchange rates cached from another service), not an unsafe option (`09-security.md` §9).
+>
+> - Such a class may hold key-ring fields only: `[SecretData]` and the personal data of a `[NoDataSubject]` memento. A field that needs a data subject's key is refused even with the declaration.
+> - Its values are sealed under the `encryption` ring with the empty tenant id (16 zero bytes) in place of the tenant id of the associated data: `logical field id ‖ row id ‖ 16 zero bytes`. The format of the associated data and the `yaf1` suite are unchanged (ADR-0011); only the tenant part holds the empty id, as a fixed filler. No tenant id is reserved. The logical field id is unique per class (see "Logical field ids" above), so it keeps shared values and tenant-owned values apart in both directions: a value sealed in a shared class never opens as a field of a tenant-owned class, and the reverse. The values rotate with the ring through `ReEncryptionJob`.
+> - Its rows belong to no data subject and have no subject key, so no subject erasure applies (`11-privacy-and-compliance.md` §5) and nothing is crypto-shredded. No eraser exists for them. Their personal data leaves only through the class's `[Retention]` purge (`11-privacy-and-compliance.md` §4). That purge may use `RetentionAction.Delete` or `RetentionAction.Anonymise` only; `RetentionAction.Shred` is refused at start, since the class has no subject key.
+> - The `[SharedAcrossTenants]` review list of §4 shows the declaration next to the class's reason.
 
 ## 7. Audit trail
 
