@@ -126,3 +126,7 @@ YAF.Testing.Integration.YafTestDatabase.MaintenanceConnectionString.get -> strin
 YAF.Testing.Integration.YafTestDatabase.MaintenanceConnectionString.init -> void
 YAF.Testing.Integration.YafTestDatabase.MaintenanceRole.get -> string?
 YAF.Testing.Integration.YafTestDatabase.MaintenanceRole.init -> void
+YAF.Testing.Integration.AuditOperations
+YAF.Testing.Integration.AuditOperations.SealAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+YAF.Testing.Integration.AuditOperations.VerifyAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Audit.get -> YAF.Testing.Integration.AuditOperations!
