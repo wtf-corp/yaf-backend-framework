@@ -207,6 +207,9 @@ internal sealed partial class ReEncryption<TContext>(IServiceScopeFactory scopes
                     .Select(data => (Data: data, Fields: Enumerable.Range(0, data.ProtectedFields.Count).Where(field => NeedsRewriting(data, field)).ToHashSet()))
                     .Where(row => row.Fields.Count > 0)
                     .ToList();
+
+                // Tallied before the protector rewrites the rows' text and hashes, after which no field of them is pending any more.
+                var tallies = pending.ToDictionary(row => (object)row.Data, row => TallyOf(row.Data, row.Fields), ReferenceEqualityComparer.Instance);
                 if (pending.Count > 0)
                 {
                     List<ProtectedRow> unprotect = [.. pending.Select(row => new ProtectedRow(row.Data, TenantOf(row.Data)))];
@@ -223,9 +226,9 @@ internal sealed partial class ReEncryption<TContext>(IServiceScopeFactory scopes
                     foreach (var entry in db.ChangeTracker.Entries().Where(entry => entry.State == EntityState.Modified).ToList())
                     {
                         if (await UpdateIfUnchangedAsync(entry, ct).ConfigureAwait(false) > 0
-                            && pending.Find(row => ReferenceEquals(row.Data, entry.Entity)) is { Data: not null } row)
+                            && tallies.TryGetValue(entry.Entity, out var tally))
                         {
-                            written += TallyOf(row.Data, row.Fields);
+                            written += tally;
                         }
                     }
 

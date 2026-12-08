@@ -1,5 +1,8 @@
 using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -12,8 +15,10 @@ using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Application.Telemetry;
+using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Health;
+using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Protection;
 using YAF.Testing;
 using YAF.Testing.Integration;
@@ -82,6 +87,31 @@ public sealed class ReEncryptionReportingTests(YafPostgreSqlFixture postgres) : 
     }
 
     [Fact]
+    public async Task LookupRotation_PassEndingAtZero_RecordsKeyRotatedForLookup()
+    {
+        using var background = Background(await LearnerDatabaseAsync(), Rotated(KeyPurposes.Lookup));
+
+        var remaining = await PassAsync(background, (reEncryption, ct) => reEncryption.RunAsync(ct));
+
+        remaining.Should().Be(0);
+        background.Events.Where(recorded => recorded.Type == SecurityEventTypes.CryptoKeyRotated)
+            .Should().ContainSingle().Which.Resource.Should().Be(KeyPurposes.Lookup);
+    }
+
+    // A badge's code is a secret under the key ring, and BadgeContext keeps no subject keys: only the rewritten value counts.
+    [Fact]
+    public async Task RingKeyedValuesOnly_PassEndingAtZero_RecordsKeyRotated()
+    {
+        using var background = new Instance<BadgeContext>(await BadgeDatabaseAsync(), _tenant, Rotated(KeyPurposes.Encryption), _time, AsBackground);
+
+        var remaining = await PassAsync(background, (reEncryption, ct) => reEncryption.RunAsync(ct));
+
+        remaining.Should().Be(0);
+        background.Events.Where(recorded => recorded.Type == SecurityEventTypes.CryptoKeyRotated)
+            .Should().ContainSingle().Which.Resource.Should().Be(KeyPurposes.Encryption);
+    }
+
+    [Fact]
     public async Task NothingToDo_RecordsNothing()
     {
         using var background = Background(await LearnerDatabaseAsync(), _before);
@@ -106,7 +136,8 @@ public sealed class ReEncryptionReportingTests(YafPostgreSqlFixture postgres) : 
         entry.Data.Should().BeEmpty();
     }
 
-    private async Task<long> PassAsync(Instance<CourseContext> instance, Func<IReEncryption, CancellationToken, Task<long>> pass)
+    private async Task<long> PassAsync<TContext>(Instance<TContext> instance, Func<IReEncryption, CancellationToken, Task<long>> pass)
+        where TContext : YafDbContext
     {
         using var scope = instance.CreateScope();
         return await pass(scope.ServiceProvider.GetRequiredService<IReEncryption>(), _ct).ConfigureAwait(true);
@@ -142,6 +173,29 @@ public sealed class ReEncryptionReportingTests(YafPostgreSqlFixture postgres) : 
         return connectionString;
     }
 
+    // A database with the table of BadgeContext, created as the migrator, and one badge written under the keys "test"; its runtime
+    // connection string.
+    private async Task<string> BadgeDatabaseAsync()
+    {
+        var database = await MigratedDatabase.CreateAsync(postgres, $"reporting_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
+        using (var migrator = new Instance<BadgeContext>(database.MigratorConnectionString, _tenant, _before, _time))
+        {
+            using var scope = migrator.CreateScope();
+            var context = new BadgeContext(
+                scope.ServiceProvider.GetRequiredService<DbContextOptions<BadgeContext>>(),
+                scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
+            await using (context.ConfigureAwait(true))
+            {
+                await context.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(_ct).ConfigureAwait(true);
+            }
+        }
+
+        using var service = new Instance<BadgeContext>(database.RuntimeConnectionString, _tenant, _before, _time);
+        await service.SaveAsync(
+            (db, tracker) => new BadgeRepository(db, tracker).AddAsync(Badge.Create(BadgeId.New(), "badge-0001"), _ct).AsTask(), _ct).ConfigureAwait(true);
+        return database.RuntimeConnectionString;
+    }
+
     private Instance<CourseContext> Background(string connectionString, IEnumerable<KeyValuePair<string, string?>> keys)
         => new(connectionString, _tenant, keys, _time, AsBackground);
 
@@ -150,5 +204,11 @@ public sealed class ReEncryptionReportingTests(YafPostgreSqlFixture postgres) : 
         using var scope = instance.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<HealthCheckService>()
             .CheckHealthAsync(registration => registration.Tags.Contains(YafHealthTags.Ready), _ct).ConfigureAwait(true);
+    }
+
+    private sealed class BadgeRepository(YafDbContext db, IAggregateTracker tracker)
+        : AggregateRepository<Badge, BadgeId, BadgeData, Badge.IMemento>(db, tracker)
+    {
+        protected override IQueryable<BadgeData> WithChildren(IQueryable<BadgeData> source) => source;
     }
 }
