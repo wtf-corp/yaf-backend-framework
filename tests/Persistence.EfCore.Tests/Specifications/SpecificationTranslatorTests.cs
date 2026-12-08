@@ -1,14 +1,21 @@
 using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Persistence.EfCore.Tests.Conventions;
 using Persistence.EfCore.Tests.Protection;
+using YAF.Application.Context;
+using YAF.Core.Ids;
 using YAF.Domain.Specifications;
 using YAF.Domain.ValueObjects;
 using YAF.Infrastructure.Cryptography;
+using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Specifications;
+using YAF.Testing;
 
 namespace Persistence.EfCore.Tests.Specifications;
 
-// The translation is an expression rewrite (05 §3): it needs no store, so these tests read and compile the expression it returns.
+// The translation is an expression rewrite (05 §3): it needs no store, so these tests read and compile the expression it returns. One test
+// reads the SQL with ToQueryString on Npgsql over a connection string that is never opened.
 public sealed class SpecificationTranslatorTests
 {
     private static readonly TicketId s_owner = TicketId.New();
@@ -61,14 +68,32 @@ public sealed class SpecificationTranslatorTests
 
         var contains = translated.Body.Should().BeAssignableTo<MethodCallExpression>().Subject;
         contains.Method.Name.Should().Be(nameof(Enumerable.Contains));
-        contains.Arguments[0].Should().BeAssignableTo<ConstantExpression>().Which.Value.Should().BeOfType<string[]>()
-            .Which.Should().Equal("old:ada@example.test", "new:ada@example.test");
+        var hashes = contains.Arguments[0].Should().BeAssignableTo<MemberExpression>().Subject;
+        hashes.Expression.Should().BeAssignableTo<ConstantExpression>();
+        Expression.Lambda<Func<string[]>>(hashes).Compile()().Should().Equal("old:ada@example.test", "new:ada@example.test");
         contains.Arguments[1].Should().BeAssignableTo<MemberExpression>().Which.Member.Should().BeSameAs(
             typeof(ContactData).GetProperty(nameof(ContactData.EmailHash)));
         var matches = translated.Compile();
         matches(new ContactData { EmailHash = "old:ada@example.test" }).Should().BeTrue();
         matches(new ContactData { EmailHash = "new:ada@example.test" }).Should().BeTrue();
         matches(new ContactData { EmailHash = "new:grace@example.test" }).Should().BeFalse();
+    }
+
+    [Fact]
+    public void SearchableEquality_SendsTheHashesAsAParameter()
+    {
+        var email = EmailAddress.Create("ada@example.test").Value;
+        var specification = new ContactWhere(contact => contact.Email == email);
+        var translated = SpecificationTranslator.Translate<IContactMemento, ContactData>(specification, new TwoKeyHasher());
+        using var provider = Provider();
+        using var context = new ContactContext(
+            provider.GetRequiredService<DbContextOptions<ContactContext>>(), provider.GetRequiredService<IYafDbContextServices>());
+
+        var query = context.Set<ContactData>().Where(translated).ToQueryString();
+
+        // ToQueryString lists the parameters' values in comment lines before the statement; the statement is what the database receives.
+        var sql = string.Join('\n', query.Split('\n').Where(line => !line.StartsWith("--", StringComparison.Ordinal)));
+        sql.Should().MatchRegex(@"""EmailHash"" (= ANY \(|IN \()@\w+").And.NotContain("ada@example.test");
     }
 
     [Fact]
@@ -135,6 +160,28 @@ public sealed class SpecificationTranslatorTests
 
         withHasher.ToString().Should().Be(without.ToString());
         withHasher.Compile()(new SlotData { Owner = s_owner, Capacity = 50 }).Should().BeTrue();
+    }
+
+    private static ServiceProvider Provider()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+        services.AddSingleton(new TestClock().TimeProvider);
+        services.AddYafDbContext<ContactContext>(options => options.UseNpgsql("Host=localhost;Database=unused"));
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class ContactContext(DbContextOptions<ContactContext> options, IYafDbContextServices services) : YafDbContext(options, services)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<ContactData>(contact =>
+            {
+                contact.Property(data => data.NoteProtected).HasMaxLength(100);
+                contact.Property(data => data.PhotoProtected).HasMaxLength(1000);
+            });
+            modelBuilder.ApplyYafModel(this);
+        }
     }
 
     private sealed class Where(Expression<Func<ISlotMemento, bool>> expression) : Specification<ISlotMemento>
