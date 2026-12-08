@@ -202,10 +202,7 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
     private async Task AcceptedAsync(string key, TenantId tenant, string when)
     {
         var (_, status) = await SendAsync(key, tenant).ConfigureAwait(false);
-        if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-        {
-            throw new YafAssertionException($"Expected GET {ProtectedPath} to pass with a valid key {when}, got {(int)status}.");
-        }
+        ApiKeyAcceptance.Check(status, ProtectedPath, when);
     }
 
     // Sends the key and checks the 401 and the authn.failed events recorded meanwhile. The tests of one class run one after another.
@@ -249,4 +246,17 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
     }
 
     private static string Name(Permission permission) => $"{permission.Feature}.{permission.Name}";
+}
+
+/// <summary>The acceptance step of <see cref="ApiKeyAttacks{TEntryPoint, TDbContext}"/>: whether the request of a valid key passed.</summary>
+internal static class ApiKeyAcceptance
+{
+    // Only a success accepts the key: a 404 from a wrong path or a 500 shows nothing about it (#1294).
+    public static void Check(HttpStatusCode status, string path, string when)
+    {
+        if ((int)status is < 200 or > 299)
+        {
+            throw new YafAssertionException($"Expected GET {path} to succeed (2xx) with a valid key {when}, got {(int)status}.");
+        }
+    }
 }

@@ -76,6 +76,22 @@ public sealed class SecurityEventRowsCheckTests(YafPostgreSqlFixture postgres) :
             .Equal($"Security event {added.Id} of another actor names tenant {_other.Value}, one of the suite's.");
     }
 
+    // A tenant named inside data counts as one in tenant_id (#1302).
+    [Fact]
+    public async Task NewRowOfTheUser_TenantInsideData_Fails()
+    {
+        using var scope = await DatabaseAsync().ConfigureAwait(true);
+        var before = await SecurityEventRows.ReadAsync(scope.Context, _ct).ConfigureAwait(true);
+        var foreign = TenantId.New();
+        var row = Row(_actor, null);
+        row.Data = $$"""{"target": "{{foreign.Value}}"}""";
+
+        var added = await AddAsync(scope, row).ConfigureAwait(true);
+
+        (await CheckAsync(scope, before).ConfigureAwait(true)).Should()
+            .Equal($"Security event {added.Id} of the suite's user names tenant {foreign.Value}, which is not one of the suite's.");
+    }
+
     // The suite's user adds rows in each of its tenants and in none; another actor adds rows in another tenant and in none.
     [Fact]
     public async Task AppendedRowsOfTheSuitesTenants_Pass()

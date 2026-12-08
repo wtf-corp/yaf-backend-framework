@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Routing.Template;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -41,7 +42,8 @@ namespace YAF.Testing.Integration.Security;
 /// Each table is compared as a whole, except <c>yaf_security_events</c> of a context that implements <see cref="ISecurityEventsDbContext"/>,
 /// shared across tenants and append-only, where the refusals' own security events, such as <c>authz.denied</c>, are new rows: rows present
 /// before must be unchanged and none deleted, compared by id; an added row of the suite's user names no tenant or one of its two; an added row
-/// of another actor, from work the suite did not start, names neither. A cross-tenant write, an update or a delete still fails. The store
+/// of another actor, from work the suite did not start, names neither. A row names the tenant in <c>tenant_id</c> and each UUID inside
+/// <c>data</c>. A cross-tenant write, an update or a delete still fails. The store
 /// writes every second of the app's clock, which the test clock holds still, so the suite moves
 /// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second and waits until its user's events are stored.
 /// </para>
@@ -238,7 +240,7 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
 /// The comparison of <c>yaf_security_events</c> for <see cref="CrossTenantRequests{TEntryPoint, TDbContext}"/> (plan 0023, T68): the table
 /// may only be appended to, and the rows added may name only the suite's tenants.
 /// </summary>
-internal static class SecurityEventRows
+internal static partial class SecurityEventRows
 {
     // The actor a security event of the user's request carries, written <kind>:<id> as the store writes it.
     public static string Actor(UserId user) => "user:" + user.Value.ToString("D", CultureInfo.InvariantCulture);
@@ -265,21 +267,34 @@ internal static class SecurityEventRows
             failures.Add($"Security event {row.Id} changed.");
         }
 
-        foreach (var row in after.Where(row => !earlier.Contains(row.Id) && row.Tenant is not null))
+        foreach (var row in after.Where(row => !earlier.Contains(row.Id)))
         {
-            var suites = row.Tenant == own.Value || row.Tenant == other.Value;
-            if (row.Actor == actor && !suites)
+            foreach (var tenant in Tenants(row))
             {
-                failures.Add($"Security event {row.Id} of the suite's user names tenant {row.Tenant}, which is not one of the suite's.");
-            }
-            else if (row.Actor != actor && suites)
-            {
-                failures.Add($"Security event {row.Id} of another actor names tenant {row.Tenant}, one of the suite's.");
+                var suites = tenant == own.Value || tenant == other.Value;
+                if (row.Actor == actor && !suites)
+                {
+                    failures.Add($"Security event {row.Id} of the suite's user names tenant {tenant}, which is not one of the suite's.");
+                }
+                else if (row.Actor != actor && suites)
+                {
+                    failures.Add($"Security event {row.Id} of another actor names tenant {tenant}, one of the suite's.");
+                }
             }
         }
 
         return [.. failures.Distinct(StringComparer.Ordinal)];
     }
+
+    // The tenants a row names: tenant_id, and each UUID inside data (#1302), which the check reads as a tenant, whatever its key.
+    private static IEnumerable<Guid> Tenants(SecurityEventRow row)
+    {
+        var inData = row.Data is null ? [] : Uuid().Matches(row.Data).Select(match => Guid.Parse(match.Value, CultureInfo.InvariantCulture));
+        return (row.Tenant is { } tenant ? inData.Prepend(tenant) : inData).Distinct();
+    }
+
+    [GeneratedRegex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
+    private static partial Regex Uuid();
 
     // Every value of the row, so that a change to any column changes it.
     private static string Fingerprint(SecurityEventRow row) => JsonSerializer.Serialize(row);
