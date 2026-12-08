@@ -101,15 +101,19 @@ public sealed class AppendOnlyGrantTests(YafPostgreSqlFixture postgres) : IClass
         (await insert.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
+    // The grant on all tables and the default privileges gave the runtime role DELETE on a month, which the grants revoke; TRUNCATE it never
+    // had, so that statement stays a regression guard only.
     [Fact]
-    public async Task RuntimeRole_TruncatesMonth_IsRefused()
+    public async Task RuntimeRole_DeletesFromOrTruncatesMonth_IsRefused()
     {
         var database = await MigratedDatabase.CreateAsync(postgres, $"appendonly_{Guid.CreateVersion7():N}", _ct);
         var tenant = Guid.CreateVersion7();
         await SeedAsync(database, tenant);
 
+        var delete = () => RuntimeAsync(database, tenant, connection => new($"DELETE FROM {Month} RETURNING id::text", connection));
         var truncate = () => RuntimeAsync(database, tenant, connection => new($"TRUNCATE {Month}", connection));
 
+        (await delete.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
         (await truncate.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 

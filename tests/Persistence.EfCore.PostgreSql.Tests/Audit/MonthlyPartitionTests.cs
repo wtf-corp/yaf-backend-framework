@@ -40,6 +40,17 @@ public sealed class MonthlyPartitionTests(YafPostgreSqlFixture postgres) : IClas
         ORDER BY line
         """;
 
+    // The table's kind, its comment and its columns' comments; a missing comment reads "none".
+    private const string Comments = """
+        SELECT 'kind ' || relkind::text AS line FROM pg_class WHERE oid = @table::regclass
+        UNION ALL
+        SELECT 'table ' || coalesce(obj_description(@table::regclass, 'pg_class'), 'none')
+        UNION ALL
+        SELECT 'column ' || a.attname || ' ' || coalesce(col_description(a.attrelid, a.attnum), 'none')
+            FROM pg_attribute a WHERE a.attrelid = @table::regclass AND a.attnum > 0 AND NOT a.attisdropped
+        ORDER BY line
+        """;
+
     private const string December =
         "CREATE TABLE yaf_audit_y2026m12 PARTITION OF yaf_audit FOR VALUES FROM ('2026-12-01 00:00+00') TO ('2027-01-01 00:00+00')";
 
@@ -94,6 +105,29 @@ public sealed class MonthlyPartitionTests(YafPostgreSqlFixture postgres) : IClas
 
         (await QueryAsync(database, connection => new("SELECT relkind::text FROM pg_class WHERE relname = 'parted'", connection))).Should().Equal("p");
         (await DescribeAsync(database, "parted")).Should().Equal(await DescribeAsync(database, "plain"));
+    }
+
+    [Fact]
+    public async Task Partition_KeepsTableAndColumnComments()
+    {
+        var database = await postgres.CreateDatabaseWithRolesAsync($"months_{Guid.CreateVersion7():N}");
+        var migration = new MigrationBuilder(Provider);
+        migration.CreateTable(
+            name: "commented",
+            columns: columns => new
+            {
+                Id = columns.Column<Guid>(type: "uuid", name: "id", nullable: false, comment: "The note's id."),
+                OccurredAt = columns.Column<DateTimeOffset>(
+                    type: "timestamp with time zone", name: "occurred_at", nullable: false, comment: "When the note was taken."),
+            },
+            constraints: notes => notes.PrimaryKey("PK_commented", note => new { note.Id, note.OccurredAt }),
+            comment: "Notes, one per change.");
+
+        migration.PartitionYafTableByMonth("commented", "occurred_at");
+        await RunAsync(database, migration);
+
+        (await QueryAsync(database, connection => new(Comments, connection) { Parameters = { new("table", "commented") } }))
+            .Should().Equal("column id The note's id.", "column occurred_at When the note was taken.", "kind p", "table Notes, one per change.");
     }
 
     [Fact]
