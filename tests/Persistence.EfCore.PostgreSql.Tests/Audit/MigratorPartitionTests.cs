@@ -55,6 +55,10 @@ public sealed class MigratorPartitionTests(YafPostgreSqlFixture postgres) : ICla
         FROM pg_proc p WHERE p.proname IN ('yaf_create_month', 'yaf_drop_month') ORDER BY 1
         """;
 
+    // An app's table partitioned by range of a timestamp with time zone column, as a table partitioned by month is (#1255).
+    private const string AppTable =
+        "CREATE TABLE app_readings (id uuid NOT NULL, taken_at timestamptz NOT NULL) PARTITION BY RANGE (taken_at)";
+
     private static readonly DateTimeOffset s_now = new(2026, 12, 7, 9, 30, 0, TimeSpan.Zero);
 
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
@@ -77,6 +81,8 @@ public sealed class MigratorPartitionTests(YafPostgreSqlFixture postgres) : ICla
         var database = await postgres.CreateDatabaseWithRolesAsync($"months_{Guid.CreateVersion7():N}");
         await MigrateAsync(database);
         var first = await QueryAsync(database, connection => new(Months, connection));
+        var parents = await QueryAsync(database, connection => new(Parents, connection));
+        first.Should().BeEquivalentTo(parents.SelectMany(ExpectedMonths));
 
         var logs = await MigrateAsync(database);
 
@@ -119,6 +125,35 @@ public sealed class MigratorPartitionTests(YafPostgreSqlFixture postgres) : ICla
             database, connection => new("SELECT yaf_create_month('courses', DATE '2027-02-01')::text", connection));
 
         (await create.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InvalidParameterValue);
+    }
+
+    [Fact]
+    public async Task CreateMonth_AppTableByRange_IsRefused()
+    {
+        var database = await postgres.CreateDatabaseWithRolesAsync($"months_{Guid.CreateVersion7():N}");
+        await MigrateAsync(database);
+        await QueryAsync(database, connection => new(AppTable, connection));
+
+        var create = () => QueryAsync(
+            database, connection => new("SELECT yaf_create_month('app_readings', DATE '2027-02-01')::text", connection));
+
+        (await create.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InvalidParameterValue);
+        (await QueryAsync(database, connection => new(Months, connection)))
+            .Should().NotContain(month => month.StartsWith("app_readings", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Migrate_AppTableByRange_CreatesNoMonth()
+    {
+        var database = await postgres.CreateDatabaseWithRolesAsync($"months_{Guid.CreateVersion7():N}");
+        await MigrateAsync(database);
+        await QueryAsync(database, connection => new(AppTable, connection));
+
+        var logs = await MigrateAsync(database);
+
+        (await QueryAsync(database, connection => new(Months, connection)))
+            .Should().NotContain(month => month.StartsWith("app_readings", StringComparison.Ordinal));
+        logs.Should().NotContain(record => record.Id.Id == TelemetryCatalog.PartitionCreated);
     }
 
     [Fact]
