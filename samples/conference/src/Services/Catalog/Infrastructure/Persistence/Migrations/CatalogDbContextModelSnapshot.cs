@@ -17,7 +17,7 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207114645_CatalogSpeakers";
+    public override string LastMigrationId => "20261208115125_CatalogAuditTrail";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,192 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Audit.AuditAnchorRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AnchoredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("anchored_at");
+
+                b.Property<string>("Hash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("hash");
+
+                b.Property<long>("Sequence")
+                    .HasColumnType("bigint")
+                    .HasColumnName("sequence");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("Id");
+
+                b.ToTable("yaf_audit_anchor");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Audit.AuditCheckpointRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("KeyId")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("key_id");
+
+                b.Property<string>("LastHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("last_hash");
+
+                b.Property<long>("LastSequence")
+                    .HasColumnType("bigint")
+                    .HasColumnName("last_sequence");
+
+                b.Property<DateOnly>("Month")
+                    .HasColumnType("date")
+                    .HasColumnName("month");
+
+                b.Property<long>("RowCount")
+                    .HasColumnType("bigint")
+                    .HasColumnName("row_count");
+
+                b.Property<string>("Signature")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("signature");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("Id");
+
+                b.ToTable("yaf_audit_checkpoints");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Audit.AuditRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at");
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor");
+
+                b.Property<string>("Changes")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("jsonb")
+                    .HasColumnName("changes");
+
+                b.Property<Guid>("CorrelationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correlation_id");
+
+                b.Property<string>("Entity")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("entity");
+
+                b.Property<Guid>("EntityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entity_id");
+
+                b.Property<string>("Initiator")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("initiator");
+
+                b.Property<string>("Operation")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("operation");
+
+                b.Property<string>("Origin")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("origin");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("TraceId")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("trace_id");
+
+                b.Property<long>("XactId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("xact_id")
+                    .HasDefaultValueSql("pg_current_xact_id()::text::bigint");
+
+                b.HasKey("Id", "OccurredAt");
+
+                b.ToTable("yaf_audit");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Audit.AuditSealRow", b =>
+            {
+                b.Property<Guid>("AuditId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("audit_id");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at");
+
+                b.Property<string>("Hash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("hash");
+
+                b.Property<string>("PrevHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("prev_hash");
+
+                b.Property<long>("Sequence")
+                    .HasColumnType("bigint")
+                    .HasColumnName("sequence");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("AuditId", "OccurredAt");
+
+                b.ToTable("yaf_audit_seals");
+            });
 
         modelBuilder.Entity("YAF.Persistence.EfCore.Protection.SubjectKeyRow", b =>
             {

@@ -6,12 +6,14 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging.Testing;
+using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Samples.Conference.Catalog.Application.Authorization;
 using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 using YAF.Testing;
+using YAF.Testing.Integration;
 using YAF.Testing.Integration.Auth;
 
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Telemetry;
@@ -98,6 +100,19 @@ public sealed class TelemetryTests
     [Fact]
     public async Task RefusedToken_CountsASecurityEventAsync()
     {
+        // The host's audit sealer records elevation.started (reason audit-sealer), as the system principal, once when it starts (05 §7):
+        // the collector is created after it, so that it counts the refusal alone.
+        await Eventually.Async(
+                () =>
+                {
+                    _app.SecurityEvents.Should().Contain(e =>
+                        e.Type == SecurityEventTypes.ElevationStarted && e.Actor != null && e.Actor.Kind == PrincipalKind.System
+                        && e.Reason == "audit-sealer");
+                    return Task.CompletedTask;
+                },
+                TimeSpan.FromSeconds(10),
+                _ct)
+            .ConfigureAwait(true);
         using var securityEvents = new MetricCollector<long>(
             _app.Services.GetRequiredService<IMeterFactory>(), TelemetryCatalog.InfrastructureSource, TelemetryCatalog.SecurityEventsMetric);
         using var client = _app.CreateClient();
