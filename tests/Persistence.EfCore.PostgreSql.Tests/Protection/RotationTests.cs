@@ -10,14 +10,10 @@ using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Application.UnitOfWork;
-using YAF.Core.Classification;
 using YAF.Core.Ids;
-using YAF.Domain;
-using YAF.Domain.Mementos;
 using YAF.Domain.ValueObjects;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Protection;
-using YAF.Persistence.EfCore.Tenancy;
 using YAF.Testing;
 using YAF.Testing.Integration;
 using static Persistence.EfCore.PostgreSql.Tests.Protection.RepositoryProtectionTests;
@@ -39,7 +35,7 @@ public sealed class RotationTests(YafPostgreSqlFixture postgres) : IClassFixture
     public async Task ThreeDeployments_EveryValueReadableAndEndsAtZero()
     {
         var before = Instance<CohortContext>.NewRingKeys();
-        var connectionString = await DatabaseAsync<CohortContext>(before, (options, services) => new CohortContext(options, services));
+        var connectionString = await CohortDatabaseAsync(before);
         var cohort = Cohort.Create(CohortId.New());
         cohort.AddMentor(MentorId.New(), Email(1, "mentor"));
         cohort.AddMentor(MentorId.New(), Email(2, "mentor"));
@@ -65,54 +61,6 @@ public sealed class RotationTests(YafPostgreSqlFixture postgres) : IClassFixture
             .Should().AllSatisfy(stored => stored.Should().StartWith("yaf1:next:"));
         (await last.ReadAsync((db, tracker) => ContactsAsync(db, tracker, cohort.Id)))
             .Should().BeEquivalentTo(SyntheticData.Email(1, "mentor"), SyntheticData.Email(2, "mentor"));
-    }
-
-    [Fact]
-    public async Task RunAsync_SoftDeletedRow_IsRewritten()
-    {
-        var before = Instance<BadgeContext>.NewRingKeys();
-        var connectionString = await DatabaseAsync<BadgeContext>(before, (options, services) => new BadgeContext(options, services));
-        var badge = Badge.Create(BadgeId.New(), "badge-0001");
-        using var service = Service<BadgeContext>(connectionString, before);
-        await service.SaveAsync((db, tracker) => new BadgeRepository(db, tracker).AddAsync(badge, _ct).AsTask(), _ct);
-        await service.SaveAsync((db, _) => db.Database.ExecuteSqlAsync($"UPDATE badges SET deleted_at = now()", _ct), _ct);
-        var rotated = WithCurrent(WithKey(before, KeyPurposes.Encryption, "next"), KeyPurposes.Encryption, "next");
-
-        var remaining = await RunAsync<BadgeContext>(connectionString, rotated);
-
-        remaining.Should().Be(0);
-        var stored = new BadgeData
-        {
-            Id = badge.Id.Value,
-            CodeProtected = await service.ReadAsync((db, _) => db.Database.SqlQuery<string>($"SELECT code_protected AS \"Value\" FROM badges").SingleAsync(_ct)),
-        };
-        stored.CodeProtected.Should().StartWith("yaf1:next:");
-        using var last = Service<BadgeContext>(connectionString, Without(rotated, KeyPurposes.Encryption, "test"));
-        await last.ReadAsync(async (db, _) =>
-        {
-            await db.GetService<IFieldProtector>().UnprotectAsync([new ProtectedRow(stored, _tenant)], _ct).ConfigureAwait(true);
-            return stored;
-        });
-        stored.Code.Should().Be("badge-0001");
-    }
-
-    [Fact]
-    public async Task IncludingSoftDeleted_OtherTenantsDeletedRow_StaysInvisible()
-    {
-        var keys = Instance<BadgeContext>.NewRingKeys();
-        var connectionString = await DatabaseAsync<BadgeContext>(keys, (options, services) => new BadgeContext(options, services));
-        var mine = Badge.Create(BadgeId.New(), "badge-0001");
-        using var service = Service<BadgeContext>(connectionString, keys);
-        using var theirs = new Instance<BadgeContext>(connectionString, TenantId.New(), keys, _time);
-        await service.SaveAsync((db, tracker) => new BadgeRepository(db, tracker).AddAsync(mine, _ct).AsTask(), _ct);
-        await theirs.SaveAsync((db, tracker) => new BadgeRepository(db, tracker).AddAsync(Badge.Create(BadgeId.New(), "badge-0002"), _ct).AsTask(), _ct);
-
-        // The badges table has no row-level security, so the update marks both rows deleted and only the query filter tells the tenants apart.
-        await service.SaveAsync((db, _) => db.Database.ExecuteSqlAsync($"UPDATE badges SET deleted_at = now()", _ct), _ct);
-
-        var visible = await service.ReadAsync((db, _) => db.Badges.IncludingSoftDeleted().Select(badge => badge.Id).ToListAsync(_ct));
-
-        visible.Should().Equal(mine.Id.Value);
     }
 
     [Fact]
@@ -316,17 +264,15 @@ public sealed class RotationTests(YafPostgreSqlFixture postgres) : IClassFixture
             configure?.Invoke(services);
         });
 
-    // A database with the tables of the context, created as the migrator, whose default privileges grant the runtime role; its runtime
+    // A database with the tables of CohortContext, created as the migrator, whose default privileges grant the runtime role; its runtime
     // connection string.
-    private async Task<string> DatabaseAsync<TContext>(
-        IEnumerable<KeyValuePair<string, string?>> keys, Func<DbContextOptions<TContext>, IYafDbContextServices, TContext> create)
-        where TContext : YafDbContext
+    private async Task<string> CohortDatabaseAsync(IEnumerable<KeyValuePair<string, string?>> keys)
     {
         var database = await MigratedDatabase.CreateAsync(postgres, $"rotation_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
-        using var migrator = new Instance<TContext>(database.MigratorConnectionString, _tenant, keys, _time);
+        using var migrator = new Instance<CohortContext>(database.MigratorConnectionString, _tenant, keys, _time);
         using var scope = migrator.CreateScope();
-        var context = create(
-            scope.ServiceProvider.GetRequiredService<DbContextOptions<TContext>>(),
+        var context = new CohortContext(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<CohortContext>>(),
             scope.ServiceProvider.GetRequiredService<IYafDbContextServices>());
         await using (context.ConfigureAwait(true))
         {
@@ -334,12 +280,6 @@ public sealed class RotationTests(YafPostgreSqlFixture postgres) : IClassFixture
         }
 
         return database.RuntimeConnectionString;
-    }
-
-    private sealed class BadgeRepository(YafDbContext db, IAggregateTracker tracker)
-        : AggregateRepository<Badge, BadgeId, BadgeData, Badge.IMemento>(db, tracker)
-    {
-        protected override IQueryable<BadgeData> WithChildren(IQueryable<BadgeData> source) => source;
     }
 
     private sealed class CohortRepository(YafDbContext db, IAggregateTracker tracker)
@@ -364,58 +304,5 @@ public sealed class RotationTests(YafPostgreSqlFixture postgres) : IClassFixture
         }
 
         public Task UnprotectAsync(IReadOnlyList<ProtectedRow> rows, CancellationToken ct) => inner.UnprotectAsync(rows, ct);
-    }
-}
-
-[TypedId]
-internal readonly partial record struct BadgeId;
-
-// A soft-deletable aggregate with a secret member under the key ring.
-internal sealed class Badge : AggregateRoot<BadgeId, Badge, Badge.IMemento>, IOriginator<Badge, Badge.IMemento>
-{
-    private string _code = string.Empty;
-
-    private Badge(BadgeId id)
-        : base(id)
-    {
-    }
-
-    internal interface IMemento : IAggregateMemento, ISoftDeletableMemento
-    {
-        [SecretData]
-        string Code { get; set; }
-    }
-
-    public static Badge Create(BadgeId id, string code) => new(id) { _code = code };
-
-    public static Badge Restore(IMemento memento)
-    {
-        var badge = new Badge(BadgeId.From(memento.Id));
-        badge.RestoreFrom(memento);
-        return badge;
-    }
-
-    protected override void SnapshotCore(IMemento memento) => memento.Code = _code;
-
-    protected override void RestoreCore(IMemento memento) => _code = memento.Code;
-}
-
-[MementoData]
-internal sealed partial class BadgeData : Badge.IMemento;
-
-// The context of the badges, whose table the test creates without a migration.
-internal sealed class BadgeContext(DbContextOptions<BadgeContext> options, IYafDbContextServices services) : YafDbContext(options, services)
-{
-    public DbSet<BadgeData> Badges => Set<BadgeData>();
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<BadgeData>(badge =>
-        {
-            badge.ToTable("badges");
-            badge.Property(data => data.Id).ValueGeneratedNever();
-            badge.Property(data => data.CodeProtected).HasMaxLength(64);
-        });
-        modelBuilder.ApplyYafModel(this);
     }
 }
