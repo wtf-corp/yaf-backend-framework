@@ -85,6 +85,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
 {
     private readonly YafPostgreSqlFixture _postgres = new();
     private readonly RecordingSink _securityEvents = new();
+    private readonly ConcurrentDictionary<TenantId, byte> _issuedTenants = new();
     private readonly Dictionary<string, string?> _keys = KeyPurposes.All
         .SelectMany(purpose => new[]
         {
@@ -120,7 +121,16 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
 
     /// <summary>Returns a tenant no other call returned, so that a test's data is its own.</summary>
     /// <returns>A new tenant id.</returns>
-    public TenantId NewTenant() => TenantId.New();
+    public TenantId NewTenant()
+    {
+        var tenant = TenantId.New();
+        _issuedTenants.TryAdd(tenant, 0);
+        return tenant;
+    }
+
+    // Every tenant NewTenant returned so far, a copy; the cross-tenant request suite counts a UUID inside a security event as a tenant
+    // only when it knows it. Thread-safe: the tests of a collection share one factory, and collections run in parallel.
+    internal IReadOnlyCollection<TenantId> IssuedTenants => [.. _issuedTenants.Keys];
 
     /// <summary>
     /// Runs <paramref name="seed"/> in a new scope of the app whose execution context has <paramref name="tenant"/>, <paramref name="actor"/>,
