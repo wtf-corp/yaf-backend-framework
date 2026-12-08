@@ -12,9 +12,11 @@ namespace YAF.Persistence.EfCore.PostgreSql.Audit;
 /// migrator installs them after migrating and creates the current and the next month of each table partitioned by month.
 /// </summary>
 /// <remarks>
-/// A table partitioned by month is a partitioned table, not itself a partition, partitioned by range of one <c>timestamp with time zone</c>
-/// column, as <see cref="MonthlyPartitionMigrationExtensions.PartitionYafTableByMonth"/> makes it; the tables are read from
-/// <c>pg_partitioned_table</c>. A month is named <c>&lt;table&gt;_yYYYYmMM</c> and holds the rows from its first day, 00:00 UTC, to the
+/// A table partitioned by month is one of YAF's append-only tables, <c>yaf_audit</c>, <c>yaf_audit_seals</c>, <c>yaf_business_events</c>
+/// and <c>yaf_security_events</c>, as a partitioned table, not itself a partition, partitioned by range of one
+/// <c>timestamp with time zone</c> column, as <see cref="MonthlyPartitionMigrationExtensions.PartitionYafTableByMonth"/> makes it; the
+/// tables are read from <c>pg_partitioned_table</c>. An app's table partitioned the same way is not one (plan 0024, T13): the migrator
+/// creates no month of it, and <c>yaf_create_month</c> refuses it. A month is named <c>&lt;table&gt;_yYYYYmMM</c> and holds the rows from its first day, 00:00 UTC, to the
 /// next month's. Each month created is logged with event <see cref="TelemetryCatalog.PartitionCreated"/>, naming the month and its table, and
 /// each month dropped with event <see cref="TelemetryCatalog.PartitionDropped"/>.
 /// </remarks>
@@ -32,7 +34,7 @@ internal static partial class PartitionFunctions
     // YAF's sealer and verifier do; one that holds the seals and then asks for yaf_audit can still deadlock with the function.
     //
     // Creates the month of target_month of a table partitioned by month and returns its name, or NULL when it exists. Refuses any other
-    // table, and a relation of the month's name that is not that month. Revokes every privilege on the new month from every role but its
+    // table, an app's table partitioned by range of a timestamp with time zone column too (plan 0024, T13), and a relation of the month's name that is not that month. Revokes every privilege on the new month from every role but its
     // owner, PUBLIC included: the default privileges give the runtime role DML on it, and a month has no row-level security policy of its
     // own (plan 0023, T40). Names reach format() only through %I and %L.
     private const string Install =
@@ -53,6 +55,7 @@ internal static partial class PartitionFunctions
                     JOIN pg_partitioned_table p ON p.partrelid = c.oid
                     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = p.partattrs[0]
                 WHERE c.oid = target_table AND NOT c.relispartition AND p.partstrat = 'r' AND p.partnatts = 1
+                    AND c.relname IN ('yaf_audit', 'yaf_audit_seals', 'yaf_business_events', 'yaf_security_events')
                     AND a.atttypid = 'timestamp with time zone'::regtype;
             IF NOT FOUND THEN
                 RAISE EXCEPTION 'yaf: % is not a table partitioned by month', target_table USING ERRCODE = 'invalid_parameter_value';
@@ -155,6 +158,7 @@ internal static partial class PartitionFunctions
             JOIN pg_class c ON c.oid = p.partrelid
             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = p.partattrs[0]
         WHERE NOT c.relispartition AND p.partstrat = 'r' AND p.partnatts = 1 AND a.atttypid = 'timestamp with time zone'::regtype
+            AND c.relname IN ('yaf_audit', 'yaf_audit_seals', 'yaf_business_events', 'yaf_security_events')
         ORDER BY c.oid
         """;
 
