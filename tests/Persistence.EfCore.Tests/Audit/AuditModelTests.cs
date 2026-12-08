@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,7 +106,12 @@ public sealed class AuditModelTests
     [Fact]
     public async Task AuditOptions_Defaults_AreValid()
     {
-        var start = () => StartAsync([]);
+        // An audit context requires the audit ring (plan 0023, T46), so the host gets a generated key of it.
+        var start = () => StartAsync(
+        [
+            KeyValuePair.Create<string, string?>("Encryption:Keys:audit:test", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+            KeyValuePair.Create<string, string?>("Encryption:Current:audit", "test"),
+        ]);
 
         await start.Should().NotThrowAsync();
     }
