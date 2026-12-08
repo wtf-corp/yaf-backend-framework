@@ -15,22 +15,30 @@ namespace YAF.Persistence.EfCore.Audit;
 
 /// <summary>
 /// Registers the services of the audit trail for a context (<c>05</c> §7). <c>AddYafDbContext</c> calls it once per context, so that the
-/// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9). One
-/// that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/>, <see cref="IAuditCheckpoints"/> and
+/// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9). The
+/// one context of the host that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/>, <see cref="IAuditCheckpoints"/> and
 /// <see cref="IAuditChainVerifier"/> on that context with the <c>audit</c> ring required, the <see cref="TableAuditAnchor"/> as the default
-/// <see cref="IAuditAnchor"/>, which an anchor the app registers replaces, and, for the first such context of the host, the
+/// <see cref="IAuditAnchor"/>, which an anchor the app registers replaces, the
 /// <see cref="AuditSealerService"/>, a hosted singleton that takes no scoped service, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
-/// <c>yaf.audit.&lt;context&gt;</c> on it.
+/// <c>yaf.audit.&lt;context&gt;</c> on it. These services are the host's, not bound per context, so a context that implements
+/// <see cref="IAuditDbContext"/> after another context was registered is refused with an <see cref="InvalidOperationException"/> naming
+/// both: the first context registered, the unit-of-work context, holds the framework tables (<c>05</c> §5).
 /// </summary>
 internal static class AuditRegistration
 {
     private const string AuditSection = "Audit";
 
-    public static IServiceCollection Add<TContext>(IServiceCollection services)
+    public static IServiceCollection Add<TContext>(IServiceCollection services, Type? unitOfWorkContext)
         where TContext : YafDbContext
     {
         if (typeof(IAuditDbContext).IsAssignableFrom(typeof(TContext)))
         {
+            if (unitOfWorkContext is not null)
+            {
+                throw YafDbContextServiceCollectionExtensions.NotTheUnitOfWorkContext(
+                    typeof(TContext), $"implements {nameof(IAuditDbContext)}", unitOfWorkContext);
+            }
+
             services.AddYafOptions<AuditOptions>(AuditSection);
 
             // The row source of YAF.Persistence.EfCore.PostgreSql reads through the same scope's context, in the transaction the sealer begins.

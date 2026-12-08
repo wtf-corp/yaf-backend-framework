@@ -17,16 +17,25 @@ namespace YAF.Persistence.EfCore.Protection;
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
 /// while values are left (<c>12</c> §6). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/> gets
-/// the startup check <see cref="ProtectedDataStartupCheck"/>, which refuses it.
+/// the startup check <see cref="ProtectedDataStartupCheck"/>, which refuses it. The protector and the subject keys are the host's, not bound
+/// per context, so a context with protected data or subject keys registered after another context is refused with an
+/// <see cref="InvalidOperationException"/> naming both: the first context registered, the unit-of-work context, holds them (<c>05</c> §5).
 /// </summary>
 internal static class ProtectionRegistration
 {
     private const BindingFlags AllInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    public static IServiceCollection Add<TContext>(IServiceCollection services)
+    public static IServiceCollection Add<TContext>(IServiceCollection services, Type? unitOfWorkContext)
         where TContext : YafDbContext
     {
         var keepsSubjectKeys = typeof(ISubjectKeysDbContext).IsAssignableFrom(typeof(TContext));
+        var protectedClasses = ProtectedDataClasses(typeof(TContext));
+        if ((keepsSubjectKeys || protectedClasses.Count > 0) && unitOfWorkContext is not null)
+        {
+            throw YafDbContextServiceCollectionExtensions.NotTheUnitOfWorkContext(
+                typeof(TContext), keepsSubjectKeys ? $"implements {nameof(ISubjectKeysDbContext)}" : "holds protected data", unitOfWorkContext);
+        }
+
         if (keepsSubjectKeys)
         {
             services.TryAddScoped<SubjectKeyStore<TContext>>();
@@ -34,7 +43,6 @@ internal static class ProtectionRegistration
             services.TryAddScoped<ISubjectKeys>(provider => provider.GetRequiredService<SubjectKeyStore<TContext>>());
         }
 
-        var protectedClasses = ProtectedDataClasses(typeof(TContext));
         var shared = protectedClasses.Where(type => type.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false)).ToList();
         if (shared.Count > 0)
         {
