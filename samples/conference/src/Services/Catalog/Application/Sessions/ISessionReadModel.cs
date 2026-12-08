@@ -1,4 +1,5 @@
 using YAF.Samples.Conference.Catalog.Application.Sessions.GetSession;
+using YAF.Samples.Conference.Catalog.Application.Sessions.ListSpeakers;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 
 namespace YAF.Samples.Conference.Catalog.Application.Sessions;
@@ -26,4 +27,14 @@ public interface ISessionReadModel
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The sessions of the page, in order.</returns>
     ValueTask<IReadOnlyList<GetSessionResponse>> ListPublishedAsync(int offset, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// Reads a page of a session's speakers, ordered by family name and then by id, with their protected members in clear.
+    /// </summary>
+    /// <param name="session">The session's id.</param>
+    /// <param name="offset">How many speakers to skip; not negative.</param>
+    /// <param name="limit">How many speakers to return at most; at least one.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The speakers of the page, in order, or <see langword="null"/> when no session with the id is visible to the caller.</returns>
+    ValueTask<IReadOnlyList<SpeakerResponse>?> ListSpeakersAsync(SessionId session, int offset, int limit, CancellationToken ct);
 }
