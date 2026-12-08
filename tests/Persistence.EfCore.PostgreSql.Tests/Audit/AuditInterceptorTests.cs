@@ -184,6 +184,20 @@ public sealed class AuditInterceptorTests(YafPostgreSqlFixture postgres) : IClas
         (row.Actor, row.Initiator, row.Origin, row.CorrelationId).Should().Be(("system:audit-test", $"user:{initiator.Value}", "test", correlation.Value));
     }
 
+    // The rows are read for sealing under a transaction-level advisory lock, which a statement outside a transaction would release at
+    // once (plan 0023, T43).
+    [Fact]
+    public async Task NextBatch_NoTransaction_IsRefused()
+    {
+        using var instance = await StartAsync();
+        await instance.SaveAsync((db, tracker) => new CourseRepository(db, tracker).AddAsync(Course.Create(CourseId.New(), "Unsealed"), _ct).AsTask(), _ct);
+        using var scope = instance.CreateScope();
+
+        var read = () => scope.ServiceProvider.GetRequiredService<IAuditRowSource>().NextBatchAsync(100, _ct);
+
+        (await read.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("has no transaction");
+    }
+
     // The old and new value of a member of the row's changes, as JSON text, or null.
     private static (string? Old, string? New) Change(AuditRow row, string member)
     {

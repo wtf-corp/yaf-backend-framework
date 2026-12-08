@@ -106,6 +106,18 @@ public sealed class MaintenanceRoleTests(YafPostgreSqlFixture postgres) : IClass
         (await migrate.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(Key).And.Contain("BYPASSRLS");
     }
 
+    [Fact]
+    public async Task Migrate_MaintenanceRoleMissing_IsRefused()
+    {
+        var database = await CreateAsync();
+        var missing = $"missing_{Guid.CreateVersion7():N}";
+
+        var migrate = () => MigrateAsync(database, missing);
+
+        (await migrate.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain(Key).And.Contain(missing).And.Contain("does not exist");
+    }
+
     // In a schema outside the model, which the migrator does not grant on.
     [Fact]
     public async Task Migrate_MaintenanceRoleOwnsATable_Fails()
