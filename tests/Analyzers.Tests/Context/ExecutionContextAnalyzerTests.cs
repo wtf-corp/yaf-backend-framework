@@ -145,8 +145,10 @@ public sealed class ExecutionContextAnalyzerTests
         result.Diagnostics.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task InsideYafPersistenceEfCore_IsNotReported()
+    [Theory]
+    [InlineData("YAF.Persistence.EfCore")]
+    [InlineData("YAF.Persistence.EfCore.PostgreSql")]
+    public async Task InsideYafPersistenceEfCore_IsNotReported(string assemblyName)
     {
         const string source = """
             using YAF.Application.Context;
@@ -157,7 +159,7 @@ public sealed class ExecutionContextAnalyzerTests
             }
             """;
 
-        using var result = await RunAsync(source, "YAF.Persistence.EfCore");
+        using var result = await RunAsync(source, assemblyName);
 
         result.Diagnostics.Should().BeEmpty();
     }
