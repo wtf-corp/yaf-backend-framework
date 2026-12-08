@@ -5,7 +5,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using YAF.Application.Configuration;
 using YAF.Application.Security.Protection;
+using YAF.Core.Classification;
+using YAF.Domain.Mementos;
 using YAF.Infrastructure.Health;
+using YAF.Persistence.EfCore.Audit;
 
 namespace YAF.Persistence.EfCore.Protection;
 
@@ -16,7 +19,10 @@ namespace YAF.Persistence.EfCore.Protection;
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
-/// while values are left (<c>12</c> §6). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/>, or an
+/// while values are left (<c>12</c> §6). A context that implements <see cref="IAuditDbContext"/> and reaches an audited data class, one not
+/// marked <see cref="NotAuditedAttribute"/>, whose memento has a <see cref="StoredInClearAttribute"/> member also gets the field protector
+/// and the two rings, which the audit trail seals that member with (<c>05</c> §7), but no re-encryption: the audit's values are never
+/// rewritten (plan 0025, T5). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/>, or an
 /// aggregate data class whose graph has a class with protected fields that declares
 /// <see cref="SharedAcrossTenantsAttribute.ProtectedData"/> differently from it, gets the startup check
 /// <see cref="ProtectedDataStartupCheck"/>, which refuses a marked class that does not declare it, one with a field protected with a data
@@ -54,11 +60,15 @@ internal static class ProtectionRegistration
             services.AddSingleton<IStartupCheck>(new ProtectedDataStartupCheck(shared, disagreeing));
         }
 
-        if (keepsSubjectKeys || protectedClasses.Count > 0)
+        if (keepsSubjectKeys || protectedClasses.Count > 0 || AuditsClearMembers(typeof(TContext), reached))
         {
             services.AddYafKeyPurpose(KeyPurposes.Encryption);
             services.AddYafKeyPurpose(KeyPurposes.Lookup);
             services.TryAddScoped<IFieldProtector, FieldProtector<TContext>>();
+        }
+
+        if (keepsSubjectKeys || protectedClasses.Count > 0)
+        {
             services.TryAddSingleton<ReEncryption<TContext>>();
             services.TryAddSingleton<IReEncryption>(provider => provider.GetRequiredService<ReEncryption<TContext>>());
             services.AddHealthChecks().Add(new HealthCheckRegistration(
@@ -93,6 +103,16 @@ internal static class ProtectionRegistration
 
         return graphs;
     }
+
+    // Whether the context is audited and reaches an audited data class whose memento has a member stored in clear, which the audit trail
+    // seals with the field protector (05 §7). An audit context is always the unit-of-work context: AuditRegistration refuses it otherwise.
+    private static bool AuditsClearMembers(Type context, List<Type> reached) => typeof(IAuditDbContext).IsAssignableFrom(context)
+        && reached.Any(type => (typeof(AggregateData).IsAssignableFrom(type) || typeof(OwnedEntityData).IsAssignableFrom(type))
+            && !type.IsDefined(typeof(NotAuditedAttribute), inherit: false)
+            && type.GetInterfaces()
+                .Where(memento => typeof(IEntityMemento).IsAssignableFrom(memento))
+                .SelectMany(memento => memento.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                .Any(member => member.IsDefined(typeof(StoredInClearAttribute), inherit: false)));
 
     private static bool DeclaresProtectedData(Type type) => type.GetCustomAttribute<SharedAcrossTenantsAttribute>()?.ProtectedData == true;
 
