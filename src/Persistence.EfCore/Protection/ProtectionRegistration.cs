@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using YAF.Application.Configuration;
 using YAF.Application.Security.Protection;
 using YAF.Infrastructure.Health;
 
@@ -15,7 +16,8 @@ namespace YAF.Persistence.EfCore.Protection;
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
-/// while values are left (<c>12</c> §6).
+/// while values are left (<c>12</c> §6). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/> gets
+/// the startup check <see cref="ProtectedDataStartupCheck"/>, which refuses it.
 /// </summary>
 internal static class ProtectionRegistration
 {
@@ -32,7 +34,14 @@ internal static class ProtectionRegistration
             services.TryAddScoped<ISubjectKeys>(provider => provider.GetRequiredService<SubjectKeyStore<TContext>>());
         }
 
-        if (keepsSubjectKeys || HasProtectedData(typeof(TContext)))
+        var protectedClasses = ProtectedDataClasses(typeof(TContext));
+        var shared = protectedClasses.Where(type => type.IsDefined(typeof(SharedAcrossTenantsAttribute), inherit: false)).ToList();
+        if (shared.Count > 0)
+        {
+            services.AddSingleton<IStartupCheck>(new ProtectedDataStartupCheck(shared));
+        }
+
+        if (keepsSubjectKeys || protectedClasses.Count > 0)
         {
             services.AddYafKeyPurpose(KeyPurposes.Encryption);
             services.AddYafKeyPurpose(KeyPurposes.Lookup);
@@ -50,16 +59,17 @@ internal static class ProtectionRegistration
         return services;
     }
 
-    // Whether a data class the context's sets reach, through the sets' types and their child collections and references, has protected
-    // fields. The model is not built when services are registered, so its entity types are found from the context's DbSet properties, public
-    // or not. A data class the context configures only in OnModelCreating, with no set that reaches it, is not found: the context then has
+    // The data classes with protected fields that the context's sets reach, through the sets' types and their child collections and
+    // references. The model is not built when services are registered, so its entity types are found from the context's DbSet properties,
+    // public or not. A data class the context configures only in OnModelCreating, with no set that reaches it, is not found: the context then has
     // no IFieldProtector, and the repository base, which requires one for a protected data class, throws instead of saving clear text.
-    private static bool HasProtectedData(Type context)
+    private static List<Type> ProtectedDataClasses(Type context)
     {
         var pending = new Stack<Type>(context.GetProperties(AllInstance)
             .Where(property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(DbSet<>))
             .Select(property => property.PropertyType.GetGenericArguments()[0]));
         var seen = new HashSet<Type>();
+        var found = new List<Type>();
         while (pending.TryPop(out var type))
         {
             if (!seen.Add(type))
@@ -69,7 +79,7 @@ internal static class ProtectionRegistration
 
             if (typeof(IProtectedData).IsAssignableFrom(type))
             {
-                return true;
+                found.Add(type);
             }
 
             foreach (var property in type.GetProperties(AllInstance))
@@ -82,6 +92,6 @@ internal static class ProtectionRegistration
             }
         }
 
-        return false;
+        return found;
     }
 }
