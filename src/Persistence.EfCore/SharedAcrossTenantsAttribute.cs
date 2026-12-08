@@ -47,8 +47,8 @@ public sealed class SharedAcrossTenantsAttribute : Attribute
     /// <para>
     /// Key: the values are sealed under the current key of the <c>encryption</c> ring with the empty tenant id (16 zero bytes) in place of the
     /// tenant id of the associated data, so a value copied into a tenant's row does not open; they rotate with the ring through re-encryption.
-    /// Erasure: the class has no data subject, so no subject erasure reaches it and nothing is crypto-shredded; its personal data is erased by
-    /// overwrite through its eraser. Retention: its rows are purged by their <c>[Retention]</c>, like any personal data with no data subject.
+    /// Erasure: the class has no data subject, so no subject erasure reaches it: nothing is crypto-shredded or overwritten by erasure. Its
+    /// personal data leaves only through the class's <c>[Retention]</c> purge, like any personal data with no data subject.
     /// </para>
     /// </remarks>
     /// <example>

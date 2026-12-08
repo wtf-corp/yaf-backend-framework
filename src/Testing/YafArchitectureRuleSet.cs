@@ -60,7 +60,8 @@ public sealed class YafArchitectureRuleSet
     /// <remarks>Create the set with <see cref="YafArchitectureRules.For"/> over the assemblies that declare the app's stored classes,
     /// usually its Infrastructure assembly. The list is not a rule: nothing fails, and an app approves it, for example with
     /// <see cref="Approvals.Verify"/>, so that a new shared table shows up in review.</remarks>
-    /// <returns>One line per class, <c>{full name}: {reason}</c>, ordered by name; empty when no class is marked.</returns>
+    /// <returns>One line per class, <c>{full name}: {reason}</c>, with <c> (protected data)</c> for a class that declares
+    /// <c>ProtectedData = true</c>, ordered by name; empty when no class is marked.</returns>
     /// <example>
     /// <code>
     /// var shared = YafArchitectureRules.For(typeof(CatalogDbContext).Assembly).SharedTables();

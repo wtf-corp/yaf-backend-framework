@@ -39,7 +39,8 @@ public static class UnprotectedQueryableExtensions
     /// <returns>The rows. A value whose data subject's key was destroyed is <see langword="null"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">A protected member of <typeparamref name="T"/> is not filled from the stored text of a protected
-    /// member, or a member that is filled from one is not marked <see cref="ProtectedAttribute"/>.</exception>
+    /// member, or a member that is filled from one is not marked <see cref="ProtectedAttribute"/>, or it is filled from a protected
+    /// <c>byte[]</c> member.</exception>
     /// <exception cref="InvalidOperationException">The query is not one of a context that has an <see cref="IFieldProtector"/>.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">A value does not decrypt
     /// (<see cref="IFieldProtector.UnprotectAsync"/>).</exception>
@@ -63,7 +64,8 @@ public static class UnprotectedQueryableExtensions
     /// <see langword="null"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">A protected member of <typeparamref name="T"/> is not filled from the stored text of a protected
-    /// member, or a member that is filled from one is not marked <see cref="ProtectedAttribute"/>.</exception>
+    /// member, or a member that is filled from one is not marked <see cref="ProtectedAttribute"/>, or it is filled from a protected
+    /// <c>byte[]</c> member.</exception>
     /// <exception cref="InvalidOperationException">The query is not one of a context that has an <see cref="IFieldProtector"/>.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">A value does not decrypt
     /// (<see cref="IFieldProtector.UnprotectAsync"/>).</exception>
