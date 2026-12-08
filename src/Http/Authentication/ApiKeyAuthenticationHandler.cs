@@ -50,7 +50,8 @@ internal sealed partial class ApiKeyAuthenticationHandler(
         }
 
         var stored = await cache.FindAsync(keyId, store, Context.RequestAborted).ConfigureAwait(false);
-        if (stored is null)
+        // A store that gives back a key of another id would let one key's secret stand for another id: fail closed (Q4).
+        if (stored is null || !string.Equals(stored.KeyId, keyId, StringComparison.Ordinal))
         {
             return Refuse(keyId, "UnknownKey");
         }

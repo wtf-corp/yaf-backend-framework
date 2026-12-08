@@ -35,6 +35,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     private readonly PepperRing _ring = new();
     private readonly Dictionary<string, StoredApiKey> _stored = [];
     private readonly List<SecurityEvent> _events = [];
+    private IApiKeyStore? _store;
     private HttpTestHost? _host;
 
     [Fact]
@@ -88,6 +89,23 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
         JsonElement.Parse(body).GetProperty("code").GetString().Should().Be(AuthorizationErrors.Unauthenticated.Code);
         body.Should().NotContain(key[4..36]);
         _events.Should().ContainSingle().Which.Reason.Should().Be("UnknownKey");
+    }
+
+    [Fact]
+    public async Task StoreReturnsAnotherKeyId_IsRefused()
+    {
+        // Q4: a store that ignores the id it is asked for gives back a valid key of another id; the handler refuses it before verifying.
+        var created = new ApiKeys(_ring).Create(Principal.User(s_ownerId), DateTimeOffset.UtcNow.AddDays(1));
+        _store = new AnyIdStore(created.Stored);
+        var otherId = created.Stored.KeyId[0] == 'a' ? 'b' + created.Stored.KeyId[1..] : 'a' + created.Stored.KeyId[1..];
+        var presented = $"yaf_{otherId}_{created.Key[(4 + 32 + 1)..]}";
+        var host = await StartAsync(enabled: true);
+
+        using var response = await SendAsync(host, "/export", presented);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var recorded = _events.Should().ContainSingle().Subject;
+        (recorded.Type, recorded.Reason).Should().Be((SecurityEventTypes.AuthnFailed, "UnknownKey"));
     }
 
     [Fact]
@@ -270,7 +288,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
         .AddSingleton<IPermissionEvaluator>(new GrantsExportToTheOwner())
         .AddYafApplication(static _ => { })
         .AddSingleton<ISecurityEventRecorder>(new CapturingRecorder(_events))
-        .AddSingleton<IApiKeyStore>(new DictionaryStore(_stored))
+        .AddSingleton(_store ?? new DictionaryStore(_stored))
         .AddScoped<IKeyRing>(_ => _ring);
 
     // Grants sessions/export in the test's tenant to the owner's user id only, and access to the tenant to every caller.
@@ -285,6 +303,11 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     private sealed class DictionaryStore(Dictionary<string, StoredApiKey> stored) : IApiKeyStore
     {
         public ValueTask<StoredApiKey?> FindAsync(string keyId, CancellationToken ct) => ValueTask.FromResult(stored.GetValueOrDefault(keyId));
+    }
+
+    private sealed class AnyIdStore(StoredApiKey stored) : IApiKeyStore
+    {
+        public ValueTask<StoredApiKey?> FindAsync(string keyId, CancellationToken ct) => ValueTask.FromResult<StoredApiKey?>(stored);
     }
 
     private sealed class CapturingRecorder(List<SecurityEvent> events) : ISecurityEventRecorder
