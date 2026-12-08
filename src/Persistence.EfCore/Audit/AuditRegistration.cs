@@ -1,8 +1,10 @@
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Infrastructure.Health;
 using YAF.Persistence.EfCore.Migrator;
@@ -12,9 +14,9 @@ namespace YAF.Persistence.EfCore.Audit;
 /// <summary>
 /// Registers the services of the audit trail for a context (<c>05</c> §7). <c>AddYafDbContext</c> calls it once per context, so that the
 /// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9). One
-/// that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/> and <see cref="IAuditCheckpoints"/> on that context
-/// with the <c>audit</c> ring required, and, for the first such context of the host, the <see cref="AuditSealerService"/>, a hosted
-/// singleton that takes no scoped service, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
+/// that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/>, <see cref="IAuditCheckpoints"/> and
+/// <see cref="IAuditChainVerifier"/> on that context with the <c>audit</c> ring required, and, for the first such context of the host, the
+/// <see cref="AuditSealerService"/>, a hosted singleton that takes no scoped service, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
 /// <c>yaf.audit.&lt;context&gt;</c> on it.
 /// </summary>
 internal static class AuditRegistration
@@ -40,6 +42,11 @@ internal static class AuditRegistration
                 provider.GetRequiredService<IKeyRing>(),
                 provider.GetRequiredService<IExecutionContextAccessor>(),
                 provider.GetRequiredService<TimeProvider>()));
+            services.AddScoped<IAuditChainVerifier>(provider => new AuditChainVerifier(
+                provider.GetRequiredService<TContext>(),
+                provider.GetRequiredService<IKeyRing>(),
+                provider.GetRequiredService<ISecurityEventRecorder>(),
+                provider.GetRequiredService<IMeterFactory>()));
             if (!services.Any(descriptor => descriptor.ServiceType == typeof(AuditSealerService)))
             {
                 // One sealer loop per host. The descriptors are read once the container is built, when every hosted service is registered.
