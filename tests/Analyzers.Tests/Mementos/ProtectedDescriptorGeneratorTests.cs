@@ -2,6 +2,7 @@ using System.Text;
 using YAF.Analyzers.Mementos;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
+using YAF.Domain.Mementos;
 using YAF.Domain.ValueObjects;
 
 namespace Analyzers.Tests.Mementos;
@@ -252,6 +253,66 @@ public sealed class ProtectedDescriptorGeneratorTests
         data.GetHash(1).Should().BeNull();
         data.Invoking(protectedData => protectedData.SetHash(1, "k1:hash")).Should().Throw<InvalidOperationException>();
         data.Invoking(protectedData => protectedData.GetStored(2)).Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task RefusedStoredClearValue_ThrowsCorruptState()
+    {
+        const string source = """
+            public interface IVendorMemento : IAggregateMemento
+            {
+                EmailAddress Email { get; set; }
+                [SecretData] Currency Currency { get; set; }
+                [SecretData] Percentage Share { get; set; }
+            }
+
+            [MementoData]
+            internal sealed partial class VendorData : IVendorMemento;
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var data = Data(result, "Probe.VendorData");
+        var refused = new (string Clear, string Message)[]
+        {
+            ("not-an-email", "A protected EmailAddress is not valid: core.email_address.invalid."),
+            ("XXX", "A protected Currency is not valid: core.currency.unknown."),
+            ("250", "A protected Percentage is not valid: core.percentage.out_of_range."),
+        };
+        data.ProtectedFields.Should().HaveCount(refused.Length);
+        for (var field = 0; field < refused.Length; field++)
+        {
+            var clear = Encoding.UTF8.GetBytes(refused[field].Clear);
+            data.Invoking(protectedData => protectedData.SetClear(field, clear))
+                .Should().Throw<CorruptStateException>().WithMessage(refused[field].Message);
+        }
+    }
+
+    [Fact]
+    public async Task UnsupportedType_GetClearAndSetClear_ThrowNotSupported()
+    {
+        const string source = """
+            public interface IVendorMemento : IAggregateMemento
+            {
+                [SecretData] int Pin { get; set; }
+            }
+
+            [MementoData]
+            internal sealed partial class VendorData : IVendorMemento;
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var data = Data(result, "Probe.VendorData");
+        data.ProtectedFields.Should().ContainSingle().Which.FieldId.Should().Be("IVendorMemento.Pin");
+        Set(data, "Pin", 1234);
+
+        data.Invoking(protectedData => protectedData.GetClear(0))
+            .Should().Throw<NotSupportedException>().WithMessage("Pin has a type that cannot be protected.");
+        data.Invoking(protectedData => protectedData.SetClear(0, Encoding.UTF8.GetBytes("1234")))
+            .Should().Throw<NotSupportedException>().WithMessage("Pin has a type that cannot be protected.");
     }
 
     private static Task<HarnessResult> RunAsync(string source) => GeneratorHarness.RunAsync(Usings + source, [new MementoDataGenerator()]);
