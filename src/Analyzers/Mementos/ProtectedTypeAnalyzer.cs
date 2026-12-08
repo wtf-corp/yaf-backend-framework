@@ -5,10 +5,11 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace YAF.Analyzers.Mementos;
 
 /// <summary>
-/// Reports <c>YAF5002</c> on a member of a memento interface that is stored protected (<see cref="ProtectedMembers.IsProtected"/>: the
-/// classifications of the member and of its type add up) but has a type the generated code cannot turn into bytes and back (05 §6; plan
-/// 0023, decision log "Supported protected member types"). Supported are <c>string</c>, <c>byte[]</c>, <c>EmailAddress</c>,
-/// <c>Currency</c>, <c>Percentage</c> and their nullable forms. Only in a compilation that references YAF.Domain.
+/// Reports <c>YAF5002</c> on a member of a memento interface, declared on it or inherited from any interface, that is stored protected
+/// (<see cref="ProtectedMembers.IsProtected"/>: the classifications of the member and of its type add up) but has a type the generated code
+/// cannot turn into bytes and back (05 §6; plan 0023, decision log "Supported protected member types"; <see
+/// cref="ProtectedMembers.IsConvertible"/>, the generator's own table). It is reported on the member, or on the memento when the member is
+/// not in source. Only in a compilation that references YAF.Domain.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class ProtectedTypeAnalyzer : DiagnosticAnalyzer
@@ -37,35 +38,42 @@ internal sealed class ProtectedTypeAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            start.RegisterSymbolAction(Analyze, SymbolKind.Property);
+            start.RegisterSymbolAction(Analyze, SymbolKind.NamedType);
         });
     }
 
+    // The memento's properties as the generator collects them: its own and those of every interface it extends. A member declared on
+    // another memento interface is reported when that interface is visited, so that it is reported once.
     private static void Analyze(SymbolAnalysisContext context)
     {
-        var property = (IPropertySymbol)context.Symbol;
-        if (property is { IsStatic: true } or { IsIndexer: true }
-            || property.ContainingType is not { TypeKind: TypeKind.Interface } memento
-            || !MementoDataGenerator.Is(memento, MementoDataGenerator.EntityMemento)
-            || !ProtectedMembers.IsProtected(property)
-            || IsSupported(property.Type))
+        var memento = (INamedTypeSymbol)context.Symbol;
+        if (memento.TypeKind != TypeKind.Interface || !MementoDataGenerator.Is(memento, MementoDataGenerator.EntityMemento))
         {
             return;
         }
 
-        context.ReportDiagnostic(Diagnostic.Create(
-            UnsupportedType,
-            property.Locations[0],
-            property.Name,
-            property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+        foreach (var property in memento.AllInterfaces.Insert(0, memento).SelectMany(contract => contract.GetMembers()).OfType<IPropertySymbol>())
+        {
+            if (property is { IsStatic: true } or { IsIndexer: true }
+                || (!SymbolEqualityComparer.Default.Equals(property.ContainingType, memento)
+                    && MementoDataGenerator.Is(property.ContainingType, MementoDataGenerator.EntityMemento))
+                || IsChildCollection(property)
+                || !ProtectedMembers.IsProtected(property)
+                || ProtectedMembers.IsConvertible(property.Type))
+            {
+                continue;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                UnsupportedType,
+                property.Locations.FirstOrDefault(location => location.IsInSource) ?? memento.Locations[0],
+                property.Name,
+                property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+        }
     }
 
-    // The types ProtectedMembers converts; a nullable reference type is the same symbol, a nullable value type is none of them.
-    private static bool IsSupported(ITypeSymbol type) =>
-        type.SpecialType == SpecialType.System_String
-        || type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte }
-        || type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            is "global::YAF.Domain.ValueObjects.EmailAddress"
-            or "global::YAF.Domain.ValueObjects.Currency"
-            or "global::YAF.Domain.ValueObjects.Percentage";
+    // A list of child mementos, which the generator maps as rows of their own rather than as a member.
+    private static bool IsChildCollection(IPropertySymbol property) =>
+        property.Type is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Collections_Generic_IList_T } list
+        && MementoDataGenerator.Child(list.TypeArguments[0]) is not null;
 }

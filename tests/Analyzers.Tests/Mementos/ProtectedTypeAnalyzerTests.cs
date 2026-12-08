@@ -188,6 +188,68 @@ public sealed class ProtectedTypeAnalyzerTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task MemberInheritedFromPlainInterface_IsReported()
+    {
+        const string source = """
+            public interface IHasBirthDate
+            {
+                [PersonalData(PersonalDataCategory.Identity)]
+                DateOnly BirthDate { get; set; }
+            }
+
+            public interface IAttendeeMemento : IAggregateMemento, IDataSubjectOwnedMemento, IHasBirthDate
+            {
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF5002");
+        Text(diagnostic).Should().Be("BirthDate");
+    }
+
+    [Fact]
+    public async Task SupportedInheritedMember_IsNotReported()
+    {
+        const string source = """
+            public interface IHasSurname
+            {
+                [PersonalData(PersonalDataCategory.Identity)]
+                string Surname { get; set; }
+            }
+
+            public interface IAttendeeMemento : IAggregateMemento, IDataSubjectOwnedMemento, IHasSurname
+            {
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MemberInheritedFromMemento_IsReportedOnce()
+    {
+        const string source = """
+            public interface IPersonMemento : IEntityMemento
+            {
+                [PersonalData(PersonalDataCategory.Identity)]
+                DateOnly BirthDate { get; set; }
+            }
+
+            public interface IAttendeeMemento : IAggregateMemento, IPersonMemento
+            {
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        Text(result.Diagnostics.Should().ContainSingle().Which).Should().Be("BirthDate");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) =>
         GeneratorHarness.RunAsync(Usings + source, analyzers: [new ProtectedTypeAnalyzer()]);
 
