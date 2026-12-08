@@ -30,6 +30,8 @@
     <InternalsVisibleTo Include="YAF.Http" />
     <!-- The sealer, the security-event writer, re-encryption and verification begin the scopes of background work (04 §7; plan 0023, T19). -->
     <InternalsVisibleTo Include="YAF.Persistence.EfCore" />
+    <!-- The partition maintenance begins the system principal's scope before it writes the audit checkpoints (04 §7; plan 0023, T49). -->
+    <InternalsVisibleTo Include="YAF.Persistence.EfCore.PostgreSql" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />
