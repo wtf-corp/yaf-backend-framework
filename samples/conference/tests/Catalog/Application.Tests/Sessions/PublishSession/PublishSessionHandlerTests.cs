@@ -1,5 +1,6 @@
 using System.Reflection;
 using YAF.Application.Authorization;
+using YAF.Application.BusinessEvents;
 using YAF.Domain.ValueObjects;
 using YAF.Samples.Conference.Catalog.Application.Authorization;
 using YAF.Samples.Conference.Catalog.Application.Sessions.PublishSession;
@@ -12,6 +13,7 @@ public sealed class PublishSessionHandlerTests
 {
     private readonly ListTracker _tracker = new();
     private readonly InMemorySessionRepository _sessions;
+    private readonly RecordingRecorder _events = new();
 
     public PublishSessionHandlerTests() => _sessions = new InMemorySessionRepository(_tracker);
 
@@ -19,7 +21,7 @@ public sealed class PublishSessionHandlerTests
     public async Task Publish_KnownSession_SucceedsAsync()
     {
         var session = await StoreDraftAsync();
-        var handler = new PublishSessionHandler(_sessions);
+        var handler = new PublishSessionHandler(_sessions, _events);
 
         var result = await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -29,9 +31,20 @@ public sealed class PublishSessionHandlerTests
     }
 
     [Fact]
+    public async Task Publish_KnownSession_RecordsSessionPublishedAsync()
+    {
+        var session = await StoreDraftAsync();
+        var handler = new PublishSessionHandler(_sessions, _events);
+
+        await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
+
+        _events.Recorded.Should().Equal(new BusinessEvent("session.published", session.Id));
+    }
+
+    [Fact]
     public async Task Publish_UnknownSession_IsNotFoundAsync()
     {
-        var handler = new PublishSessionHandler(_sessions);
+        var handler = new PublishSessionHandler(_sessions, _events);
 
         var result = await handler.HandleAsync(new PublishSessionCommand(SessionId.New()), TestContext.Current.CancellationToken);
 
@@ -43,11 +56,23 @@ public sealed class PublishSessionHandlerTests
     {
         var session = await StoreDraftAsync();
         session.Publish().ShouldSucceed();
-        var handler = new PublishSessionHandler(_sessions);
+        var handler = new PublishSessionHandler(_sessions, _events);
 
         var result = await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
         result.ShouldFailWith(Session.Errors.AlreadyPublished);
+    }
+
+    [Fact]
+    public async Task Publish_PublishedSession_RecordsNothingAsync()
+    {
+        var session = await StoreDraftAsync();
+        session.Publish().ShouldSucceed();
+        var handler = new PublishSessionHandler(_sessions, _events);
+
+        await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
+
+        _events.Recorded.Should().BeEmpty();
     }
 
     [Fact]
@@ -68,5 +93,12 @@ public sealed class PublishSessionHandlerTests
             .ShouldSucceed();
         await _sessions.AddAsync(session, TestContext.Current.CancellationToken).ConfigureAwait(true);
         return session;
+    }
+
+    private sealed class RecordingRecorder : IBusinessEventRecorder
+    {
+        public List<BusinessEvent> Recorded { get; } = [];
+
+        public void Record(BusinessEvent businessEvent) => Recorded.Add(businessEvent);
     }
 }

@@ -17,7 +17,7 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208115125_CatalogAuditTrail";
+    public override string LastMigrationId => "20261208120030_CatalogBusinessEvents";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -212,6 +212,67 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("AuditId", "OccurredAt");
 
                 b.ToTable("yaf_audit_seals");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Events.BusinessEventRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at");
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("code");
+
+                b.Property<Guid>("CorrelationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correlation_id");
+
+                b.Property<string>("Data")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("jsonb")
+                    .HasColumnName("data");
+
+                b.Property<string>("Initiator")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("initiator");
+
+                b.Property<string>("Origin")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("origin");
+
+                b.Property<Guid?>("SubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject_id");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("TraceId")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("trace_id");
+
+                b.HasKey("Id", "OccurredAt");
+
+                b.ToTable("yaf_business_events");
             });
 
         modelBuilder.Entity("YAF.Persistence.EfCore.Protection.SubjectKeyRow", b =>
