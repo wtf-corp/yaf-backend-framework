@@ -40,7 +40,9 @@ public static class YafPostgresServiceCollectionExtensions
     /// </para>
     /// <para>
     /// For a context that implements <see cref="IAuditDbContext"/> it also registers the scoped <see cref="IAuditRowSource"/>, which reads
-    /// the rows below its snapshot's <c>xmin</c> under <c>pg_try_advisory_xact_lock</c>, in the order of their transaction ids.
+    /// the rows below its snapshot's <c>xmin</c> under <c>pg_try_advisory_xact_lock</c>, in the order of their transaction ids, and the
+    /// singleton <see cref="IPartitionMaintenance"/>, which drops an expired month of the audit trail after its checkpoints on
+    /// <c>ConnectionStrings:&lt;connectionName&gt;-maintenance</c>. That connection string is checked at its first call, not at startup.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -129,6 +131,12 @@ public static class YafPostgresServiceCollectionExtensions
         if (typeof(IAuditDbContext).IsAssignableFrom(typeof(TContext)))
         {
             builder.Services.AddScoped<IAuditRowSource>(services => new CommitSafeAuditRowSource(services.GetRequiredService<TContext>()));
+            builder.Services.AddSingleton<IPartitionMaintenance>(services => new PartitionMaintenance<TContext>(
+                services.GetRequiredService<IServiceScopeFactory>(),
+                configuration.GetConnectionString($"{connectionName}-maintenance"),
+                $"ConnectionStrings:{connectionName}-maintenance",
+                development,
+                services.GetRequiredService<ILogger<PartitionMaintenance<TContext>>>()));
         }
 
         return builder;

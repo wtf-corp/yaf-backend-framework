@@ -28,6 +28,7 @@ internal sealed class ExecutionContextAnalyzer : DiagnosticAnalyzer
         "YAF.Http",
         "YAF.Infrastructure",
         "YAF.Persistence.EfCore",
+        "YAF.Persistence.EfCore.PostgreSql",
         "YAF.Testing",
         "YAF.Testing.Integration",
     ];
