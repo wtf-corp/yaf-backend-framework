@@ -29,13 +29,16 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
     /// <summary>
     /// Registers bearer authentication as the default scheme, bound to the section <c>Auth:Jwt</c>, with one scheme per configured
     /// provider, and the API key scheme when <c>Auth:ApiKey:Enabled</c> is <see langword="true"/>. Calling it again changes nothing.
+    /// The settings that choose the schemes are read from <paramref name="builder"/>'s configuration now; what was read is registered as
+    /// the <see cref="AuthenticationRegistration"/> it returns.
     /// </summary>
-    public static void Register(IHostApplicationBuilder builder)
+    public static AuthenticationRegistration Register(IHostApplicationBuilder builder)
     {
         var services = builder.Services;
-        if (services.Any(service => service.ImplementationType == typeof(JwtBearerSetup)))
+        if (services.FirstOrDefault(service => service.ServiceType == typeof(AuthenticationRegistration))?.ImplementationInstance
+            is AuthenticationRegistration registered)
         {
-            return;
+            return registered;
         }
 
         var section = builder.Configuration.GetSection(Section);
@@ -53,7 +56,11 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         var apiKeys = builder.Configuration.GetValue<bool>(ApiKeyEnabled);
         var authentication = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
         var providers = section.GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key).ToList();
-        if (providers.Count == 0 && !trusted && !apiKeys)
+        var topLevelSet = TopLevelSet(builder.Configuration);
+        var bearerAlone = providers.Count == 0 && !trusted && !apiKeys;
+        var registration = new AuthenticationRegistration(bearerAlone ? null : topLevelSet, apiKeys);
+        services.AddSingleton(registration);
+        if (bearerAlone)
         {
             authentication.AddJwtBearer();
         }
@@ -74,8 +81,8 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
                 authentication.AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyDefaults.Scheme, configureOptions: null);
             }
 
-            // Without providers the development issuer is trusted here, and the top level is a provider only when it is set.
-            if (section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any())
+            // Here there are providers, a trusted development issuer or API keys, and the top level is a provider only when it is set.
+            if (topLevelSet)
             {
                 authentication.AddJwtBearer(ProviderSelection.TopLevelScheme);
             }
@@ -92,6 +99,14 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         }
 
         services.AddSingleton<IConfigureOptions<JwtBearerOptions>, JwtBearerSetup>();
+        return registration;
+    }
+
+    /// <summary>Whether <c>Auth:Jwt:Authority</c> or <c>Auth:Jwt:Audiences</c> is set in <paramref name="configuration"/>.</summary>
+    public static bool TopLevelSet(IConfiguration configuration)
+    {
+        var section = configuration.GetSection(Section);
+        return section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any();
     }
 
     public void Configure(JwtBearerOptions options) => Configure(Options.DefaultName, options);
