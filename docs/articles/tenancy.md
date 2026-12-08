@@ -6,7 +6,7 @@ The request's tenant is settled at the HTTP edge, before the request is authoriz
 
 The types live in `YAF.Http` (`YAF.Http.Authentication`), `YAF.Application` (`YAF.Application.Context`), `YAF.Persistence.EfCore` and `YAF.Persistence.EfCore.PostgreSql` (`YAF.Persistence.EfCore.PostgreSql.Tenancy`).
 
-This release isolates the tenants of business tables. The outbox, inbox, job and idempotency tables, the maintenance role and the helper that builds tenant-scoped cache keys are in the specification and not built yet.
+This release isolates the tenants of business tables. The outbox, inbox, job and idempotency tables and the helper that builds tenant-scoped cache keys are in the specification and not built yet.
 
 ## The tenant of a request
 
@@ -172,7 +172,7 @@ There is no setting that switches the query filter off. `Persistence:DisableRowL
 
 ## Testing it
 
-<xref:YAF.Testing.Integration.YafWebApplicationFactory%602> creates the app's database with two logins, as in production: a migrator that owns the database and a runtime role that may only connect, neither a superuser nor with `BYPASSRLS`. The app gets the runtime login as `ConnectionStrings:<name>`, and the factory runs the app's migrator once, which migrates, grants and checks the isolation as in a deployment. A missing policy fails the factory's start. `NewTenant()` gives each test a tenant of its own, and `SeedAsync(tenant, actor, seed)` runs a test's own work in that tenant as the runtime role. The sample's host:
+<xref:YAF.Testing.Integration.YafWebApplicationFactory%602> creates the app's database with three logins, as in production: a migrator that owns the database, a runtime role that may only connect and a maintenance role, none a superuser nor with `BYPASSRLS`. The app gets the runtime login as `ConnectionStrings:<name>` and the maintenance login as `ConnectionStrings:<name>-maintenance`, and the factory runs the app's migrator once, which migrates, grants and checks the isolation as in a deployment. A missing policy fails the factory's start. `NewTenant()` gives each test a tenant of its own, and `SeedAsync(tenant, actor, seed)` runs a test's own work in that tenant as the runtime role. The sample's host:
 
 [!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/CatalogApiHost.cs#host)]
 
