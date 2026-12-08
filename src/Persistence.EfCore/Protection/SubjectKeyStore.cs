@@ -31,8 +31,8 @@ internal sealed class SubjectKeyStore<TContext>(
     private static readonly byte[] s_associatedDataPrefix = Encoding.UTF8.GetBytes("subject-key");
     private readonly HashSet<DataSubjectId> _created = [];
 
-    // Gets the data key of each subject in the tenant, creating the missing ones in the context's current transaction. A command outside a
-    // transaction is read-only, so creating a key without one fails.
+    // Gets the data key of each subject in the tenant, creating the missing ones in the context's current transaction, for a write. A command
+    // outside a transaction is read-only, so creating a key without one fails.
     public async Task<IReadOnlyDictionary<DataSubjectId, SubjectKey>> ResolveAsync(
         TenantId tenant, IReadOnlyCollection<DataSubjectId> subjects, CancellationToken ct)
     {
@@ -69,6 +69,47 @@ internal sealed class SubjectKeyStore<TContext>(
         }
 
         return keys;
+    }
+
+    // Plan 0024, T9: unwraps the live keys of the tenant with the ids, by id, for a read. It never inserts: an id that is not a live key, also
+    // one destroyed since the caller looked it up, is not in the result. A key read is cached as ResolveAsync caches it. When an unwrap
+    // throws, the keys unwrapped before it are zeroed.
+    public async Task<IReadOnlyDictionary<Guid, SubjectKey>> UnwrapLiveAsync(TenantId tenant, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        Guid[] keyIds = [.. ids.Distinct()];
+        var rows = await context.Set<SubjectKeyRow>()
+            .AsNoTracking()
+            .Where(row => row.TenantId == tenant.Value && keyIds.Contains(row.Id) && row.DestroyedAt == null)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var keys = new Dictionary<Guid, SubjectKey>();
+        var unwrapped = false;
+        try
+        {
+            foreach (var row in rows)
+            {
+                var key = new SubjectKey(row.Id, keyRing.Unprotect(KeyPurposes.Encryption, row.WrappedKey, AssociatedData(row.Id, tenant)));
+                keys[row.Id] = key;
+                if (!_created.Contains(DataSubjectId.From(row.SubjectId)))
+                {
+                    cache.Add(tenant, DataSubjectId.From(row.SubjectId), key with { Key = (byte[])key.Key.Clone() });
+                }
+            }
+
+            unwrapped = true;
+            return keys;
+        }
+        finally
+        {
+            if (!unwrapped)
+            {
+                foreach (var key in keys.Values)
+                {
+                    CryptographicOperations.ZeroMemory(key.Key);
+                }
+            }
+        }
     }
 
     // Destroys the subject's key in the execution context's tenant, in the context's current transaction if it has one.
