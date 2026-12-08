@@ -1,6 +1,7 @@
 #nullable enable
 YAF.Persistence.EfCore.PostgreSql.Audit.IPartitionMaintenance
 YAF.Persistence.EfCore.PostgreSql.Audit.IPartitionMaintenance.DropExpiredAsync(System.DateOnly month, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+YAF.Persistence.EfCore.PostgreSql.Audit.IPartitionMaintenance.EnsureAheadAsync(int months, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 YAF.Persistence.EfCore.PostgreSql.Audit.MonthlyPartitionMigrationExtensions
 static YAF.Persistence.EfCore.PostgreSql.Audit.MonthlyPartitionMigrationExtensions.PartitionYafTableByMonth(this Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder! migrationBuilder, string! table, string! column) -> Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder!
 YAF.Persistence.EfCore.PostgreSql.Tenancy.RowLevelSecurityMigrationExtensions

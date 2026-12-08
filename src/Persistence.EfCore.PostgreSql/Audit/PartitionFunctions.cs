@@ -154,6 +154,8 @@ internal static partial class PartitionFunctions
 
     private const string CreateMonth = "SELECT yaf_create_month($1::oid::regclass, $2), $1::oid::regclass::text";
 
+    private const string ThisMonth = "SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date";
+
     private const string DropMonth = "SELECT yaf_drop_month($1::text::regclass, $2)";
 
     /// <summary>
@@ -178,24 +180,45 @@ internal static partial class PartitionFunctions
                 await install.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            foreach (var table in await TablesAsync(connection, transaction, ct).ConfigureAwait(false))
-            {
-                foreach (var month in months)
-                {
-                    if (await CreateMonthAsync(connection, transaction, table, month, ct).ConfigureAwait(false) is { } done)
-                    {
-                        created.Add(done);
-                    }
-                }
-            }
-
+            await CreateMonthsAsync(connection, transaction, months, created, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
-        foreach (var (month, table) in created)
+        LogCreated(logger, created);
+    }
+
+    /// <summary>
+    /// Creates the month of the database's clock, in UTC, and the next <paramref name="months"/> months of each table partitioned by month
+    /// through <c>yaf_create_month</c>, in one transaction on a connection of its own; then logs each month it created (plan 0023, T78).
+    /// </summary>
+    /// <param name="connectionString">The maintenance role's connection string, whose role may execute the functions and nothing else.</param>
+    /// <param name="months">How many months after the current one to create; not negative.</param>
+    /// <param name="logger">Where each created month is logged.</param>
+    /// <param name="ct">Cancels the work; nothing is kept then.</param>
+    public static async Task CreateMonthsAheadAsync(string connectionString, int months, ILogger logger, CancellationToken ct)
+    {
+        var created = new List<(string Month, string Table)>();
+        var connection = new NpgsqlConnection(connectionString);
+        await using (connection.ConfigureAwait(false))
         {
-            Log.PartitionCreated(logger, month, table);
+            await connection.OpenAsync(ct).ConfigureAwait(false);
+            var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (transaction.ConfigureAwait(false))
+            {
+                var command = new NpgsqlCommand(ThisMonth, connection, transaction);
+                DateOnly thisMonth;
+                await using (command.ConfigureAwait(false))
+                {
+                    thisMonth = (DateOnly)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+                }
+
+                var ahead = Enumerable.Range(0, months + 1).Select(thisMonth.AddMonths).ToList();
+                await CreateMonthsAsync(connection, transaction, ahead, created, ct).ConfigureAwait(false);
+                await transaction.CommitAsync(ct).ConfigureAwait(false);
+            }
         }
+
+        LogCreated(logger, created);
     }
 
     /// <summary>
@@ -224,6 +247,31 @@ internal static partial class PartitionFunctions
         var dropped = string.Create(CultureInfo.InvariantCulture, $"{table}_y{month:yyyy}m{month:MM}");
         Log.PartitionDropped(logger, dropped, table);
         return dropped;
+    }
+
+    // Creates each of the months of each table partitioned by month and adds the months created to created.
+    private static async Task CreateMonthsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, IReadOnlyList<DateOnly> months, List<(string Month, string Table)> created,
+        CancellationToken ct)
+    {
+        foreach (var table in await TablesAsync(connection, transaction, ct).ConfigureAwait(false))
+        {
+            foreach (var month in months)
+            {
+                if (await CreateMonthAsync(connection, transaction, table, month, ct).ConfigureAwait(false) is { } done)
+                {
+                    created.Add(done);
+                }
+            }
+        }
+    }
+
+    private static void LogCreated(ILogger logger, List<(string Month, string Table)> created)
+    {
+        foreach (var (month, table) in created)
+        {
+            Log.PartitionCreated(logger, month, table);
+        }
     }
 
     private static async Task<List<uint>> TablesAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
