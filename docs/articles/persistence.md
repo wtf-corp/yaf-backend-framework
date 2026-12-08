@@ -176,6 +176,131 @@ The schema comes only from ordinary EF Core migrations, kept in the infrastructu
 
 Migrations are applied by the service's migrator, a worker host of its own that runs <xref:YAF.Persistence.EfCore.Migrator.MigratorWorker%601>; the sample's is `Catalog.Migrator`. The worker runs once the <xref:YAF.Persistence.EfCore.Migrator.IDatabaseMigrator%601> that `AddYafPostgres` registers, then stops the host: the process exits with 0 when the database was migrated and with 1 when the migrator failed. The PostgreSQL migrator connects as the migrator role, migrates under an advisory lock, grants the runtime role its rights and checks the isolation of every tenant table; [Two roles](tenancy.md#two-roles) describes the roles and the checks. The service itself never migrates.
 
+## The audit trail
+
+A context that implements <xref:YAF.Persistence.EfCore.Audit.IAuditDbContext> keeps an audit trail of its changes: one row in `yaf_audit` for every insert, update and delete of an audited entity, written in the transaction of the change. A sealer links each tenant's rows into a hash chain afterwards, signed checkpoints and an anchor record the heads of the chains, and the tables are partitioned by month, so that an old month is dropped whole instead of row by row. A context without the interface audits nothing.
+
+The trail is **tamper-evident**: a change to a sealed row, or a missing one, is found when the chains are verified; nothing prevents it. It is only as strong as the anchor is out of reach of whoever can alter the tables.
+
+The sample's `CatalogDbContext`, shown under [The context and its conventions](#the-context-and-its-conventions), implements the interface with its four sets:
+
+| Set | Table | Holds |
+|---|---|---|
+| `AuditRows` | `yaf_audit` | One row per change of an audited entity |
+| `AuditSeals` | `yaf_audit_seals` | One link of its tenant's chain per sealed row |
+| `AuditCheckpoints` | `yaf_audit_checkpoints` | The signed head of a tenant's chain in a month, written before the month is dropped |
+| `AuditAnchors` | `yaf_audit_anchor` | The verified heads that the default anchor recorded |
+
+`ApplyYafModel` maps the four row types, and the next `dotnet ef migrations add` creates the tables. The migration then partitions `yaf_audit` and `yaf_audit_seals` by month and puts all four tables under row-level security, in that order: the partitioned table replaces the one `CreateTable` made and would not keep a policy added before. The sample's migration `CatalogAuditTrail` calls `PartitionYafTableByMonth("yaf_audit", "occurred_at")` and `PartitionYafTableByMonth("yaf_audit_seals", "occurred_at")`, then `EnableYafRowLevelSecurity` for each of the four tables. <xref:YAF.Persistence.EfCore.PostgreSql.Audit.MonthlyPartitionMigrationExtensions>`.PartitionYafTableByMonth` replaces the table, still empty, with one of the same name partitioned by range of the column, with the same columns, keys, constraints and indexes. It creates no month and no default partition, so a row whose month does not exist is refused (see [Months](#months)).
+
+### What is audited
+
+In a context that implements the interface, every aggregate's data class and every child's is audited, unless it is marked <xref:YAF.Persistence.EfCore.Audit.NotAuditedAttribute> with a reason. Any other entity class is audited when it is marked <xref:YAF.Persistence.EfCore.Audit.AuditedAttribute>.
+
+An interceptor runs on every save, after the stamping, tenant and versioning interceptors, and adds one row for each added, modified or deleted audited entity to the save's batch. The row is written in the same transaction as the change, so no change commits without its row, and writing it takes no lock. A save without an execution context throws `MissingExecutionContextException`.
+
+| Column | Holds |
+|---|---|
+| `id` | A UUID version 7 |
+| `tenant_id` | The tenant the save writes the entity under |
+| `occurred_at` | The time of the save, from the `TimeProvider`; the partition column |
+| `actor`, `initiator` | The execution context's actor and initiator, written `<kind>:<id>`: `user:<user id>`, `service:<name>`, `system:<reason>`, or `anonymous` |
+| `origin`, `correlation_id`, `trace_id` | From the execution context, and the trace id of the current activity |
+| `entity`, `entity_id` | The memento type as in field ids, such as `Session.IMemento`, and the entity's id |
+| `operation` | `insert`, `update` or `delete` |
+| `changes` | A `jsonb` object, member → `{old, new}` |
+| `xact_id` | The id of the transaction that wrote the row, from the column's default `pg_current_xact_id()::text::bigint` |
+
+`changes` lists every member with its new value for an insert, every member with its old value for a delete, and the modified members with both for an update; the key is not listed. A value is written as stored, after its converter, and by its classification:
+
+- a `[SecretData]` member by name only, as an empty object;
+- a protected member with its stored ciphertext, old and new, under the member's name; its hash column is not listed. Destroying the subject key erases the value from the trail too (see [Erasure by destroying the subject key](data-protection.md#erasure-by-destroying-the-subject-key));
+- a `[StoredInClear]` member encrypted for the audit row: with the subject key in a memento that implements `IDataSubjectOwnedMemento`, else with the `encryption` ring. The key may have to be loaded, so a synchronous `SaveChanges` of such an entity throws `InvalidOperationException`: save it with `SaveChangesAsync`;
+- any other value in clear.
+
+`actor` and `initiator` hold a user's id, never a name: no directly identifying data, but a pseudonymous identifier that destroying a subject key does not remove.
+
+The service never writes, updates or deletes these rows itself. The PostgreSQL migrator grants the runtime role only `INSERT` and `SELECT` on the four tables, and on `yaf_business_events` and `yaf_security_events`, so an `UPDATE` or `DELETE` as the runtime role fails with `42501`.
+
+### The hash chain and the sealer
+
+One sealer runs in each host with such a context, except a migrator host. It runs at start and then every `Audit:SealInterval`, in one scope for its lifetime, as the system principal, in one standing cross-tenant elevation with reason `audit-sealer`, recorded once at start as `elevation.started`. A host without the execution context services of `AddYafApplication` logs event 2007 once and does not seal.
+
+Each batch of up to 500 rows runs in a transaction of its own. The PostgreSQL row source takes `pg_try_advisory_xact_lock`, so two instances never seal at once, and reads only the rows whose `xact_id` is below the `xmin` of its snapshot, ordered by `xact_id`, then `id`. Those rows belong to transactions that ended before every transaction still running, so a row committed later can never come before one already sealed, and the write path takes no lock.
+
+For each row the sealer appends to `yaf_audit_seals`:
+
+- `audit_id` and `occurred_at`, the audited row's, so that a seal lies in its row's month even when it is sealed in the next;
+- `tenant_id` and `sequence`, the next number in the tenant's chain, starting at 1;
+- `prev_hash`, the hash of the tenant's previous seal, or 64 zeros (the genesis hash) for the first;
+- `hash`, `SHA-256(prev_hash ‖ canonical JSON of the row)`: the row's columns in a fixed order, as `Utf8JsonWriter` writes them without indentation, with `changes` as PostgreSQL's text of the `jsonb` value.
+
+Nothing is updated in place. The chain covers what is stored, ciphertext included, so a destroyed subject key does not break it. Each batch is one span `yaf.audit.seal` with the tag `yaf.audit.sealed_rows`. The sealer beats its heartbeat `yaf.audit-sealer` on each run and after each batch. A run that fails logs event 2007 with the exception's type, never its message, and its rows wait for the next run. <xref:YAF.Persistence.EfCore.Audit.IAuditSealer>`.SealAsync` seals at once; it throws `InvalidOperationException` outside a cross-tenant elevation.
+
+### The unsealed window
+
+Between its commit and its seal a row is stored but in no chain: this is the **unsealed window**. It lasts up to the seal interval, longer while a running transaction holds the snapshot back. A change made to a row inside the window is not detected by verification, which starts from what the sealer read.
+
+After each run the sealer measures the window: the gauge `yaf.audit.unsealed` counts the unsealed rows, and `yaf.audit.seal.lag` gives the age of the oldest in seconds. While that age is past `Audit:SealLagThreshold`, the readiness check `yaf.audit.<Context>`, tagged `ready`, reports `Degraded`, and each time the oldest row passes the threshold the security event `audit.seal_lag` is recorded once. Until the first measurement the check reports no backlog.
+
+### Checkpoints, verification and the anchor
+
+A **checkpoint** is the signed head of a tenant's chain in one month. <xref:YAF.Persistence.EfCore.Audit.IAuditCheckpoints>`.WriteAsync(month)` seals what it can, then writes one row to `yaf_audit_checkpoints` for each tenant with rows in the month: the sequence and hash of the tenant's last seal in it, its number of rows, the key id and an HMAC-SHA-256 signature under the current key of the `audit` ring (see [Key rings](data-protection.md#key-rings)). A month with a row that cannot be sealed yet gets no checkpoint: the call throws, and the month must not be dropped. It runs only in the system principal's standing cross-tenant elevation and throws in any other context; [dropping a month](#dropping-a-month) calls it.
+
+<xref:YAF.Persistence.EfCore.Audit.IAuditChainVerifier>`.VerifyAsync` checks the chain of every tenant, inside its caller's cross-tenant elevation:
+
+1. Every checkpoint of the tenant must carry a valid signature; one under a key that is no longer in the ring fails.
+2. Verification starts from the latest signed checkpoint, or from the genesis hash when the tenant has none. Nothing else is a starting point.
+3. Every anchor after that start must still be the seal at its sequence, with the same hash. An anchor is not signed, so it is an extra check, never a start.
+4. Each later seal must come next in sequence, link to the previous hash, have its row still in `yaf_audit` and carry the hash of that row.
+
+A tenant whose chain holds counts `yaf.audit.chain.verified`, and its head goes to the <xref:YAF.Persistence.EfCore.Audit.IAuditAnchor>. One whose chain does not counts `yaf.audit.chain.broken` and records the critical security event `audit.chain_broken` for that tenant, and the call returns `false`. The default anchor appends the head to `yaf_audit_anchor` and logs it with event 2008, with the tenant, the sequence and the hash, nothing of the rows. That table is in the same database, so it is only as far out of reach as the tables: register another `IAuditAnchor` to write the heads elsewhere.
+
+Nothing schedules the verifier in this release: the app or its operator calls it, and a test calls it through the factory (see [Testing it](#testing-it)).
+
+### Months
+
+`yaf_audit` and `yaf_audit_seals`, and the event tables `yaf_business_events` and `yaf_security_events`, are partitioned by month of `occurred_at`. A month is named `<table>_yYYYYmMM` and holds the rows from its first day, 00:00 UTC, to the next month's. The PostgreSQL migrator installs two functions after migrating and creates the current and the next month of each table partitioned by month, logging each month it creates with event 2011.
+
+| Function | Does |
+|---|---|
+| `yaf_create_month(regclass, date)` | Creates a month of a table partitioned by month, or does nothing when it exists, and revokes every privilege on it from every role but its owner, `PUBLIC` included |
+| `yaf_drop_month(regclass, date)` | Drops a past month of `yaf_audit` with the same month of `yaf_audit_seals`, only after its checkpoints (see [Dropping a month](#dropping-a-month)) |
+
+Both are `SECURITY DEFINER`, owned by the migrator role, with a fixed `search_path` and `EXECUTE` revoked from `PUBLIC`. The runtime role has rights on the parent tables only and none on a month: a statement through the parent applies the parent's row-level security policy, while a month has no policy of its own, so a month read directly is refused instead of showing every tenant's rows.
+
+A row whose month does not exist is refused, so the months must be created before they are needed. <xref:YAF.Persistence.EfCore.PostgreSql.Audit.IPartitionMaintenance>`.EnsureAheadAsync(months)` creates the current month and the next `months` months of each table partitioned by month, in UTC by the database's clock, through `yaf_create_month` on the maintenance connection, in one transaction. A month that exists is left as it is, and each month created is logged. It needs no execution context and no elevation and touches no table as the runtime role. It throws `ArgumentOutOfRangeException` for a negative count; the database refuses with `42P07` when a table of a month's name is not that month and with `42501` when the maintenance role may not execute the function.
+
+### The maintenance role
+
+Creating or dropping a month needs ownership of its table, so a third login role does it through the two functions and nothing else:
+
+| Role | Used by | Rights |
+|---|---|---|
+| Maintenance | `IPartitionMaintenance`, through `ConnectionStrings:<name>-maintenance` | `CONNECT` on the database, `USAGE` on the schemas and `EXECUTE` on the two functions; not a superuser, no `BYPASSRLS`, owns no table, no privilege on a table of the model |
+
+The platform creates the login, as it creates the runtime role. When `Postgres:Roles:<name>:Maintenance` names it, the migrator grants it those rights and refuses to finish, with an `InvalidOperationException` naming the key, when the role does not exist, is a superuser, has `BYPASSRLS`, owns a table or has a privilege on a table of the model. Without that key the migrator grants it nothing.
+
+`AddYafPostgres` registers <xref:YAF.Persistence.EfCore.PostgreSql.Audit.IPartitionMaintenance> as a singleton for a context that implements `IAuditDbContext`; the host must also call `AddYafApplication`. It checks the maintenance connection string at its first call, not at startup, and throws `InvalidOperationException` naming the key when it is missing or, outside `Development`, does not set `SSL Mode=VerifyFull`.
+
+### Dropping a month
+
+The append-only tables have no row-level delete for any role; a month is dropped whole. <xref:YAF.Persistence.EfCore.PostgreSql.Audit.IPartitionMaintenance>`.DropExpiredAsync(month)` takes the month as its first day, and throws `ArgumentException` for any other date. It works in two steps, on two connections:
+
+1. On the service's connection, `ConnectionStrings:<name>`, in a scope of its own as the system principal and in one cross-tenant elevation with reason `partition-maintenance`, recorded as `elevation.started` and `elevation.ended`, it writes the month's checkpoints with `IAuditCheckpoints.WriteAsync`.
+2. On the maintenance connection it calls `yaf_drop_month` for `yaf_audit`.
+
+The tables are under forced row-level security, which binds their owner too, so `yaf_drop_month` sets the row-level security bypass inside its body for its own checks, and sets the caller's value back before it returns; a refusal aborts the transaction, which restores it as well. It locks the month of `yaf_audit` and of `yaf_audit_seals`, so no row arrives after the check, and refuses:
+
+- any table other than `yaf_audit`, with `22023`;
+- a month that is not before the current one, in UTC by the database's clock, with `22023`;
+- a month that does not exist, with `42P01`;
+- a month with a row that is not sealed, or a tenant whose last sequence in the month has no checkpoint of that month at or beyond it, with `55000`.
+
+Otherwise it drops the month of `yaf_audit_seals` and the month of `yaf_audit` in the same transaction. The drop is recorded as the security event `audit.partition_dropped` and logged with event 2012. Verification of the tenants of that month then starts from their checkpoints.
+
+**Until M10.** There are no retention periods, no retention job and no legal hold yet. Until they come, in M10, "expired" means any month before the current one: any past month of the audit trail can be dropped once its checkpoints exist, and the checkpoints are the only guard. Months of the event tables cannot be dropped at all: `yaf_drop_month` refuses them. Nothing schedules either method; the app or its operator calls them.
+
 ## Rules
 
 1. The context derives from `YafDbContext`, is registered with `AddYafPostgres<T>` or `AddYafDbContext<T>` alone, and calls `ApplyYafModel(this)` last in `OnModelCreating`.
@@ -190,6 +315,10 @@ Migrations are applied by the service's migrator, a worker host of its own that 
 10. A specification used in a store query reads only mapped members of the data class, and a protected member only in an equality on a `[Searchable]` member.
 11. The schema comes only from migrations. Services never migrate at startup, and `EnsureCreated` is not used.
 12. SQL is LINQ or parameterised. `IgnoreQueryFilters` is a banned API outside YAF.
+13. A context with an audit trail implements `IAuditDbContext`. Its migration partitions `yaf_audit` and `yaf_audit_seals` by month, then puts the four audit tables under row-level security.
+14. Take a data class out of the audit trail only with `[NotAudited("reason")]`.
+15. Never write, update or delete audit rows, and never grant the runtime role more on the append-only tables, or anything on a month.
+16. Create months ahead with `EnsureAheadAsync` before a row needs them, and drop a month only with `DropExpiredAsync`, as the maintenance role.
 
 ## Configuration
 
@@ -197,8 +326,27 @@ Migrations are applied by the service's migrator, a worker host of its own that 
 |---|---|---|
 | `ConnectionStrings:<name>` | none | The connection string `AddYafPostgres` reads. Startup fails, naming the key, when it is missing or, outside `Development`, does not set `SSL Mode=VerifyFull` |
 | `Paging:MaxLimit` | `200` | The largest page a list query returns. A value that is not a whole number of at least 1 fails startup, naming the key |
+| `Audit:SealInterval` | `00:00:05` | How long the sealer waits between two runs. Registered for a context that implements `IAuditDbContext`; a value that is not a positive time span of at most `49.17:02:47` fails startup, naming the key |
+| `Audit:SealLagThreshold` | `00:01:00` | How old the oldest unsealed audit row may be before readiness is degraded and `audit.seal_lag` is recorded. Validated as `Audit:SealInterval` |
+| `ConnectionStrings:<name>-maintenance` | none | The maintenance role's connection string, which only `IPartitionMaintenance` reads. Checked at its first call: missing, or outside `Development` without `SSL Mode=VerifyFull`, it throws naming the key |
+| `Postgres:Roles:<name>:Maintenance` | none | The name of the maintenance role the migrator grants and checks. Only the migrator reads it; without it the maintenance role gets nothing |
 
-Both are validated when the host starts, so a broken setting stops the service before the first request. `AddYafDbContext` also binds the section `Persistence`, whose one key, the unsafe switch `Persistence:DisableRowLevelSecurity`, is described under [Turning row-level security off](tenancy.md#turning-row-level-security-off) in the tenancy article. The migrator reads two keys of its own, `ConnectionStrings:<name>-migrator` and `Postgres:Roles:<name>:Runtime`, listed under [Configuration](tenancy.md#configuration) in the tenancy article.
+Both are validated when the host starts, so a broken setting stops the service before the first request. `AddYafDbContext` also binds the section `Persistence`, whose one key, the unsafe switch `Persistence:DisableRowLevelSecurity`, is described under [Turning row-level security off](tenancy.md#turning-row-level-security-off) in the tenancy article. The migrator reads two keys of its own, `ConnectionStrings:<name>-migrator` and `Postgres:Roles:<name>:Runtime`, listed under [Configuration](tenancy.md#configuration) in the tenancy article. The keys of the maintenance role, for the Catalog service, with placeholder values:
+
+```json
+{
+  "ConnectionStrings": {
+    "catalog-maintenance": "Host=db.example.com;Database=catalog;Username=catalog_maintenance;SSL Mode=VerifyFull"
+  },
+  "Postgres": {
+    "Roles": {
+      "catalog": { "Runtime": "catalog_runtime", "Maintenance": "catalog_maintenance" }
+    }
+  }
+}
+```
+
+The service reads the connection string; the migrator reads the role's name.
 
 ## Testing it
 
@@ -214,4 +362,5 @@ Both are validated when the host starts, so a broken setting stops the service b
 - Test that protected members are stored as ciphertext and round-trip through the repository, as the sample's `SpeakerProtectionTests` does (see [Testing it](data-protection.md#testing-it) in the data protection article).
 - Test an update with a stale version: the save, or `UpdateAsync` itself, ends in `ConcurrencyConflictException`.
 - Give each test a tenant of its own instead of cleaning data between tests.
+- Test the audit trail against PostgreSQL through the factory's `Audit`: `await factory.Audit.SealAsync()` seals the rows committed so far, without waiting for the sealer's interval, and `await factory.Audit.VerifyAsync()` returns whether every tenant's chain verified (see [Integration tests](testing.md#integration-tests)). The sample's `AuditTrailTests` checks that creating and publishing a session writes two rows that seal and verify, that the rows of a new speaker hold only ciphertext, that a row altered as the migrator login, which owns the tables, breaks the chain and records `audit.chain_broken`, and that the runtime role cannot update a row.
 - Test the health endpoints against the app's own database: `/health/ready` and `/health/startup` are healthy once the migrator has run. YAF's own tests stop the database and leave a migration pending to see each check fail.
