@@ -10,7 +10,9 @@ The words of the Catalog context, as the code uses them. A term added to the cod
 | Title | The name of a session as the published programme shows it. Never blank; at most 200 characters. | `Session.Title` |
 | Capacity | How many attendees fit into a session. At least one; a new session takes at most 10 000. | `Session.Capacity` |
 | Format | The kind of session, with how many speakers it takes: **talk** (code `talk`, at most two speakers) or **workshop** (code `workshop`, at most four). | `SessionFormat` |
-| Speaker | A person who presents a session. So far only the number a format allows is modelled. | `SessionFormat.MaxSpeakers` |
+| Speaker | A person who presents a session, with an email address, a given name and a family name. Part of its session, which holds at most as many as its format allows and no two with the same email address. The speaker is the data subject of these personal data. | `Speaker` |
+| Speaker id | The identity of a speaker, assigned when the speaker is created and never changed. | `SpeakerId` |
+| Add a speaker | What the organiser does to put a speaker on a session. | `Session.AddSpeaker(...)` |
 | Price | What a ticket for the session costs: an amount, not negative, in an ISO 4217 currency. | `Session.Price` (`Money`) |
 | Schedule | When a session takes place, from its start to its end. A session may have none yet. | `Session.Schedule` (`Period`) |
 | Status | Where a session is in its lifecycle. | `SessionStatus` |
