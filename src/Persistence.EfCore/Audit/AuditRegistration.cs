@@ -1,7 +1,9 @@
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
 using YAF.Application.Security;
@@ -15,7 +17,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// Registers the services of the audit trail for a context (<c>05</c> §7). <c>AddYafDbContext</c> calls it once per context, so that the
 /// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9). One
 /// that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/>, <see cref="IAuditCheckpoints"/> and
-/// <see cref="IAuditChainVerifier"/> on that context with the <c>audit</c> ring required, and, for the first such context of the host, the
+/// <see cref="IAuditChainVerifier"/> on that context with the <c>audit</c> ring required, the <see cref="TableAuditAnchor"/> as the default
+/// <see cref="IAuditAnchor"/>, which an anchor the app registers replaces, and, for the first such context of the host, the
 /// <see cref="AuditSealerService"/>, a hosted singleton that takes no scoped service, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
 /// <c>yaf.audit.&lt;context&gt;</c> on it.
 /// </summary>
@@ -46,7 +49,11 @@ internal static class AuditRegistration
                 provider.GetRequiredService<TContext>(),
                 provider.GetRequiredService<IKeyRing>(),
                 provider.GetRequiredService<ISecurityEventRecorder>(),
-                provider.GetRequiredService<IMeterFactory>()));
+                provider.GetRequiredService<IMeterFactory>(),
+                provider.GetRequiredService<IAuditAnchor>() is TableAuditAnchor ? TableAnchor<TContext>(provider) : provider.GetRequiredService<IAuditAnchor>()));
+
+            // An anchor registered before or after this one wins; the table anchor writes to the table of the context it verified.
+            services.TryAddScoped<IAuditAnchor>(TableAnchor<TContext>);
             if (!services.Any(descriptor => descriptor.ServiceType == typeof(AuditSealerService)))
             {
                 // One sealer loop per host. The descriptors are read once the container is built, when every hosted service is registered.
@@ -61,6 +68,10 @@ internal static class AuditRegistration
 
         return services;
     }
+
+    private static TableAuditAnchor TableAnchor<TContext>(IServiceProvider provider)
+        where TContext : YafDbContext
+        => new(provider.GetRequiredService<TContext>(), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<TableAuditAnchor>>());
 
     private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
         descriptor.ServiceType == typeof(IHostedService)
