@@ -23,7 +23,7 @@ Services/Catalog/Infrastructure/
 └── InfrastructureModule.cs
 ```
 
-How the tenants are kept apart, by a query filter and by PostgreSQL row-level security, is described in [Tenancy](tenancy.md). Field protection and the audit trail are not there yet; later milestones add them.
+How the tenants are kept apart, by a query filter and by PostgreSQL row-level security, is described in [Tenancy](tenancy.md). How classified members are encrypted at rest, with which keys, and how a key is rotated is described in [Data protection](data-protection.md).
 
 ## The data class
 
@@ -36,6 +36,8 @@ The `MementoData` generator, which ships inside `YAF.Core` with the other analyz
 - The base class: <xref:YAF.Persistence.EfCore.AggregateData> when the interface derives from `IAggregateMemento`, with the id, version, tenant and stamps; <xref:YAF.Persistence.EfCore.OwnedEntityData> when it derives from `IOwnedEntityMemento`, with the id and stamps.
 - A settable property with the member's own type for every other member of the interface. A typed id stays a typed id and `Money` stays `Money`; the conventions decide how they are stored.
 - For a child collection such as `IList<Seat.IMemento> Seats { get; }`, a mapped `List<SeatData> SeatRows` and an explicit implementation of `Seats` that is a view over those rows. A factory member such as `Seat.IMemento NewSeat()` returns a new `SeatData`. The child's data class is the `[MementoData]` class of the child interface in the same project.
+
+For a member that is encrypted at rest, such as a `[PersonalData]` email address, the generator emits a mapped `…Protected` column with the ciphertext, a mapped `…Hash` column when the member is `[Searchable]`, and the clear member unmapped (see [The storage shape](data-protection.md#the-storage-shape)).
 
 A member that only EF Core needs, such as a navigation, goes in the class's own partial part; the generator does not emit a member declared there. The analyzer `YAF2010` reports, as an error, a `[MementoData]` class that is not `partial`, that implements no memento interface or more than one, or whose child interface has no data class.
 
@@ -64,6 +66,8 @@ Each also applies to the nullable form, which gets nullable columns. Only the va
 The entity configuration sets only what the conventions cannot know: the table name, that the domain assigns the id, and the length of each string:
 
 [!code-csharp[](../../samples/conference/src/Services/Catalog/Infrastructure/Persistence/Configuration/SessionDataConfiguration.cs#entity-configuration)]
+
+For a protected `string` or `byte[]` member, the length goes on its `…Protected` property and is the clear value's, as for the speaker's given name above; `ApplyYafModel` replaces it with the length of the longest ciphertext.
 
 The model fails to build, with an `InvalidOperationException` that names the property at the context's first use, when `ApplyYafModel` was not called or a `string` property has no maximum length.
 
@@ -98,15 +102,17 @@ The base class supplies the reads and writes:
 
 `ListAsync` and `AnyAsync` are for the repository's own methods, which the application's interface names in the ubiquitous language. A repository never returns an `IQueryable` or a data class.
 
+A data class with protected members is encrypted in `AddAsync` and `UpdateAsync`, right after the snapshot, and decrypted in `FindAsync` and `ListAsync`, before the restore, each for the whole graph in one batch (see [Where values are encrypted and decrypted](data-protection.md#where-values-are-encrypted-and-decrypted)).
+
 Nothing is written until the unit of work flushes: a repository never calls `SaveChanges`. Every aggregate it loads, adds, updates or removes is registered with the scope's `IAggregateTracker`, which is how the unit of work finds its domain events and gives it the version of its root row after each flush.
 
 `UpdateAsync` and `RemoveAsync` compare the aggregate's version with the original version the change tracker holds for the root row, never with a version the aggregate carries alone. When they differ, or the root row is gone, they throw `ConcurrencyConflictException` before the database is reached. Child rows have no version, so two commands that each change a child of the same aggregate cannot both commit.
 
-Query handlers do not use repositories. They read through a read-side interface of the application, implemented in infrastructure with `AsNoTracking()` projections to the response, as the sample's `SessionReadModel` does.
+Query handlers do not use repositories. They read through a read-side interface of the application, implemented in infrastructure with `AsNoTracking()` projections to the response, as the sample's `SessionReadModel` does. A projection that reads a protected member is materialised with `ToUnprotectedListAsync` or `FirstOrDefaultUnprotectedAsync`, which return the clear value.
 
 ## Specifications and paging
 
-A specification is written against the memento interface (see [Specifications](domain.md#specifications) in the domain article). <xref:YAF.Persistence.EfCore.Specifications.SpecificationTranslator>`.Translate<TMemento, TData>(specification)` rewrites its condition into one on the data class, member by member, so EF Core can run it in the store. Typed members keep their type, so a specification compares a status with the enumeration value and EF Core applies the member's converter. A member that is not a public property of the data class, such as a child collection, fails the translation with `NotSupportedException`. `ListAsync` and `AnyAsync` translate their specification this way.
+A specification is written against the memento interface (see [Specifications](domain.md#specifications) in the domain article). <xref:YAF.Persistence.EfCore.Specifications.SpecificationTranslator>`.Translate<TMemento, TData>(specification)` rewrites its condition into one on the data class, member by member, so EF Core can run it in the store. Typed members keep their type, so a specification compares a status with the enumeration value and EF Core applies the member's converter. A member that is not a public property of the data class, such as a child collection, fails the translation with `NotSupportedException`. An equality on a `[Searchable]` protected member needs the overload with an <xref:YAF.Infrastructure.Cryptography.ILookupHasher>, which compares the member's hash column; any other use of a protected member fails the translation (see [Searching](data-protection.md#where-values-are-encrypted-and-decrypted)). `ListAsync` and `AnyAsync` translate their specification this way, with that overload for a data class with protected members.
 
 A list query takes a <xref:YAF.Persistence.EfCore.Paging.Page>`(Offset, Limit)`. The limit is clamped to between 1 and `Paging:MaxLimit` (<xref:YAF.Persistence.EfCore.Paging.PagingOptions>, default 200) and a negative offset to zero, so no query returns an unbounded list. `ListAsync` orders by id, so every page is deterministic. <xref:YAF.Persistence.EfCore.Paging.PagedList%601> carries a page to a client: its items, whether more follow, the next cursor and an optional total count. Cursor paging is not there yet; `NextCursor` is `null` for offset paging.
 
@@ -181,7 +187,7 @@ Migrations are applied by the service's migrator, a worker host of its own that 
 7. Do not catch `ConcurrencyConflictException`: the pipeline turns it into `core.concurrency.conflict`.
 8. Query handlers read through read models with `AsNoTracking()` projections, never through repositories.
 9. Every list query is paged with a clamped `Page` and has a deterministic order.
-10. A specification used in a store query reads only mapped members of the data class.
+10. A specification used in a store query reads only mapped members of the data class, and a protected member only in an equality on a `[Searchable]` member.
 11. The schema comes only from migrations. Services never migrate at startup, and `EnsureCreated` is not used.
 12. SQL is LINQ or parameterised. `IgnoreQueryFilters` is a banned API outside YAF.
 
@@ -205,6 +211,7 @@ Both are validated when the host starts, so a broken setting stops the service b
 [!code-csharp[](../../samples/conference/tests/Catalog/Api.IntegrationTests/Persistence/SessionRepositoryTests.cs#repository-test)]
 
 - Test the model as `dotnet ef` builds it, through the design-time factory: that every memento member is mapped and that every string has a maximum length. The sample's `CatalogModelTests` does this without a database.
+- Test that protected members are stored as ciphertext and round-trip through the repository, as the sample's `SpeakerProtectionTests` does (see [Testing it](data-protection.md#testing-it) in the data protection article).
 - Test an update with a stale version: the save, or `UpdateAsync` itself, ends in `ConcurrencyConflictException`.
 - Give each test a tenant of its own instead of cleaning data between tests.
 - Test the health endpoints against the app's own database: `/health/ready` and `/health/startup` are healthy once the migrator has run. YAF's own tests stop the database and leave a migration pending to see each check fail.
