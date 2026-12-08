@@ -90,9 +90,17 @@ public sealed class AuditTrailTests
         var origin = (await QueryAsync<string>($"SELECT origin AS \"Value\" FROM yaf_audit WHERE entity_id = {session.Value}").ConfigureAwait(true))
             .Should().ContainSingle().Which;
 
+        // The forged row is restored also when the verifier throws, so the other tests' chains on the shared host still verify.
+        bool altered;
         await MigratorAsync("UPDATE yaf_audit SET origin = 'forged' WHERE entity_id = $1", session.Value).ConfigureAwait(true);
-        var altered = await _app.Audit.VerifyAsync(_ct).ConfigureAwait(true);
-        await MigratorAsync("UPDATE yaf_audit SET origin = $2 WHERE entity_id = $1", session.Value, origin).ConfigureAwait(true);
+        try
+        {
+            altered = await _app.Audit.VerifyAsync(_ct).ConfigureAwait(true);
+        }
+        finally
+        {
+            await MigratorAsync("UPDATE yaf_audit SET origin = $2 WHERE entity_id = $1", session.Value, origin).ConfigureAwait(true);
+        }
 
         altered.Should().BeFalse();
         _app.SecurityEvents.Should().ContainSingle(e => e.Type == SecurityEventTypes.AuditChainBroken && e.Tenant == _tenant)

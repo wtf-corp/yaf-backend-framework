@@ -15,9 +15,10 @@ using YAF.Testing.Integration.Auth;
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Security;
 
 // The catalog stores its security events in yaf_security_events (05 §8; 09 §8; plan 0023, Q4, T68): a hosted writer inserts what the
-// requests queued, every second of the app's clock. The tests move that clock, so they run in the global collection, on a host and a
-// database of their own, as ElevationTests do, and the clock of the tenant-isolated collection stays where its tests expect it. The rows
-// are read with SQL; the table is shared across tenants and has no row-level security.
+// requests queued, every second of the app's clock. The table is shared across tenants and has no row-level security, so what the tests
+// read is not tenant-scoped, and one of them elevates across tenants. They therefore run in the global collection, on a host and a
+// database of their own (15 §3.2), as ElevationTests do, and move that host's clock, up to ten seconds a test, while they wait for the
+// writer. The rows are read with SQL, by the test's user as actor.
 [Trait("Category", "Docker")]
 [Collection(YafCollections.Global)]
 [Control("S10")]
