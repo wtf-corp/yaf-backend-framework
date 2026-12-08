@@ -14,7 +14,8 @@ namespace YAF.Testing;
 /// </summary>
 /// <remarks>
 /// The stored text is bound to no field, row or tenant. A field whose clear bytes equal its original keeps its stored text and hash; stored
-/// text without the <c>fake:</c> prefix is read as stored. Refuses to be created in the Production environment. The fake is not thread-safe.
+/// text without the <c>fake:</c> prefix is read as stored, and stored text with it that is not base64url is read as an altered value. Refuses
+/// to be created in the Production environment. The fake is not thread-safe.
 /// </remarks>
 /// <example>
 /// <code>
@@ -107,13 +108,25 @@ public sealed class FakeFieldProtector : IFieldProtector
                 data.SetClear(field, stored switch
                 {
                     null => null,
-                    _ when stored.StartsWith(Prefix, StringComparison.Ordinal) => Base64Url.DecodeFromChars(stored.AsSpan(Prefix.Length)),
+                    _ when stored.StartsWith(Prefix, StringComparison.Ordinal) => Decode(stored),
                     _ => Encoding.UTF8.GetBytes(stored),
                 });
             }
         }
 
         return Task.CompletedTask;
+    }
+
+    private static byte[] Decode(string stored)
+    {
+        try
+        {
+            return Base64Url.DecodeFromChars(stored.AsSpan(Prefix.Length));
+        }
+        catch (FormatException exception)
+        {
+            throw new CryptographicException("The stored value was altered.", exception);
+        }
     }
 
     private static bool Same(byte[]? left, byte[]? right) =>
