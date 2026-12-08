@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -50,7 +51,7 @@ public sealed class FakeProtectionTests
         data.Hashes[0].Should().NotBeNull().And.NotContain(Email);
         data.Stored[1].Should().NotBeNull().And.NotContain(Note);
         data.Hashes[1].Should().BeNull();
-        var stored = data.Stored[0];
+        var stored = data.Stored[1];
         data.Clear[0] = null;
         data.Clear[1] = null;
 
@@ -87,6 +88,20 @@ public sealed class FakeProtectionTests
         data.Clear[0].Should().BeNull();
         data.Clear[1].Should().Equal(Encoding.UTF8.GetBytes(Note));
         data.Erased.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Unprotect_TamperedValue_ThrowsCryptographicException()
+    {
+        var protector = new FakeFieldProtector();
+        var ct = TestContext.Current.CancellationToken;
+        var data = new Data(DataSubjectId.From(Guid.CreateVersion7()), Email, Note);
+        await protector.ProtectAsync([new ProtectedRow(data, s_tenant)], ct);
+
+        data.Stored[0] = "fake:not base64url!";
+
+        await protector.Invoking(p => p.UnprotectAsync([new ProtectedRow(data, s_tenant)], ct))
+            .Should().ThrowExactlyAsync<CryptographicException>();
     }
 
     [Fact]
