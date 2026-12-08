@@ -36,10 +36,12 @@ namespace YAF.Testing.Integration;
 /// <c>ConnectionStrings:&lt;connectionName&gt;</c>, the migrator login as <c>ConnectionStrings:&lt;connectionName&gt;-migrator</c>, the
 /// maintenance login as <c>ConnectionStrings:&lt;connectionName&gt;-maintenance</c>, the runtime role as
 /// <c>Postgres:Roles:&lt;connectionName&gt;:Runtime</c> and the maintenance role as <c>Postgres:Roles:&lt;connectionName&gt;:Maintenance</c>
-/// (05 §4); the factory then starts the app and runs its
-/// <see cref="IDatabaseMigrator{TContext}"/> once, which migrates, grants the runtime role and checks row-level security (05 §9). The app
-/// itself never connects as the migrator. Docker must be running. The app runs in the Development environment, with the directory of
-/// <typeparamref name="TEntryPoint"/>'s assembly as its content root. Tests isolate their data by a tenant of their own
+/// (05 §4); the factory then starts the app, whose start runs its
+/// <see cref="IDatabaseMigrator{TContext}"/> once, which migrates, grants the runtime role and checks row-level security (05 §9). The
+/// migrator runs in <see cref="IHostedLifecycleService.StartingAsync"/> of a service the factory registers after the app's own, so before
+/// any hosted service of the app starts, such as the audit sealer, and after the <see cref="IHostedLifecycleService.StartingAsync"/> of an
+/// app's service registered before it. The app itself never connects as the migrator. Docker must be running. The app runs in the
+/// Development environment, with the directory of <typeparamref name="TEntryPoint"/>'s assembly as its content root. Tests isolate their data by a tenant of their own
 /// (<see cref="NewTenant"/>), not by cleaning the database; tests of what is not tenant-scoped run in the collection
 /// <see cref="YafCollections.Global"/>.
 /// <para>
@@ -146,16 +148,18 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         }
     }
 
-    /// <summary>Starts the container, creates the app's database and its three logins, starts the app and runs its migrator for
-    /// <typeparamref name="TDbContext"/>. xUnit calls this once, before the first test that uses the factory.</summary>
+    /// <summary>Starts the container, creates the app's database and its three logins, and starts the app, which runs its migrator for
+    /// <typeparamref name="TDbContext"/> as it starts, before its hosted services. xUnit calls this once, before the first test that uses the
+    /// factory.</summary>
     /// <returns>A task that completes when the schema is in place.</returns>
     /// <exception cref="InvalidOperationException">The app's environment is Production, or its migrator failed.</exception>
     public async ValueTask InitializeAsync()
     {
         await _postgres.InitializeAsync().ConfigureAwait(false);
         _database = await _postgres.CreateDatabaseWithRolesAsync("app").ConfigureAwait(false);
-        await Services.GetRequiredService<IDatabaseMigrator<TDbContext>>().MigrateAsync(TestContext.Current.CancellationToken)
-            .ConfigureAwait(false);
+
+        // Reading Services builds and starts the app; its start runs the migrator.
+        _ = Services;
     }
 
     /// <summary>Stops the app and removes the container. xUnit calls this once, after the last test that uses the factory.</summary>
@@ -168,8 +172,8 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
     }
 
     /// <summary>Points the app at the factory's database, clock, test issuer (<see cref="Auth"/>) and generated keys, collects its security events, logs,
-    /// spans and metrics, sets its content root, and refuses the Production environment. A derived factory that overrides this calls the
-    /// base method.</summary>
+    /// spans and metrics, sets its content root, runs its migrator as it starts, and refuses the Production environment. A derived factory
+    /// that overrides this calls the base method.</summary>
     /// <param name="builder">The app's web host builder.</param>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -207,6 +211,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock.TimeProvider);
             services.AddSingleton<ISecurityEventSink>(_securityEvents);
+            services.AddHostedService<MigrationAtStart>();
             AddTestAuth(services);
             services.AddFakeLogging();
             services.AddLogging(logging => logging.AddFilter<FakeLoggerProvider>(null, LogLevel.Debug));
@@ -221,6 +226,31 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
                 return provider.GetRequiredService<SpanCollector>();
             });
         });
+    }
+
+    // Runs the migrator before every hosted service of the app starts: the host runs each StartingAsync before any StartAsync, and a
+    // StartingAsync that throws aborts the start (plan 0024, research §4).
+    private sealed class MigrationAtStart(IServiceScopeFactory scopes) : IHostedLifecycleService
+    {
+        public async Task StartingAsync(CancellationToken cancellationToken)
+        {
+            var scope = scopes.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                await scope.ServiceProvider.GetRequiredService<IDatabaseMigrator<TDbContext>>().MigrateAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     // The sink behind SecurityEvents; requests write to it concurrently.
