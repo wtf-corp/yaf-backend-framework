@@ -27,8 +27,9 @@ public sealed class YafHttpBuilder
     /// <remarks>
     /// The settings that choose the schemes, <c>Auth:Jwt:Authority</c>, <c>Auth:Jwt:Audiences</c>, <c>Auth:Jwt:Providers</c> and
     /// <c>Auth:ApiKey:Enabled</c>, are read from the builder's configuration when this method runs, so they must be there before it is
-    /// called. When <c>Auth:Jwt:Authority</c> or <c>Auth:Jwt:Audiences</c> is set at startup and was not when this method ran, or the
-    /// other way round, or <c>Auth:ApiKey:Enabled</c> differs, because a value was supplied later (for example by
+    /// called. When <c>Auth:ApiKey:Enabled</c> differs at startup from what was read, or, with providers, a trusted development issuer or
+    /// API keys, <c>Auth:Jwt:Authority</c> or <c>Auth:Jwt:Audiences</c> is set at startup and was not when this method ran, or the other
+    /// way round, because a value was supplied later (for example by
     /// <c>ConfigureAppConfiguration</c> of a test host), <see cref="YafHttpExtensions.UseYafHttp"/> fails the start naming the key.
     /// </remarks>
     /// <example>

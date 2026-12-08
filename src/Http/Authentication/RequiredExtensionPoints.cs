@@ -62,7 +62,7 @@ internal static class RequiredExtensionPoints
 
         // Read as JwtBearerSetup read it, not through the options, whose validation the host's start runs and reports with every failure.
         List<string> changed = [];
-        if (JwtBearerSetup.TopLevelSet(services.GetRequiredService<IConfiguration>()) != registration.TopLevel)
+        if (registration.TopLevel is { } topLevel && JwtBearerSetup.TopLevelSet(services.GetRequiredService<IConfiguration>()) != topLevel)
         {
             changed.Add("Auth:Jwt:Authority or Auth:Jwt:Audiences");
         }

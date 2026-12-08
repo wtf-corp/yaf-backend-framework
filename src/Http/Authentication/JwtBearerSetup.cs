@@ -57,9 +57,10 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         var authentication = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
         var providers = section.GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key).ToList();
         var topLevelSet = TopLevelSet(builder.Configuration);
-        var registration = new AuthenticationRegistration(topLevelSet, apiKeys);
+        var bearerAlone = providers.Count == 0 && !trusted && !apiKeys;
+        var registration = new AuthenticationRegistration(bearerAlone ? null : topLevelSet, apiKeys);
         services.AddSingleton(registration);
-        if (providers.Count == 0 && !trusted && !apiKeys)
+        if (bearerAlone)
         {
             authentication.AddJwtBearer();
         }

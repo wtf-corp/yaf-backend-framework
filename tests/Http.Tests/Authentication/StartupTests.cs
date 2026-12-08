@@ -111,6 +111,21 @@ public sealed class StartupTests
             .Which.Message.Should().NotContain("Auth:Jwt:Authority");
     }
 
+    // Without providers, a trusted development issuer or API keys, Bearer is the one scheme and reads the authority when a request comes.
+    [Fact]
+    public async Task AuthoritySetAfterAddAuthentication_WithTheBearerSchemeAlone_Starts()
+    {
+        await using var app = BuildWithLateSettings(
+            before: new() { ["Auth:ApiKey:Enabled"] = "false" },
+            after: new() { ["Auth:Jwt:Authority"] = InProcessIssuer.Authority, ["Auth:Jwt:Audiences:0"] = InProcessIssuer.Audience });
+
+        app.UseYafHttp();
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        await start.Should().NotThrowAsync();
+        await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task SettingsUnchanged_Starts()
     {
