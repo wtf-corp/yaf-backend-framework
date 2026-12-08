@@ -2,6 +2,7 @@ using IntegrationTestApp;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Application.Context;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Testing.Integration;
 
@@ -39,6 +40,18 @@ public sealed class FactoryAuditTests
 
     [Fact]
     [Trait("Category", "Docker")]
+    public async Task SealAsync_RunsAsSystemWithOriginTestAndElevation()
+    {
+        using var factory = new RecordingFactory();
+        await factory.InitializeAsync().ConfigureAwait(true);
+
+        await factory.Audit.SealAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        factory.Sealer.Context.Should().Be((PrincipalKind.System, "test", "test", true));
+    }
+
+    [Fact]
+    [Trait("Category", "Docker")]
     public async Task VerifyAsync_ReturnsTheVerifiersResult()
     {
         using var factory = new RecordingFactory();
@@ -62,13 +75,14 @@ public sealed class FactoryAuditTests
             base.ConfigureWebHost(builder);
             builder.ConfigureTestServices(services =>
             {
-                services.AddScoped<IAuditSealer>(_ => Sealer);
+                services.AddScoped(Sealer.In);
                 services.AddScoped<IAuditChainVerifier>(_ => Verifier);
             });
         }
     }
 
-    private sealed class RecordingSealer : IAuditSealer
+    // Records, per run, the execution context and whether a cross-tenant elevation is open in the scope the factory runs it in.
+    private sealed class RecordingSealer
     {
         public const int SealedRows = 3;
 
@@ -76,10 +90,19 @@ public sealed class FactoryAuditTests
 
         public int Runs => Volatile.Read(ref _runs);
 
-        public Task<int> SealAsync(CancellationToken ct)
+        public (PrincipalKind Actor, string? Reason, string Origin, bool CrossTenant)? Context { get; private set; }
+
+        public IAuditSealer In(IServiceProvider scope) => new Run(this, scope);
+
+        private sealed class Run(RecordingSealer sealer, IServiceProvider scope) : IAuditSealer
         {
-            Interlocked.Increment(ref _runs);
-            return Task.FromResult(SealedRows);
+            public Task<int> SealAsync(CancellationToken ct)
+            {
+                var context = scope.GetRequiredService<IExecutionContextAccessor>().Current;
+                sealer.Context = (context.Actor.Kind, context.Actor.Name, context.Origin, scope.GetRequiredService<ITenantScope>().IsCrossTenant);
+                Interlocked.Increment(ref sealer._runs);
+                return Task.FromResult(SealedRows);
+            }
         }
     }
 
