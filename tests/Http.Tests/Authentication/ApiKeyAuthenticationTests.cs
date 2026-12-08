@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
@@ -31,6 +32,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     private static readonly UserId s_ownerId = UserId.From(Guid.Parse("0193a5a0-0000-7000-8000-000000000001"));
     private static readonly UserId s_otherId = UserId.From(Guid.Parse("0193a5a0-0000-7000-8000-000000000002"));
 
+    private readonly FakeTimeProvider _time = new();
     private readonly InProcessIssuer _issuer = new();
     private readonly PepperRing _ring = new();
     private readonly Dictionary<string, StoredApiKey> _stored = [];
@@ -65,7 +67,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     [Fact]
     public async Task ExpiredKey_Is401AndAuthnFailed()
     {
-        var key = Create(Principal.User(s_ownerId), expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+        var key = Create(Principal.User(s_ownerId), expiresAt: _time.GetUtcNow().AddMinutes(-1));
         var host = await StartAsync(enabled: true);
 
         using var response = await SendAsync(host, "/export", key);
@@ -77,9 +79,21 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ExpiresExactlyNow_IsRefused()
+    {
+        var key = Create(Principal.User(s_ownerId), expiresAt: _time.GetUtcNow());
+        var host = await StartAsync(enabled: true);
+
+        using var response = await SendAsync(host, "/export", key);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        _events.Should().ContainSingle().Which.Reason.Should().Be("Expired");
+    }
+
+    [Fact]
     public async Task UnknownKey_Is401()
     {
-        var key = new ApiKeys(_ring).Create(Principal.User(s_ownerId), DateTimeOffset.UtcNow.AddDays(1)).Key;
+        var key = new ApiKeys(_ring).Create(Principal.User(s_ownerId), _time.GetUtcNow().AddDays(1)).Key;
         var host = await StartAsync(enabled: true);
 
         using var response = await SendAsync(host, "/export", key);
@@ -95,7 +109,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     public async Task StoreReturnsAnotherKeyId_IsRefused()
     {
         // Q4: a store that ignores the id it is asked for gives back a valid key of another id; the handler refuses it before verifying.
-        var created = new ApiKeys(_ring).Create(Principal.User(s_ownerId), DateTimeOffset.UtcNow.AddDays(1));
+        var created = new ApiKeys(_ring).Create(Principal.User(s_ownerId), _time.GetUtcNow().AddDays(1));
         _store = new AnyIdStore(created.Stored);
         var otherId = created.Stored.KeyId[0] == 'a' ? 'b' + created.Stored.KeyId[1..] : 'a' + created.Stored.KeyId[1..];
         var presented = $"yaf_{otherId}_{created.Key[(4 + 32 + 1)..]}";
@@ -133,8 +147,8 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
     public async Task KeyNeverInAnyLogRecord()
     {
         var valid = Create(Principal.User(s_ownerId));
-        var expired = Create(Principal.User(s_ownerId), expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
-        var unknown = new ApiKeys(_ring).Create(Principal.User(s_ownerId), DateTimeOffset.UtcNow.AddDays(1)).Key;
+        var expired = Create(Principal.User(s_ownerId), expiresAt: _time.GetUtcNow().AddMinutes(-1));
+        var unknown = new ApiKeys(_ring).Create(Principal.User(s_ownerId), _time.GetUtcNow().AddDays(1)).Key;
         var host = await StartAsync(enabled: true);
 
         foreach (var key in new[] { valid, expired, unknown, valid[..^1] })
@@ -262,7 +276,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
 
     private string Create(Principal owner, DateTimeOffset? expiresAt = null)
     {
-        var created = new ApiKeys(_ring).Create(owner, expiresAt ?? DateTimeOffset.UtcNow.AddDays(1));
+        var created = new ApiKeys(_ring).Create(owner, expiresAt ?? _time.GetUtcNow().AddDays(1));
         _stored[created.Stored.KeyId] = created.Stored;
         return created.Key;
     }
@@ -286,6 +300,7 @@ public sealed class ApiKeyAuthenticationTests : IAsyncDisposable
 
     private void AddServices(IServiceCollection services) => services
         .AddSingleton<IPermissionEvaluator>(new GrantsExportToTheOwner())
+        .AddSingleton<TimeProvider>(_time)
         .AddYafApplication(static _ => { })
         .AddSingleton<ISecurityEventRecorder>(new CapturingRecorder(_events))
         .AddSingleton(_store ?? new DictionaryStore(_stored))

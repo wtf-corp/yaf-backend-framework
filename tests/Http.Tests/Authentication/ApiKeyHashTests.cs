@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Security.Cryptography;
+using System.Text;
 using YAF.Application.Context;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
@@ -78,6 +79,22 @@ public sealed class ApiKeyHashTests
         verified.Should().BeTrue();
         created.Stored.PepperKeyId.Should().Be("pepper-1");
         keys.Create(_owner, s_expiresAt).Stored.PepperKeyId.Should().Be("pepper-2");
+    }
+
+    [Fact]
+    public void Hash_IsHmacOfSaltAndSecretUnderThePepper()
+    {
+        var created = new ApiKeys(_ring).Create(_owner, s_expiresAt);
+        byte[] data = [.. created.Stored.Salt.Span, .. Encoding.ASCII.GetBytes(SecretOf(created))];
+        byte[] otherSalt = [.. RandomNumberGenerator.GetBytes(16), .. Encoding.ASCII.GetBytes(SecretOf(created))];
+        _ring.Rotate("pepper-2");
+
+        var hash = created.Stored.Hash.ToArray();
+
+        hash.Should().Equal(HMACSHA256.HashData(_ring.KeyOf("pepper-1"), data));
+        hash.Should().NotEqual(HMACSHA256.HashData(_ring.KeyOf("pepper-2"), data));
+        hash.Should().NotEqual(HMACSHA256.HashData(_ring.KeyOf("pepper-1"), otherSalt));
+        hash.Should().NotEqual(SHA256.HashData(data));
     }
 
     [Theory]
@@ -167,6 +184,8 @@ public sealed class ApiKeyHashTests
             _keys[newKeyId] = RandomNumberGenerator.GetBytes(32);
             _current = newKeyId;
         }
+
+        public byte[] KeyOf(string keyId) => _keys[keyId];
 
         public string CurrentKeyId(string purpose) => Pepper(purpose, _current);
 
