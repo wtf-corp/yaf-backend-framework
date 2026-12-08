@@ -1,6 +1,6 @@
 # Analyzers
 
-`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
+`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a classified member that is stored in clear when it may not be, or that the generated code cannot encrypt; a memento with personal data that names no data subject; a protected column read so that it returns ciphertext; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
 
 Each diagnostic has the id `YAF`, the number of the specification file of its area and a three-digit sequence: `YAF2009` belongs to the domain, `YAF3001` to results and errors. A diagnostic of severity Error fails the build. A Warning fails it too where warnings are treated as errors, as in YAF itself.
 
@@ -8,9 +8,11 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 
 | Id | Category | Severity | Title |
 |---|---|---|---|
+| [`YAF2008`](#yaf2008) | `YAF.Mementos` | Error | Member cannot be stored in clear |
 | [`YAF2009`](#yaf2009) | `YAF.Ids` | Warning | Raw Guid id parameter |
 | [`YAF2010`](#yaf2010) | `YAF.Mementos` | Error | Invalid memento data class |
 | [`YAF2011`](#yaf2011) | `YAF.Domain` | Warning | Aggregate version set outside persistence |
+| [`YAF2012`](#yaf2012) | `YAF.Mementos` | Error | Memento names no data subject |
 | [`YAF3001`](#yaf3001) | `YAF.Errors` | Error | Error created outside an error catalogue |
 | [`YAF3002`](#yaf3002) | `YAF.Errors` | Error | Two errors have the same code |
 | [`YAF3003`](#yaf3003) | `YAF.Errors` | Warning | Message placeholder without an argument |
@@ -21,8 +23,24 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 | [`YAF4003`](#yaf4003) | `YAF.Application` | Error | Permission declared in no capability catalogue |
 | [`YAF4004`](#yaf4004) | `YAF.Application` | Error | Execution context created outside YAF |
 | [`YAF4005`](#yaf4005) | `YAF.Application` | Error | Two handlers for one request |
+| [`YAF5001`](#yaf5001) | `YAF.Mementos` | Error | Protected column read without the unprotecting helper |
+| [`YAF5002`](#yaf5002) | `YAF.Mementos` | Error | Protected member has a type that cannot be protected |
 | [`YAF10001`](#yaf10001) | `YAF.Configuration` | Error | IConfiguration injected outside a composition root |
 | [`YAF12001`](#yaf12001) | `YAF.Observability` | Error | LogProperties on an unclassified type |
+
+## YAF2008
+
+**Member cannot be stored in clear.** Error. Message: "'{0}' cannot be stored in clear: {1}", where the second part says what is wrong:
+
+- "it is secret data";
+- "it is sensitive personal data";
+- "it has no reason".
+
+**What it reports.** A property or field marked <xref:YAF.Core.Classification.StoredInClearAttribute> that is classified <xref:YAF.Core.Classification.SecretDataAttribute> or <xref:YAF.Core.Classification.SensitivePersonalDataAttribute>, or whose reason is empty or white space. The classifications of the member and of its type add up; a nullable value type is classified by its underlying type. `[StoredInClear]` keeps a <xref:YAF.Core.Classification.PersonalDataAttribute> member unencrypted so that the store can sort or search it, and its reason is listed in the data inventory. Sensitive personal data and secrets are always encrypted. The diagnostic is reported at the attribute. Generated code is not reported.
+
+**Example.** A memento member `string Surname` classified `[PersonalData]` and marked `[StoredInClear("attendee list is sorted by surname")]` is not reported. The same member marked `[StoredInClear("")]` is reported, and so is a member classified `[SensitivePersonalData]` with any reason.
+
+**How to fix it.** Give a `[PersonalData]` member the reason the store needs its value in clear. Remove the attribute from a secret or sensitive member: it is encrypted.
 
 ## YAF2009
 
@@ -58,6 +76,19 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 **Example.** `((IAggregateStateSync)session).SyncVersion(version)` in an application or test project is reported. The same call in `YAF.Persistence.EfCore` is not.
 
 **How to fix it.** Remove the call; the version comes from the save. `YAF2011` is a warning so that an app with a reason can quieten it. Where a call is deliberate, as in a test that proves that a forged version is refused, set YAF2011's severity to `none` in an `.editorconfig` section for that one file, with a comment that says why.
+
+## YAF2012
+
+**Memento names no data subject.** Error. Message: "'{0}' {1}", with the memento interface and what is wrong:
+
+- "holds personal data in '…' but names no data subject";
+- "is marked [NoDataSubject] without a reason".
+
+**What it reports.** A memento interface, one that derives from <xref:YAF.Domain.Mementos.IEntityMemento>, with a property classified `[PersonalData]` or `[SensitivePersonalData]`, on itself or on its type, declared or inherited, that neither implements <xref:YAF.Domain.Mementos.IDataSubjectOwnedMemento> nor is marked <xref:YAF.Domain.Mementos.NoDataSubjectAttribute>. Also a `[NoDataSubject]` whose reason is empty or white space, reported at the attribute. Without one of the two the field protector cannot choose the key of a protected member. A child memento is checked on its own: the data subject of its aggregate is not its own. Generated code is not reported. Only reported in a project that references `YAF.Domain`.
+
+**Example.** A memento interface `Speaker.IMemento` with a `[PersonalData]` property `Email` is reported and names `Email`. It is not reported once it also implements `IDataSubjectOwnedMemento`.
+
+**How to fix it.** Implement `IDataSubjectOwnedMemento` in the memento interface, so that its personal members are encrypted with the data subject's key and erased with it. If the data belongs to no single person, mark the interface `[NoDataSubject]` with the reason; its protected members are then encrypted with the key ring, and the reason is listed in the data inventory.
 
 ## YAF3001
 
@@ -172,6 +203,31 @@ An analyzer sees one compilation only. A request that names a permission of a ca
 **How to fix it.** Keep one handler per request: remove the others, or give each its own request.
 
 An analyzer sees one compilation only. The same request handled in two assemblies of a service, and a request declared in a registered assembly that no registered assembly handles, stop the host at startup instead.
+
+## YAF5001
+
+**Protected column read without the unprotecting helper.** Error. Message: "'{0}' is the stored text of a protected member: {1}", where the second part says what to do:
+
+- "materialise the query with ToUnprotectedListAsync or FirstOrDefaultUnprotectedAsync, which return the clear value";
+- "fill a member of the row marked [Protected] with it".
+
+**What it reports.** A read of the stored text of a protected member, a string property whose name ends in `Protected` of a <xref:YAF.Persistence.EfCore.MementoDataAttribute> class that the generator gave protected members, in the selector of a `Queryable.Select`. The read is reported when the query that the `Select` returns does not reach `ToUnprotectedListAsync` or `FirstOrDefaultUnprotectedAsync` of <xref:YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions>, called on it directly or after further query operators; a query kept in a variable or returned does not reach them. It is also reported when the query does reach them but the read does not fill a member of the row marked <xref:YAF.Persistence.EfCore.Protection.ProtectedAttribute>, through a constructor argument of the row with the member's name, in any case, or through an initialiser of the row. Only those helpers replace the stored text with the clear value; materialised any other way, the row holds ciphertext. A read outside a selector, as in a filter, projects nothing and is not reported. Test code is checked too: a test that checks the stored text reads it with SQL. Generated code is not reported. Only reported in a project that references `YAF.Persistence.EfCore`.
+
+**Known limit.** The analyzer looks only at the nearest lambda around the read and only at `Select`. A read inside a nested lambda of a selector, a read in a result selector of `SelectMany`, `Join` or `GroupBy`, and a query written in query syntax are not analysed yet. Such a query that is not run through the helpers returns ciphertext without a diagnostic.
+
+**Example.** `db.Speakers.Select(s => new SpeakerRow(s.Id, s.EmailProtected)).ToListAsync(ct)` is reported at `EmailProtected`. The same query run with `ToUnprotectedListAsync(ct)` is not reported when the row's member `Email` is marked `[Protected]`, and is reported when it is not.
+
+**How to fix it.** Select the stored text into a member of the row type marked `[Protected]`, and materialise the query with `ToUnprotectedListAsync` or `FirstOrDefaultUnprotectedAsync`, chained on the query.
+
+## YAF5002
+
+**Protected member has a type that cannot be protected.** Error. Message: "'{0}' is stored protected, but its type '{1}' cannot be: use string, byte[], EmailAddress, Currency or Percentage".
+
+**What it reports.** A property of a memento interface, one that derives from <xref:YAF.Domain.Mementos.IEntityMemento>, that is stored protected but has a type the generated code cannot convert to bytes and back. A member is stored protected when it is classified `[SecretData]`, `[SensitivePersonalData]` or `[PersonalData]`, on itself or on its type, unless it is only `[PersonalData]` and marked `[StoredInClear]`. The generated code converts the value to UTF-8 bytes without reflection, and can do so for `string`, `byte[]` and the single-value value objects <xref:YAF.Domain.ValueObjects.EmailAddress>, <xref:YAF.Domain.ValueObjects.Currency> and <xref:YAF.Domain.ValueObjects.Percentage>, nullable or not. Only reported in a project that references `YAF.Domain`.
+
+**Example.** A memento property `DateOnly BirthDate` classified `[SensitivePersonalData]` is reported. A `[PersonalData]` property `EmailAddress Email` is not.
+
+**How to fix it.** Store the member as one of the supported types, or split it into such members.
 
 ## YAF10001
 
