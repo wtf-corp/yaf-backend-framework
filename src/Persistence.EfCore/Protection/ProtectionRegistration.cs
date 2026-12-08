@@ -11,8 +11,8 @@ namespace YAF.Persistence.EfCore.Protection;
 /// protection's registrations stay in this file: the subject key store of a context that implements <see cref="ISubjectKeysDbContext"/>,
 /// scoped as the key ring it wraps keys with, which is also its <see cref="ISubjectKeys"/>, and the instance's cache of unwrapped keys, a
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
-/// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; re-encryption is
-/// added here.
+/// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
+/// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service.
 /// </summary>
 internal static class ProtectionRegistration
 {
@@ -34,6 +34,7 @@ internal static class ProtectionRegistration
             services.AddYafKeyPurpose(KeyPurposes.Encryption);
             services.AddYafKeyPurpose(KeyPurposes.Lookup);
             services.TryAddScoped<IFieldProtector, FieldProtector<TContext>>();
+            services.TryAddSingleton<IReEncryption, ReEncryption<TContext>>();
         }
 
         return services;
