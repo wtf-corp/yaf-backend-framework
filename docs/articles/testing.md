@@ -162,6 +162,7 @@ The factory collects what the app writes, from its start until it stops. Reading
 | Suite | Proves | Described in |
 |---|---|---|
 | <xref:YAF.Testing.Integration.Security.TokenAttacks%602> | Ten kinds of bad token are refused with `401` | [Authentication](authentication.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.ApiKeyAttacks%602> | A malformed, unknown or expired API key is refused with `401`, a revoked one once the 60-second cache window has passed, and a valid one acts as its owner; with API keys disabled, a key grants nothing and the other cases are skipped | [Authentication](authentication.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.AuthorizationInventory%602> | Every endpoint declares its access, as its request's marker says, and the list matches `authorization.approved.txt` | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.PrivilegeRevocation%602> | A revoked permission is refused at once when privileged, and once the cache's lifetime has passed when not | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.CrossTenantRequests%602> | A request that names the wrong tenant is refused and changes no row | [Tenancy](tenancy.md#testing-it) |

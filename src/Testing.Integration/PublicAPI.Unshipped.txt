@@ -130,3 +130,15 @@ YAF.Testing.Integration.AuditOperations
 YAF.Testing.Integration.AuditOperations.SealAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 YAF.Testing.Integration.AuditOperations.VerifyAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Audit.get -> YAF.Testing.Integration.AuditOperations!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ApiKeyAttacks(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+abstract YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ProtectedPath.get -> string!
+abstract YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.OwnerPermission.get -> YAF.Application.Authorization.Permission!
+virtual YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.SaveAsync(YAF.Http.Authentication.StoredApiKey! stored, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+virtual YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.RevokeAsync(string! keyId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.MalformedIs401() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.UnknownIs401() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ExpiredIs401() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.RevokedWithinTheCacheWindowIsRefusedAfterIt() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ValidKeyActsAsOwner() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.DisabledSchemeHeaderGrantsNothing() -> System.Threading.Tasks.Task!
