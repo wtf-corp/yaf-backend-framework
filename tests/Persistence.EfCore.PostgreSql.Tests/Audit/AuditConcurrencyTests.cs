@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using Persistence.EfCore.PostgreSql.Tests.Tenancy;
@@ -23,24 +25,73 @@ public sealed class AuditConcurrencyTests(YafPostgreSqlFixture postgres) : IClas
         using var instance = new Instance<CourseContext>(
             (await IsolationHost.CreateAsync(postgres, _ct)).ConnectionString, _tenant, Instance<CourseContext>.NewRingKeys(), new TestClock().TimeProvider);
         using var scope = instance.CreateScope();
+        var (held, other) = (NewCourse("Held open"), NewCourse("Committed"));
 
-        await HoldOpenWhileAsync(
-            scope.ServiceProvider.GetRequiredService<CourseContext>(),
-            () => instance.SaveAsync((db, _) => AddAsync(db, NewCourse("Committed")), _ct).WaitAsync(TimeSpan.FromSeconds(1), _ct));
+        await HoldOpenWhileAsync(instance, scope.ServiceProvider.GetRequiredService<CourseContext>(), held, other);
 
-        (await instance.ReadAsync((db, _) => db.AuditRows.CountAsync(_ct))).Should().Be(2);
+        await ShouldHaveOneRowPerCourseAsync(instance, held, other);
     }
 
-    // Saves a course in a transaction of the context, runs the other work while that transaction is open, then commits it.
-    private Task HoldOpenWhileAsync(CourseContext held, Func<Task> other) => held.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    // A commit that took effect but whose acknowledgement was lost makes the execution strategy replay (plan 0025, research §1): after the
+    // other transaction's commit the held one is rolled back and replayed; after the held one's commit it would be replayed over its own row.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoTransactionsOfOneTenant_CommitReplayed_CountsTwoRows(bool heldCommitLost)
     {
-        var open = await held.Database.BeginTransactionAsync(_ct).ConfigureAwait(true);
-        await using var disposeOpen = open.ConfigureAwait(true);
-        held.Courses.Add(NewCourse("Held open"));
-        await held.SaveChangesAsync(_ct).ConfigureAwait(true);
-        await other().ConfigureAwait(true);
-        await open.CommitAsync(_ct).ConfigureAwait(true);
-    });
+        var failure = new FailAfterCommit();
+        using var instance = new Instance<CourseContext>(
+            (await IsolationHost.CreateAsync(postgres, _ct)).ConnectionString, _tenant, Instance<CourseContext>.NewRingKeys(), new TestClock().TimeProvider,
+            services => services.ConfigureDbContext<CourseContext>(options => options.AddInterceptors(failure)));
+        using var scope = instance.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
+        var (held, other) = (NewCourse("Held open"), NewCourse("Committed"));
+        failure.Arm(committed => ReferenceEquals(committed, context) == heldCommitLost);
+
+        await HoldOpenWhileAsync(instance, context, held, other);
+
+        failure.Thrown.Should().Be(1);
+        await ShouldHaveOneRowPerCourseAsync(instance, held, other);
+    }
+
+    // Saves the held course in a transaction of the context, saves the other course in a transaction of its own while that one is open, then
+    // commits the held one. Safe to replay: the courses are made once by the caller, the other save runs at most once, and a held commit
+    // whose outcome was lost counts as done when its course is there.
+    private Task HoldOpenWhileAsync(Instance<CourseContext> instance, CourseContext context, CourseData held, CourseData other)
+    {
+        var otherStarted = false;
+        return context.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+            async ct =>
+            {
+                context.ChangeTracker.Clear();
+                context.Courses.Add(held);
+                await context.SaveChangesAsync(ct).ConfigureAwait(true);
+                if (!otherStarted)
+                {
+                    otherStarted = true;
+                    await SaveAsync(instance, other).WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(true);
+                }
+            },
+            ct => instance.ReadAsync((db, _) => db.Courses.AnyAsync(course => course.Id == held.Id, ct)),
+            _ct);
+    }
+
+    private async Task SaveAsync(Instance<CourseContext> instance, CourseData course)
+    {
+        using var scope = instance.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
+        var transaction = await context.Database.BeginTransactionAsync(_ct).ConfigureAwait(true);
+        await using var disposeTransaction = transaction.ConfigureAwait(true);
+        context.Courses.Add(course);
+        await context.SaveChangesAsync(_ct).ConfigureAwait(true);
+        await transaction.CommitAsync(_ct).ConfigureAwait(true);
+    }
+
+    private async Task ShouldHaveOneRowPerCourseAsync(Instance<CourseContext> instance, CourseData held, CourseData other)
+    {
+        var entityIds = await instance.ReadAsync((db, _) => db.AuditRows.Select(row => row.EntityId).ToListAsync(_ct)).ConfigureAwait(true);
+        entityIds.Should().HaveCount(2).And.BeEquivalentTo([held.Id, other.Id]);
+    }
 
     private static CourseData NewCourse(string title)
     {
@@ -49,9 +100,27 @@ public sealed class AuditConcurrencyTests(YafPostgreSqlFixture postgres) : IClas
         return data;
     }
 
-    private static Task AddAsync(CourseContext db, CourseData course)
+    // Throws once, after a chosen context's transaction has committed, an exception Npgsql's execution strategy retries, as when the commit's
+    // acknowledgement is lost (NpgsqlTransientExceptionDetector.ShouldRetryOn retries a TimeoutException; Npgsql.EntityFrameworkCore.PostgreSQL
+    // 11.0.0).
+    private sealed class FailAfterCommit : DbTransactionInterceptor
     {
-        db.Courses.Add(course);
-        return Task.CompletedTask;
+        private Func<DbContext, bool>? _armed;
+
+        public int Thrown { get; private set; }
+
+        public void Arm(Func<DbContext, bool> which) => _armed = which;
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context is null || _armed?.Invoke(eventData.Context) != true)
+            {
+                return Task.CompletedTask;
+            }
+
+            _armed = null;
+            Thrown++;
+            throw new TimeoutException("The commit's acknowledgement was lost (injected by the test).");
+        }
     }
 }
