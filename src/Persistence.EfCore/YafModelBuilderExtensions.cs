@@ -49,8 +49,10 @@ public static class YafModelBuilderExtensions
     /// <c>id</c> and <c>occurred_at</c>), shared across tenants with no filter. For another context it maps neither.
     /// </para>
     /// <para>
-    /// For each <see cref="ProtectedAttribute"/> member of a data class, the length set on its
-    /// <c>…Protected</c> member is the clear length of the value, and YAF sets the column to the length of the longest ciphertext.
+    /// For each protected member of a data class that implements <see cref="YAF.Application.Security.Protection.IProtectedData"/>, the
+    /// length set on its <c>…Protected</c> member is the clear length of a <see cref="string"/> or <see cref="byte"/>[] value; for an
+    /// <c>EmailAddress</c>, <c>Currency</c> or <c>Percentage</c> YAF uses its own maximum. YAF sets the column to the length of the longest
+    /// ciphertext.
     /// </para>
     /// </remarks>
     /// <example>
