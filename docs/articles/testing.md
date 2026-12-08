@@ -135,6 +135,7 @@ Use it with a value the test sent, such as `SyntheticData.Email(1)` or a generat
 - `Auth`, a <xref:YAF.Testing.Integration.Auth.TestAuth>, is the test issuer and the app's privilege source: `Auth.User(user).InTenant(tenant).With(...)` grants permissions, and `client.As(user, tenant)` makes every later request of the client carry a token of that user and name the tenant. A request without `As` has no token. There is no test scheme that skips token validation (see [Testing it](authentication.md#testing-it) in the authentication article).
 - `SeedAsync(tenant, actor, seed)` runs a test's own work in a scope of the app with that tenant and actor, as the runtime role.
 - `SecurityEvents` lists the security events the app recorded, in order.
+- `Audit`, an <xref:YAF.Testing.Integration.AuditOperations>, runs the app's audit sealer and chain verifier once, so that a test need not wait for the sealer's interval: `await factory.Audit.SealAsync()` seals the rows committed so far, then `await factory.Audit.VerifyAsync()` returns whether every tenant's chain verified. Both run as the system principal inside a cross-tenant elevation, and throw when the app's context does not implement `IAuditDbContext`.
 - `Logs`, `Spans` and `Metrics` hold the app's telemetry (see [The app's telemetry](#the-apps-telemetry)).
 - A derived factory that overrides `ConfigureWebHost` calls the base method.
 
