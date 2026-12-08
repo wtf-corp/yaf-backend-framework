@@ -18,7 +18,8 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0040](0040-microsoft-gen-logging-replaces-the-logging-generator.md) | `Microsoft.Gen.Logging` from `Microsoft.Extensions.Telemetry.Abstractions` replaces the `[LoggerMessage]` generator in every project that references `YAF.Http` or `YAF.Application`, apps included (Proposed) |
 | [0004](0004-security-by-design.md) | **Security by design** |
 | [0005](0005-compliance-by-design.md) | **Compliance by design** |
-| [0006](0006-repository-structure-and-packaging.md) | Repository structure and NuGet packaging |
+| [0006](0006-repository-structure-and-packaging.md) | Repository structure and NuGet packaging (`InternalsVisibleTo` rule superseded by 0041) |
+| [0041](0041-internals-visible-to-allow-list.md) | `InternalsVisibleTo` names the package's own test project or a grant on an explicit allow-list; supersedes the `InternalsVisibleTo` rule of 0006 (Proposed) |
 
 ## Building blocks
 

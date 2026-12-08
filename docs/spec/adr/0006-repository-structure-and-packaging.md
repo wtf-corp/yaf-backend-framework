@@ -1,6 +1,6 @@
 # ADR-0006 — Repository structure and packaging
 
-> **Status** Accepted
+> **Status** Accepted; the `InternalsVisibleTo` rule (decision, enforcement row, guidance line) superseded by ADR-0041
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 
