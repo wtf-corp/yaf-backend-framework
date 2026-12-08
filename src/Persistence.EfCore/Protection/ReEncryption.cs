@@ -81,13 +81,14 @@ internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReE
         }
     }
 
-    // The rows of a batch of the entity type, ordered by id, tracked or not; the query filters of the context apply, the tenant one being
-    // open in the elevation.
+    // The rows of a batch of the entity type, ordered by id, tracked or not, soft-deleted ones included, so that an old key can be removed;
+    // the tenant filter applies, open in the elevation.
     private static async Task<IReadOnlyList<IProtectedData>> LoadAsync<TData>(
         TContext db, string key, int offset, bool tracked, CancellationToken ct)
         where TData : class, IProtectedData
     {
-        var query = tracked ? db.Set<TData>().AsTracking() : db.Set<TData>().AsNoTracking();
+        var rows = db.Set<TData>().IncludingSoftDeleted();
+        var query = tracked ? rows.AsTracking() : rows.AsNoTracking();
         return await query.OrderBy(data => EF.Property<Guid>(data, key)).Skip(offset).Take(BatchSize).ToListAsync(ct).ConfigureAwait(false);
     }
 
