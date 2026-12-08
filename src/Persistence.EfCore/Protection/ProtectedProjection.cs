@@ -14,7 +14,9 @@ namespace YAF.Persistence.EfCore.Protection;
 // stored text of a protected member of a [MementoData] class (x.EmailProtected), and the query then also reads that object's id and tenant
 // id. The query runs with the slots as an array, the stored texts of all rows are unprotected in one batch, and the row is built from the
 // array. Anything else is refused naming the member (fail closed): neither ciphertext nor a guess is put in a protected member. The Select
-// is analysed for every row type, also one with no [Protected] member, so that no member is filled with stored text (plan 0024, T11).
+// is analysed for every row type, also one with no [Protected] member, so that no member is filled with stored text (plan 0024, T11). The
+// object of a shared class that declares protected data has no tenant id: the query reads none for it, and it is unprotected with the empty
+// one (05 §6; plan 0024, T30).
 internal sealed class ProtectedProjection<T>
 {
     private const string StoredSuffix = "Protected";
@@ -25,7 +27,8 @@ internal sealed class ProtectedProjection<T>
     private ProtectedProjection(IQueryable<object?[]> slots, Func<object?[], T> create, List<Field> fields)
         => (Slots, _create, _fields) = (slots, create, fields);
 
-    // The query of the slots, each row an array: the values the row is built from, then the id and tenant id of each protected one's object.
+    // The query of the slots, each row an array: the values the row is built from, then the id and tenant id of each protected one's object
+    // (the id alone for a shared class that declares protected data).
     public IQueryable<object?[]> Slots { get; }
 
     // The projection of the query; null when the row type has no [Protected] member and no member is filled from a stored text, and the query
@@ -80,9 +83,13 @@ internal sealed class ProtectedProjection<T>
                 throw Unresolvable(member, "it reads a protected byte[] member, whose clear value is no text");
             }
 
-            fields.Add(new Field(slot, slots.Count + extra.Count, data.Type, property, field));
+            var shared = data.Type.GetCustomAttribute<SharedAcrossTenantsAttribute>() is { ProtectedData: true };
+            fields.Add(new Field(slot, slots.Count + extra.Count, shared, data.Type, property, field));
             extra.Add(Expression.Property(data, nameof(AggregateData.Id)));
-            extra.Add(Expression.Call(typeof(EF), nameof(EF.Property), [typeof(Guid)], data, Expression.Constant(TenantFilters.TenantId)));
+            if (!shared)
+            {
+                extra.Add(Expression.Call(typeof(EF), nameof(EF.Property), [typeof(Guid)], data, Expression.Constant(TenantFilters.TenantId)));
+            }
         }
 
         if (marked.Find(property => fields.Count(field => Fills(slots[field.Slot].Member, property)) != 1) is { } unfilled)
@@ -120,7 +127,8 @@ internal sealed class ProtectedProjection<T>
 
         if (batch.Count > 0)
         {
-            ProtectedRow[] rows = [.. batch.Select(item => new ProtectedRow(item.Data, TenantId.From((Guid)item.Slots[item.Field.Ids + 1]!)))];
+            ProtectedRow[] rows = [.. batch.Select(item => new ProtectedRow(
+                item.Data, TenantId.From(item.Field.Shared ? Guid.Empty : (Guid)item.Slots[item.Field.Ids + 1]!)))];
             await protector.UnprotectAsync(rows, ct).ConfigureAwait(false);
         }
 
@@ -184,6 +192,7 @@ internal sealed class ProtectedProjection<T>
     private static NotSupportedException Unresolvable(Type row, string? member, string reason) => new(
         $"The member {row.Name}.{member} of the read model cannot be filled with a clear value: {reason}. A stored text is never returned.");
 
-    // A protected member of the row: the slot it fills, the place of its object's id (the tenant id follows), and its stored field.
-    private sealed record Field(int Slot, int Ids, Type DataType, PropertyInfo Stored, int Index);
+    // A protected member of the row: the slot it fills, the place of its object's id (the tenant id follows, except for a shared class that
+    // declares protected data), and its stored field.
+    private sealed record Field(int Slot, int Ids, bool Shared, Type DataType, PropertyInfo Stored, int Index);
 }

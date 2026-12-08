@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,7 +30,9 @@ namespace YAF.Persistence.EfCore;
 /// A graph with protected fields (<see cref="IProtectedData"/>, <c>05</c> §6) is protected on add and update, right after the snapshot,
 /// and unprotected on load, before the restore, each in one batch, by the <see cref="IFieldProtector"/> of the application's services. A
 /// field whose value is unchanged since the scope loaded or protected it keeps its stored text, so the save records no change for it. A
-/// graph with protected fields in a context that has no protector throws rather than store a value in clear.
+/// graph with protected fields in a context that has no protector throws rather than store a value in clear. The values of a data class marked
+/// <see cref="SharedAcrossTenantsAttribute"/> that declares <see cref="SharedAcrossTenantsAttribute.ProtectedData"/> belong to no tenant: they
+/// are protected and read with the empty tenant id, a fixed filler in place of the row's tenant.
 /// </para>
 /// </remarks>
 /// <typeparam name="TAggregate">The aggregate root.</typeparam>
@@ -53,6 +56,9 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
     where TData : class, TMemento, new()
     where TMemento : IEntityMemento, IVersionedMemento
 {
+    // A shared class that declares protected data has no tenant: the empty tenant id fills the tenant part of the associated data (05 §6).
+    private static readonly bool s_sharedProtectedData = typeof(TData).GetCustomAttribute<SharedAcrossTenantsAttribute>() is { ProtectedData: true };
+
     private readonly YafDbContext _db = db ?? throw new ArgumentNullException(nameof(db));
     private readonly IAggregateTracker _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
     private readonly Dictionary<TId, (TData Data, TAggregate Aggregate)> _loaded = [];
@@ -220,7 +226,7 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
             : SpecificationTranslator.Translate<TMemento, TData>(specification);
 
     // Protects the graph of the data object in one batch. The tenant is the root's: the stored one of a loaded row, the execution context's
-    // for a new one, which the tenant interceptor then writes (05 §4). A field unchanged since the scope loaded or protected it keeps its text.
+    // for a new one, which the tenant interceptor then writes (05 §4); the empty one for a shared class that declares protected data. A field unchanged since the scope loaded or protected it keeps its text.
     private async Task ProtectAsync(TData data, CancellationToken ct)
     {
         var graph = ProtectedGraph(data);
@@ -297,9 +303,15 @@ public abstract class AggregateRepository<TAggregate, TId, TData, TMemento>(YafD
         return found;
     }
 
-    // The root's tenant: the stored one of a tracked row, otherwise the execution context's.
+    // The root's tenant: the empty one of a shared class that declares protected data, the stored one of a tracked row, otherwise the
+    // execution context's.
     private TenantId TenantOf(TData data)
     {
+        if (s_sharedProtectedData)
+        {
+            return TenantId.From(Guid.Empty);
+        }
+
         var entry = _db.Entry(data);
         var stored = entry.State is EntityState.Detached ? Guid.Empty : entry.Property<Guid>(TenantFilters.TenantId).CurrentValue;
         return stored != Guid.Empty ? TenantId.From(stored)
