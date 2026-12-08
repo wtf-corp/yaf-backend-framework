@@ -187,6 +187,12 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             .. AuthConfiguration(),
         ]));
 
+        // Also as settings, which the app sees while its Program runs: AddAuthentication decides on its bearer schemes from them there.
+        foreach (var (key, value) in AuthConfiguration())
+        {
+            builder.UseSetting(key, value);
+        }
+
         // First, so that every source of the app, read before or after this one, overrides a generated key.
         builder.ConfigureAppConfiguration(configuration => configuration.Sources.Insert(0, new MemoryConfigurationSource { InitialData = _keys }));
         builder.ConfigureServices((context, _) =>
