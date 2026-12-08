@@ -62,16 +62,15 @@ internal static class AuditRegistration
 
             // An anchor registered before or after this one wins; the table anchor writes to the table of the context it verified.
             services.TryAddScoped<IAuditAnchor>(TableAnchor<TContext>);
-            if (!services.Any(descriptor => descriptor.ServiceType == typeof(AuditSealerService)))
-            {
-                // One sealer loop per host. The descriptors are read once the container is built, when every hosted service is registered.
-                services.AddSingleton(provider =>
-                    ActivatorUtilities.CreateInstance<AuditSealerService>(provider, services.Any(IsMigratorWorker), typeof(TContext)));
-                services.AddHostedService(provider => provider.GetRequiredService<AuditSealerService>());
-                services.AddSingleton<UnsealedAuditMonitor>();
-                services.AddHealthChecks().AddCheck<AuditHealthCheck>(
-                    $"yaf.audit.{typeof(TContext).Name}", failureStatus: null, tags: [YafHealthTags.Ready], timeout: TimeSpan.FromSeconds(2));
-            }
+
+            // One sealer loop per host: an audited context is refused after another context, and AddYafDbContext returns early for one already
+            // registered. The descriptors are read once the container is built, when every hosted service is registered.
+            services.AddSingleton(provider =>
+                ActivatorUtilities.CreateInstance<AuditSealerService>(provider, services.Any(IsMigratorWorker), typeof(TContext)));
+            services.AddHostedService(provider => provider.GetRequiredService<AuditSealerService>());
+            services.AddSingleton<UnsealedAuditMonitor>();
+            services.AddHealthChecks().AddCheck<AuditHealthCheck>(
+                $"yaf.audit.{typeof(TContext).Name}", failureStatus: null, tags: [YafHealthTags.Ready], timeout: TimeSpan.FromSeconds(2));
         }
 
         return services;
