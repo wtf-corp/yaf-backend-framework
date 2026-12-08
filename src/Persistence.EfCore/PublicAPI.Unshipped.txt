@@ -265,6 +265,8 @@ YAF.Persistence.EfCore.Protection.SubjectKeyRow.WrappedKey.get -> string!
 YAF.Persistence.EfCore.Protection.SubjectKeyRow.WrappedKey.set -> void
 YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute
+YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.ProtectedData.get -> bool
+YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.ProtectedData.init -> void
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.Reason.get -> string!
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.SharedAcrossTenantsAttribute(string! reason) -> void
 YAF.Persistence.EfCore.Specifications.SpecificationTranslator
