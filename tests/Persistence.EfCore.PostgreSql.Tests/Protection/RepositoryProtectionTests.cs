@@ -54,15 +54,17 @@ public sealed class RepositoryProtectionTests(YafPostgreSqlFixture postgres) : I
             recoveryCode => recoveryCode.Should().StartWith("yaf1:test:").And.NotContain("recovery-0001"));
     }
 
+    // The subject is a cohort without mentors, in CohortContext, which is not audited: a Course would not do, since the audit trail seals its
+    // [StoredInClear] contacts through the field protector (T39), and a save of it resolves one.
     [Fact]
     public async Task Add_DataWithoutProtectedFields_ResolvesNoProtector()
     {
-        using var instance = await StartAsync(services
+        using var instance = await StartCohortsAsync(services
             => services.AddScoped<IFieldProtector>(_ => throw new InvalidOperationException("The field protector was resolved.")));
 
-        await instance.SaveAsync((db, tracker) => new CourseRepository(db, tracker).AddAsync(Course.Create(CourseId.New(), "Protection"), _ct).AsTask(), _ct);
+        await instance.SaveAsync((db, tracker) => new CohortRepository(db, tracker).AddAsync(Cohort.Create(CohortId.New()), _ct).AsTask(), _ct);
 
-        (await instance.ReadAsync((db, _) => db.Courses.CountAsync(_ct))).Should().Be(1);
+        (await instance.ReadAsync((db, _) => db.Cohorts.CountAsync(_ct))).Should().Be(1);
     }
 
     [Fact]
@@ -217,7 +219,7 @@ public sealed class RepositoryProtectionTests(YafPostgreSqlFixture postgres) : I
 
     // A database of the test model with the tables of CohortContext beside it, created as the migrator, whose default privileges grant the
     // runtime role.
-    private async Task<Instance<CohortContext>> StartCohortsAsync()
+    private async Task<Instance<CohortContext>> StartCohortsAsync(Action<IServiceCollection>? configure = null)
     {
         var database = await MigratedDatabase.CreateAsync(postgres, $"protection_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
         var ringKeys = Instance<CohortContext>.NewRingKeys();
@@ -233,7 +235,7 @@ public sealed class RepositoryProtectionTests(YafPostgreSqlFixture postgres) : I
             }
         }
 
-        return new(database.RuntimeConnectionString, _tenant, ringKeys, new TestClock().TimeProvider);
+        return new(database.RuntimeConnectionString, _tenant, ringKeys, new TestClock().TimeProvider, configure);
     }
 
     // One instance of a service with the context, as an app registers it, for one tenant, with the ring keys and the clock it is given; also
@@ -317,12 +319,6 @@ public sealed class RepositoryProtectionTests(YafPostgreSqlFixture postgres) : I
         {
             public override Expression<Func<Learner.IMemento, bool>> ToExpression() => expression;
         }
-    }
-
-    private sealed class CourseRepository(YafDbContext db, IAggregateTracker tracker)
-        : AggregateRepository<Course, CourseId, CourseData, Course.IMemento>(db, tracker)
-    {
-        protected override IQueryable<CourseData> WithChildren(IQueryable<CourseData> source) => source.Include(data => data.LessonRows);
     }
 
     private sealed class CohortRepository(YafDbContext db, IAggregateTracker tracker)
