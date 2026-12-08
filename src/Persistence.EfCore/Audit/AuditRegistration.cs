@@ -1,12 +1,16 @@
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using YAF.Application.Configuration;
+using YAF.Persistence.EfCore.Migrator;
 
 namespace YAF.Persistence.EfCore.Audit;
 
 /// <summary>
 /// Registers the services of the audit trail for a context (<c>05</c> §7). <c>AddYafDbContext</c> calls it once per context, so that the
-/// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9).
+/// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9). One
+/// that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/> on that context, and, for the first such context of the
+/// host, the <see cref="AuditSealerService"/>, a hosted singleton that takes no scoped service.
 /// </summary>
 internal static class AuditRegistration
 {
@@ -18,10 +22,25 @@ internal static class AuditRegistration
         if (typeof(IAuditDbContext).IsAssignableFrom(typeof(TContext)))
         {
             services.AddYafOptions<AuditOptions>(AuditSection);
+
+            // The row source of YAF.Persistence.EfCore.PostgreSql reads through the same scope's context, in the transaction the sealer begins.
+            services.AddScoped<IAuditSealer>(provider =>
+                new AuditChainSealer(provider.GetRequiredService<TContext>(), provider.GetRequiredService<IAuditRowSource>()));
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(AuditSealerService)))
+            {
+                // One sealer loop per host. The descriptors are read once the container is built, when every hosted service is registered.
+                services.AddSingleton(provider => ActivatorUtilities.CreateInstance<AuditSealerService>(provider, services.Any(IsMigratorWorker)));
+                services.AddHostedService(provider => provider.GetRequiredService<AuditSealerService>());
+            }
         }
 
         return services;
     }
+
+    private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
+        descriptor.ServiceType == typeof(IHostedService)
+        && descriptor is { IsKeyedService: false, ImplementationType: { IsGenericType: true } type }
+        && type.GetGenericTypeDefinition() == typeof(MigratorWorker<>);
 
     /// <summary>
     /// The interceptors of the audit trail for a context, appended by <c>AddYafDbContext</c> after its stamping, tenant and versioning
