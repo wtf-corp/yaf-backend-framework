@@ -43,7 +43,11 @@ namespace YAF.Testing.Integration.Security;
 /// shared across tenants and append-only, where the refusals' own security events, such as <c>authz.denied</c>, are new rows: rows present
 /// before must be unchanged and none deleted, compared by id; an added row of the suite's user names no tenant or one of its two; an added row
 /// of another actor, from work the suite did not start, names neither. A row names the tenant in <c>tenant_id</c> and each UUID inside
-/// <c>data</c>. A cross-tenant write, an update or a delete still fails. The store
+/// <c>data</c> that is a tenant the suite knows: one of its two, one that <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.NewTenant"/>
+/// of its factory returned, or the <c>tenant_id</c> of a row read before or after. Any other UUID inside <c>data</c>, such as a message
+/// or correlation id, names no tenant. Not known, and so not seen inside <c>data</c>, are a tenant the app creates or seeds without
+/// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.NewTenant"/> and that no row names in <c>tenant_id</c>, and a tenant of
+/// another factory, whose database is another. A cross-tenant write, an update or a delete still fails. The store
 /// writes every second of the app's clock, which the test clock holds still, so the suite moves
 /// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second and waits until its user's events are stored.
 /// </para>
@@ -147,7 +151,8 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
             failures.Add("A row of the app's tables changed.");
         }
 
-        failures.AddRange(SecurityEventRows.Check(before.SecurityEvents, after.SecurityEvents, SecurityEventRows.Actor(user), own, other));
+        failures.AddRange(SecurityEventRows.Check(
+            before.SecurityEvents, after.SecurityEvents, SecurityEventRows.Actor(user), own, other, _factory.IssuedTenants));
 
         if (failures.Count > 0)
         {
@@ -249,11 +254,18 @@ internal static partial class SecurityEventRows
         await db.SecurityEvents.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
 
     // What breaks the rule: a row present before that changed or is gone, compared by id; a row the suite's user added that names a
-    // tenant other than its two; a row another actor added that names one of them.
+    // tenant other than its two; a row another actor added that names one of them. issued are the tenants the factory handed out.
     public static IReadOnlyList<string> Check(
-        IReadOnlyList<SecurityEventRow> before, IReadOnlyList<SecurityEventRow> after, string actor, TenantId own, TenantId other)
+        IReadOnlyList<SecurityEventRow> before,
+        IReadOnlyList<SecurityEventRow> after,
+        string actor,
+        TenantId own,
+        TenantId other,
+        IEnumerable<TenantId> issued)
     {
         List<string> failures = [];
+        var known = before.Concat(after).Where(row => row.Tenant is not null).Select(row => row.Tenant!.Value)
+            .Concat(issued.Select(tenant => tenant.Value)).Append(own.Value).Append(other.Value).ToHashSet();
         var earlier = before.Select(row => row.Id).ToHashSet();
         var earlierPrints = before.Select(Fingerprint).ToHashSet(StringComparer.Ordinal);
         var laterPrints = after.Select(Fingerprint).ToHashSet(StringComparer.Ordinal);
@@ -269,7 +281,7 @@ internal static partial class SecurityEventRows
 
         foreach (var row in after.Where(row => !earlier.Contains(row.Id)))
         {
-            foreach (var tenant in Tenants(row))
+            foreach (var tenant in Tenants(row, known))
             {
                 var suites = tenant == own.Value || tenant == other.Value;
                 if (row.Actor == actor && !suites)
@@ -286,10 +298,12 @@ internal static partial class SecurityEventRows
         return [.. failures.Distinct(StringComparer.Ordinal)];
     }
 
-    // The tenants a row names: tenant_id, and each UUID inside data (#1302), which the check reads as a tenant, whatever its key.
-    private static IEnumerable<Guid> Tenants(SecurityEventRow row)
+    // The tenants a row names: tenant_id, and each UUID inside data that is a known tenant (#1302, #1354 F1), whatever its key.
+    private static IEnumerable<Guid> Tenants(SecurityEventRow row, HashSet<Guid> known)
     {
-        var inData = row.Data is null ? [] : Uuid().Matches(row.Data).Select(match => Guid.Parse(match.Value, CultureInfo.InvariantCulture));
+        var inData = row.Data is null
+            ? []
+            : Uuid().Matches(row.Data).Select(match => Guid.Parse(match.Value, CultureInfo.InvariantCulture)).Where(known.Contains);
         return (row.Tenant is { } tenant ? inData.Prepend(tenant) : inData).Distinct();
     }
 

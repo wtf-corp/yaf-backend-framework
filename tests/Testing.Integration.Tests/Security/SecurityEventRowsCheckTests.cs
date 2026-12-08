@@ -1,3 +1,4 @@
+using IntegrationTestApp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,7 +77,7 @@ public sealed class SecurityEventRowsCheckTests(YafPostgreSqlFixture postgres) :
             .Equal($"Security event {added.Id} of another actor names tenant {_other.Value}, one of the suite's.");
     }
 
-    // A tenant named inside data counts as one in tenant_id (#1302).
+    // A known tenant named inside data counts as one in tenant_id (#1302).
     [Fact]
     public async Task NewRowOfTheUser_TenantInsideData_Fails()
     {
@@ -88,8 +89,39 @@ public sealed class SecurityEventRowsCheckTests(YafPostgreSqlFixture postgres) :
 
         var added = await AddAsync(scope, row).ConfigureAwait(true);
 
-        (await CheckAsync(scope, before).ConfigureAwait(true)).Should()
+        (await CheckAsync(scope, before, foreign).ConfigureAwait(true)).Should()
             .Equal($"Security event {added.Id} of the suite's user names tenant {foreign.Value}, which is not one of the suite's.");
+    }
+
+    // A tenant the factory handed out to another test is known, so inside data it names that tenant.
+    [Fact]
+    public async Task NewRowOfTheUser_IssuedTenantInsideData_Fails()
+    {
+        using var scope = await DatabaseAsync().ConfigureAwait(true);
+        using var factory = new YafWebApplicationFactory<Program, TestAppContext>("app");
+        var issued = factory.NewTenant();
+        var before = await SecurityEventRows.ReadAsync(scope.Context, _ct).ConfigureAwait(true);
+        var row = Row(_actor, null);
+        row.Data = $$"""{"target": "{{issued.Value}}"}""";
+
+        var added = await AddAsync(scope, row).ConfigureAwait(true);
+
+        (await CheckAsync(scope, before, [.. factory.IssuedTenants]).ConfigureAwait(true)).Should()
+            .Equal($"Security event {added.Id} of the suite's user names tenant {issued.Value}, which is not one of the suite's.");
+    }
+
+    // A UUID inside data that is no tenant the suite knows, such as a message id, names no tenant (#1354 F1).
+    [Fact]
+    public async Task NewRowOfTheUser_UnknownUuidInsideData_Passes()
+    {
+        using var scope = await DatabaseAsync().ConfigureAwait(true);
+        var before = await SecurityEventRows.ReadAsync(scope.Context, _ct).ConfigureAwait(true);
+        var row = Row(_actor, null);
+        row.Data = $$"""{"messageId": "{{Guid.CreateVersion7()}}"}""";
+
+        await AddAsync(scope, row).ConfigureAwait(true);
+
+        (await CheckAsync(scope, before).ConfigureAwait(true)).Should().BeEmpty();
     }
 
     // The suite's user adds rows in each of its tenants and in none; another actor adds rows in another tenant and in none.
@@ -125,10 +157,11 @@ public sealed class SecurityEventRowsCheckTests(YafPostgreSqlFixture postgres) :
         return rows[0];
     }
 
-    private async Task<IReadOnlyList<string>> CheckAsync(Scope scope, IReadOnlyList<SecurityEventRow> before)
+    // issued stands for the tenants the factory handed out, besides the suite's two.
+    private async Task<IReadOnlyList<string>> CheckAsync(Scope scope, IReadOnlyList<SecurityEventRow> before, params TenantId[] issued)
     {
         var after = await SecurityEventRows.ReadAsync(scope.Context, _ct).ConfigureAwait(true);
-        return SecurityEventRows.Check(before, after, _actor, _own, _other);
+        return SecurityEventRows.Check(before, after, _actor, _own, _other, issued);
     }
 
     private async Task<Scope> DatabaseAsync()
