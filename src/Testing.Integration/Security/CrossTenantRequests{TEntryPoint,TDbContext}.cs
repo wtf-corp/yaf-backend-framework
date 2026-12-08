@@ -43,7 +43,9 @@ namespace YAF.Testing.Integration.Security;
 /// row present before must be unchanged and none deleted, compared by id; each added row whose actor is the suite's user names no tenant or
 /// one of the suite's two; and no added row of another actor names either of them. A cross-tenant write into the table, an update or a
 /// delete still fails the suite. Rows of other actors are otherwise not judged: they come from work the suite did not start, and its two
-/// tenants are new.
+/// tenants are new. The store writes security events every second of the app's clock, which the factory's test clock holds still, so the
+/// suite moves <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second on and waits until its user's events are
+/// in the table before it reads the tables again: the refusals' own events are always checked.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
@@ -138,6 +140,7 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
             }
         }
 
+        await StoredAsync(user, own, other, ct).ConfigureAwait(false);
         var after = await RowsAsync(own, other, ct).ConfigureAwait(false);
         if (after.Tables != before.Tables)
         {
@@ -150,6 +153,30 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
         {
             throw new YafAssertionException(string.Join('\n', failures));
         }
+    }
+
+    // Moves the app's clock one second, so that the store writes what is queued, and waits until each security event of the user is stored.
+    private async Task StoredAsync(UserId user, TenantId own, TenantId other, CancellationToken ct)
+    {
+        if (!typeof(ISecurityEventsDbContext).IsAssignableFrom(typeof(TDbContext)))
+        {
+            return;
+        }
+
+        var (actor, recorded) = (SecurityEventRows.Actor(user), _factory.SecurityEvents.Count(e => e.Actor?.UserId == user));
+        _factory.Clock.Advance(TimeSpan.FromSeconds(1));
+        await Eventually.Async(
+                async () =>
+                {
+                    var stored = (await RowsAsync(own, other, ct).ConfigureAwait(false)).SecurityEvents.Count(row => row.Actor == actor);
+                    if (stored < recorded)
+                    {
+                        throw new YafAssertionException($"{stored} of the user's {recorded} security events are stored.");
+                    }
+                },
+                TimeSpan.FromSeconds(10),
+                ct)
+            .ConfigureAwait(false);
     }
 
     private static PermissionGrant Grant(EndpointList.Entry endpoint)
