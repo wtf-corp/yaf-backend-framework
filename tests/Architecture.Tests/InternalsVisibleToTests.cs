@@ -40,6 +40,41 @@ public sealed class InternalsVisibleToTests
             .Should().BeEmpty();
     }
 
+    // The grant tests above read only the assemblies in this project's output: a package under src/ that
+    // Architecture.Tests.csproj does not reference would be skipped without a sign (plan 0025, T7).
+    [Fact]
+    public void EveryPackageUnderSrc_IsRead()
+    {
+        var read = Directory.EnumerateFiles(AppContext.BaseDirectory, "YAF.*.dll")
+            .Select(Path.GetFileNameWithoutExtension)
+            .ToHashSet();
+        var src = Path.Combine(RepositoryRoot(), "src");
+        var packages = Directory.EnumerateDirectories(src)
+            .Select(Path.GetFileName)
+            .Where(name => File.Exists(Path.Combine(src, name!, name + ".csproj")))
+            .Select(name => "YAF." + name)
+            .ToList();
+
+        packages.Should().NotBeEmpty();
+        packages.Where(package => !read.Contains(package))
+            .Select(package => $"{package} (src/{package["YAF.".Length..]}) is not in this project's output, so its InternalsVisibleTo grants are not checked: add its project reference to Architecture.Tests.csproj")
+            .Should().BeEmpty();
+    }
+
+    // The folder above this project's output that holds YAF.slnx.
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "YAF.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException($"No folder above {AppContext.BaseDirectory} holds YAF.slnx.");
+    }
+
     private static string OwnTestProject(string package) => package["YAF.".Length..] + ".Tests";
 
     // The InternalsVisibleTo grants of each YAF.* assembly this project references, read from the assemblies in its output.
