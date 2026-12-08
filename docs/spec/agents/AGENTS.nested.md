@@ -17,7 +17,7 @@ Folder `src/<Name>` builds package `YAF.<Name>`; root namespace = package id; na
 
 ## Rules for this tree
 1. Everything `public` has XML docs that say what it is for, what the caller must do first, and what a failure looks like. CS1591 is an error.
-2. Implementations are `internal sealed`, exposed through an interface and an `Add*`/`Use*`/`Map*` extension. `InternalsVisibleTo` names only the package's own test project.
+2. Implementations are `internal sealed`, exposed through an interface and an `Add*`/`Use*`/`Map*` extension. `InternalsVisibleTo` names only the package's own test project, or a grant ADR-0041 lists.
 3. New public members go to `PublicAPI.Unshipped.txt` (the analyzer tells you). Removing or changing a shipped member is breaking.
 4. No third-party package in a core package beyond the ADR-0003 allow-list. Vendor SDK types never appear in a public signature outside their adapter.
 5. Target the frameworks set in `Directory.Build.props` (currently `net11.0`, C# 15). Do not add or drop a target framework or add a polyfill package: ADR-0003 decides when a new .NET is added (a minor release) and when one is dropped (a major). With more than one target, `#if` on the target framework is allowed only where a newer API is used, in a file named `*.NetNN.cs`. (`Analyzers` is the one exception: Roslyn requires `netstandard2.0`.)

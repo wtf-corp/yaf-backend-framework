@@ -44,7 +44,7 @@ Not public: `internal` types, test projects, benchmark code, CI. A change that t
 
 ## Rules
 
-1. **REQUIRED** Prefer not adding public surface. Implementations are `internal` behind an interface and an `Add*` / `Use*` / `Map*` extension. `InternalsVisibleTo` names only the package's own test project.
+1. **REQUIRED** Prefer not adding public surface. Implementations are `internal` behind an interface and an `Add*` / `Use*` / `Map*` extension. `InternalsVisibleTo` names only the package's own test project, or a grant ADR-0041 lists.
 2. **REQUIRED** Every new or changed public member has XML docs saying what it is for, what the caller must do first, and what it returns on failure; entry points have an `<example>` (CS1591/CS1573 are errors).
 3. **REQUIRED** Add new members to `PublicAPI.Unshipped.txt` (the analyzer's code fix does it). Never edit `PublicAPI.Shipped.txt` by hand except through the release process.
 4. **REQUIRED** In the same pull request update: the concept article in `docs/articles/`, the quick start when a service's setup changes, `samples/conference`, the `templates/`, and the relevant skill in `.agents/skills/` when the rule an agent must follow changed.
