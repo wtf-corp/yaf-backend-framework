@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
@@ -9,13 +10,16 @@ namespace YAF.Http.Authentication;
 /// What a YAF service must provide before <see cref="YafHttpExtensions.UseYafHttp"/> sets up its pipeline (<c>09</c> §1 S1, S3, §3):
 /// authentication, so that every request has an authenticated caller or is refused, and an <see cref="IPrivilegeSource"/>, where the app
 /// keeps its grants; and, when API keys are enabled (<see cref="ApiKeyAuthOptions.Enabled"/>), an <see cref="IApiKeyStore"/> and an
-/// <see cref="IKeyRing"/>. Without any of them the service does not start, and the exception names each one that is missing.
+/// <see cref="IKeyRing"/>. Without any of them the service does not start, and the exception names each one that is missing. Nor does it
+/// start when the settings that chose the authentication schemes (<see cref="AuthenticationRegistration"/>) changed since.
 /// </summary>
 internal static class RequiredExtensionPoints
 {
     /// <summary>Throws an <see cref="InvalidOperationException"/> naming what <paramref name="services"/> lacks.</summary>
     public static void Check(IServiceProvider services)
     {
+        CheckSettingsUnchanged(services);
+
         var registered = services.GetService<IServiceProviderIsService>();
         List<string> missing = [];
         if (registered?.IsService(typeof(ExecutionContextMiddleware)) != true)
@@ -45,6 +49,34 @@ internal static class RequiredExtensionPoints
         {
             throw new InvalidOperationException(
                 $"UseYafHttp refuses to set up the service without its required extension points. Missing: {string.Join("; ", missing)}.");
+        }
+    }
+
+    // A value supplied after AddAuthentication read the builder's configuration is in the options but not in the schemes.
+    private static void CheckSettingsUnchanged(IServiceProvider services)
+    {
+        if (services.GetService<AuthenticationRegistration>() is not { } registration)
+        {
+            return;
+        }
+
+        // Read as JwtBearerSetup read it, not through the options, whose validation the host's start runs and reports with every failure.
+        List<string> changed = [];
+        if (JwtBearerSetup.TopLevelSet(services.GetRequiredService<IConfiguration>()) != registration.TopLevel)
+        {
+            changed.Add("Auth:Jwt:Authority or Auth:Jwt:Audiences");
+        }
+
+        if (services.GetRequiredService<IOptions<ApiKeyAuthOptions>>().Value.Enabled != registration.ApiKeys)
+        {
+            changed.Add("Auth:ApiKey:Enabled");
+        }
+
+        if (changed.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"UseYafHttp refuses to set up the service: settings changed after AddAuthentication read them to choose the authentication schemes: {string.Join("; ", changed)}. "
+                + "Set them in the builder's configuration before AddAuthentication.");
         }
     }
 }
