@@ -25,7 +25,6 @@ namespace Persistence.EfCore.PostgreSql.Tests.Audit;
 [Trait("Category", "Docker")]
 public sealed class PartitionDropConcurrencyTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
-    private const string HoldTheAudit = "BEGIN; LOCK TABLE ONLY yaf_audit IN ACCESS SHARE MODE";
     private static readonly DateOnly s_january = new(2026, 1, 1);
     private static readonly DateTimeOffset s_inFebruary = new(2026, 2, 10, 0, 0, 0, TimeSpan.Zero);
 
@@ -34,43 +33,29 @@ public sealed class PartitionDropConcurrencyTests(YafPostgreSqlFixture postgres)
     private readonly KeyValuePair<string, string?>[] _keys = Instance<CourseContext>.NewRingKeys();
 
     [Fact]
-    public async Task DropMonth_ReaderHoldsTheParent_BothFinish()
-    {
-        var database = await NewDatabaseAsync();
-        var reader = new NpgsqlConnection(database.RuntimeConnectionString);
-        await using (reader.ConfigureAwait(true))
-        {
-            await reader.OpenAsync(_ct).ConfigureAwait(true);
-            await RunAsync(reader, HoldTheAudit);
-            var drop = DropExpiredAsync(database);
-            await UntilWaitingAsync(database, 1, drop);
-
-            await RunAsync(reader, "SELECT count(*)::text FROM yaf_audit WHERE occurred_at < '2026-02-01Z'");
-            await RunAsync(reader, "COMMIT");
-            await drop.ConfigureAwait(true);
-        }
-
-        (await MigratorAsync(database, "SELECT coalesce(to_regclass('yaf_audit_y2026m01')::text, '-')")).Should().Be("-");
-    }
+    public Task DropMonth_ReaderHoldsTheParent_BothFinish() => DropWhileReadingAsync("yaf_audit");
 
     [Fact]
-    public async Task DropMonth_ReaderOfTheSeals_BothFinish()
+    public Task DropMonth_ReaderOfTheSeals_BothFinish() => DropWhileReadingAsync("yaf_audit_seals");
+
+    // The reader holds the parent, the drop waits for it, the reader reads January through the parent and commits; then the month is gone.
+    private async Task DropWhileReadingAsync(string parent)
     {
-        var database = await NewDatabaseAsync();
+        var database = await NewDatabaseAsync().ConfigureAwait(true);
         var reader = new NpgsqlConnection(database.RuntimeConnectionString);
         await using (reader.ConfigureAwait(true))
         {
             await reader.OpenAsync(_ct).ConfigureAwait(true);
-            await RunAsync(reader, "BEGIN; LOCK TABLE ONLY yaf_audit_seals IN ACCESS SHARE MODE");
+            await RunAsync(reader, $"BEGIN; LOCK TABLE ONLY {parent} IN ACCESS SHARE MODE").ConfigureAwait(true);
             var drop = DropExpiredAsync(database);
-            await UntilWaitingAsync(database, 1, drop);
+            await UntilWaitingAsync(database, 1, drop).ConfigureAwait(true);
 
-            await RunAsync(reader, "SELECT count(*)::text FROM yaf_audit_seals WHERE occurred_at < '2026-02-01Z'");
-            await RunAsync(reader, "COMMIT");
+            await RunAsync(reader, $"SELECT count(*)::text FROM {parent} WHERE occurred_at < '2026-02-01Z'").ConfigureAwait(true);
+            await RunAsync(reader, "COMMIT").ConfigureAwait(true);
             await drop.ConfigureAwait(true);
         }
 
-        (await MigratorAsync(database, "SELECT coalesce(to_regclass('yaf_audit_seals_y2026m01')::text, '-')")).Should().Be("-");
+        (await AdministratorAsync(database, $"SELECT coalesce(to_regclass('{parent}_y2026m01')::text, '-')").ConfigureAwait(true)).Should().Be("-");
     }
 
     [Fact]
@@ -89,7 +74,7 @@ public sealed class PartitionDropConcurrencyTests(YafPostgreSqlFixture postgres)
         await using (reader.ConfigureAwait(true))
         {
             await reader.OpenAsync(_ct).ConfigureAwait(true);
-            await RunAsync(reader, HoldTheAudit).ConfigureAwait(true);
+            await RunAsync(reader, "BEGIN; LOCK TABLE ONLY yaf_audit IN ACCESS SHARE MODE").ConfigureAwait(true);
             var drop = DropExpiredAsync(database);
             await UntilWaitingAsync(database, 1, drop).ConfigureAwait(true);
             var verify = VerifyAsync(database, inTransaction);
@@ -214,10 +199,6 @@ public sealed class PartitionDropConcurrencyTests(YafPostgreSqlFixture postgres)
             await Task.Delay(20, _ct).ConfigureAwait(true);
         }
     }
-
-    // As the migrator login, which owns the tables, with row-level security bypassed; the first value.
-    private Task<string> MigratorAsync(YafTestDatabase database, string statement) => OnceAsync(
-        database.MigratorConnectionString, $"BEGIN; SELECT set_config('yaf.bypass_rls', 'on', true); {statement}");
 
     // As the container's superuser, in the test database, which sees every session's locks; the first value.
     private Task<string> AdministratorAsync(YafTestDatabase database, string statement) => OnceAsync(
