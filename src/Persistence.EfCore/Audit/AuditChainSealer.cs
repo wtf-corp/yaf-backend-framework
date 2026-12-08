@@ -19,7 +19,10 @@ internal sealed class AuditChainSealer(YafDbContext context, IAuditRowSource sou
 {
     private const int BatchSize = 500;
 
-    public async Task<int> SealAsync(CancellationToken ct)
+    public Task<int> SealAsync(CancellationToken ct) => SealAsync(afterBatch: null, ct);
+
+    // As SealAsync, calling afterBatch after each batch, so that the AuditSealerService beats its heartbeat while it drains a backlog.
+    public async Task<int> SealAsync(Action? afterBatch, CancellationToken ct)
     {
         if (!context.IsCrossTenant)
         {
@@ -32,6 +35,7 @@ internal sealed class AuditChainSealer(YafDbContext context, IAuditRowSource sou
         {
             count = await SealBatchAsync(ct).ConfigureAwait(false);
             total += count;
+            afterBatch?.Invoke();
         }
         while (count == BatchSize);
 

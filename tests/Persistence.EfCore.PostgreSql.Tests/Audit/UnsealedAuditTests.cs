@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -125,6 +126,32 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         await service.StopAsync(_ct);
 
         live.Status.Should().Be(HealthStatus.Healthy);
+        services.GetRequiredService<IHeartbeatRegistry>().Invoking(registry => registry.Register("yaf.audit-sealer", TimeSpan.FromSeconds(5)))
+            .Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Service_RunLongerThanThreeIntervals_BeatsAfterEachBatch()
+    {
+        var connection = await NewDatabaseAsync();
+        using var writer = Writer(connection);
+        var liveness = new ConcurrentQueue<HealthStatus>();
+        using var services = ServiceHost(connection, builder => SlowBatches.Register(builder, (FakeTimeProvider)_clock.TimeProvider, liveness));
+        var service = services.GetServices<IHostedService>().OfType<AuditSealerService>().Single();
+        await SaveCoursesAsync(writer, 500);
+
+        await service.StartAsync(_ct);
+        await Eventually.Async(
+            () =>
+            {
+                liveness.Should().HaveCount(2);
+                return Task.CompletedTask;
+            },
+            TimeSpan.FromSeconds(30),
+            _ct);
+        await service.StopAsync(_ct);
+
+        liveness.Should().Equal(HealthStatus.Healthy, HealthStatus.Healthy);
     }
 
     private async Task<string> NewDatabaseAsync() => (await IsolationHost.CreateAsync(postgres, _ct).ConfigureAwait(true)).ConnectionString;
@@ -140,7 +167,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         services => services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForSystem("audit-sealer", _tenant)));
 
     // The services of AddYafPostgres and AddYafApplication for the course context, as a service registers them; scopes are validated.
-    private ServiceProvider ServiceHost(string connection)
+    private ServiceProvider ServiceHost(string connection, Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:courses", connection)]);
@@ -148,6 +175,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         builder.Services.AddSingleton(_clock.TimeProvider);
         builder.Services.AddYafApplication(_ => { });
         builder.AddYafPostgres<CourseContext>("courses");
+        configure?.Invoke(builder.Services);
         return builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -166,6 +194,23 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
             (db, _) =>
             {
                 db.Courses.Add(course);
+                return Task.CompletedTask;
+            },
+            _ct).ConfigureAwait(true);
+    }
+
+    private async Task SaveCoursesAsync(Instance<CourseContext> writer, int count)
+    {
+        var courses = Enumerable.Range(0, count).Select(i =>
+        {
+            var course = new CourseData();
+            Course.Create(CourseId.New(), $"Course {i}").Snapshot(course);
+            return course;
+        }).ToList();
+        await writer.SaveAsync(
+            (db, _) =>
+            {
+                db.Courses.AddRange(courses);
                 return Task.CompletedTask;
             },
             _ct).ConfigureAwait(true);
@@ -217,5 +262,30 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         var report = await scope.ServiceProvider.GetRequiredService<HealthCheckService>()
             .CheckHealthAsync(registration => registration.Name == AuditCheck, _ct).ConfigureAwait(true);
         return report.Entries[AuditCheck];
+    }
+
+    // Makes each of the first two batches of the sealer's first run last three seal intervals on the test clock, the time after which a
+    // heartbeat not beaten is stalled, and records liveness as each of them starts.
+    private sealed class SlowBatches(IAuditRowSource inner, HealthCheckService health, FakeTimeProvider clock, ConcurrentQueue<HealthStatus> liveness)
+        : IAuditRowSource
+    {
+        public static void Register(IServiceCollection services, FakeTimeProvider clock, ConcurrentQueue<HealthStatus> liveness)
+        {
+            var source = services.Last(descriptor => descriptor.ServiceType == typeof(IAuditRowSource)).ImplementationFactory!;
+            services.AddScoped<IAuditRowSource>(provider =>
+                new SlowBatches((IAuditRowSource)source(provider), provider.GetRequiredService<HealthCheckService>(), clock, liveness));
+        }
+
+        public async Task<IReadOnlyList<AuditRow>> NextBatchAsync(int maxRows, CancellationToken ct)
+        {
+            if (liveness.Count < 2)
+            {
+                var report = await health.CheckHealthAsync(registration => registration.Tags.Contains(YafHealthTags.Live), ct).ConfigureAwait(true);
+                liveness.Enqueue(report.Status);
+                clock.Advance(TimeSpan.FromSeconds(15));
+            }
+
+            return await inner.NextBatchAsync(maxRows, ct).ConfigureAwait(true);
+        }
     }
 }

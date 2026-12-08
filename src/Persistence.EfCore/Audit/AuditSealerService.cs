@@ -16,7 +16,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// singleton that takes no scoped service: it opens one scope for its lifetime, as the system principal, and one standing cross-tenant
 /// elevation in it (<c>elevation.started</c>, reason <c>audit-sealer</c>, once at start; <c>09</c> §1 S7), and seals in that scope, each
 /// batch in a transaction of its own with a cleared change tracker. After each run it measures the unsealed rows into the
-/// <see cref="UnsealedAuditMonitor"/>, and on each tick it beats its heartbeat <c>yaf.audit-sealer</c> (<c>07</c> §4).
+/// <see cref="UnsealedAuditMonitor"/>. It beats its heartbeat <c>yaf.audit-sealer</c> (<c>07</c> §4) on each tick and after each batch, so that
+/// draining a backlog longer than three intervals does not stall liveness.
 /// </summary>
 /// <remarks>
 /// It does not run in a migrator, a host that runs <c>MigratorWorker&lt;TDbContext&gt;</c>, nor in a host without the execution context
@@ -83,7 +84,11 @@ internal sealed partial class AuditSealerService(
         do
         {
             heartbeat.Beat();
-            await RunAsync(() => sealer.SealAsync(stoppingToken), "a run", stoppingToken).ConfigureAwait(false);
+            await RunAsync(
+                    () => sealer is AuditChainSealer chain ? chain.SealAsync(heartbeat.Beat, stoppingToken) : sealer.SealAsync(stoppingToken),
+                    "a run",
+                    stoppingToken)
+                .ConfigureAwait(false);
             await RunAsync(() => monitor.MeasureAsync(context, recorder, stoppingToken), "measuring the unsealed rows", stoppingToken)
                 .ConfigureAwait(false);
         }
