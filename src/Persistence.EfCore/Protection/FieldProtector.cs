@@ -17,10 +17,11 @@ namespace YAF.Persistence.EfCore.Protection;
 // is; the subject key store exists only for a context that implements ISubjectKeysDbContext.
 // T27: unprotecting reads each value under the key its text names. A value without the yaf1: prefix was stored before its field was
 // protected and is read as stored. A subject key is taken from the instance's cache when it is the one the value names; the others the batch
-// names are looked up in one query per tenant, by id and also among the destroyed ones, and only the live ones are resolved, so a read
-// creates no key. A value under a destroyed key yields the member's default and marks its object erased; a value whose key the tenant does
-// not have, or that does not open under its associated data, throws and records crypto.decrypt_failed (fail closed): its text is never
-// returned in its place.
+// names are looked up in one query per tenant, by id and also among the destroyed ones, and only the live ones are unwrapped, by id, so a
+// read creates no key (plan 0024, T9). A value under a destroyed key, also one destroyed between the lookup and the unwrap, yields the
+// member's default and marks its object erased; a value whose key the tenant does not have, whose subject key id is not in the format, or
+// that does not open under its associated data, throws and records crypto.decrypt_failed (fail closed): its text is never returned in its
+// place. The keys unwrapped are zeroed when the batch is read, also when it throws.
 internal sealed class FieldProtector<TContext>(
     IKeyRing keyRing,
     ICryptoSuite cryptoSuite,
@@ -58,9 +59,10 @@ internal sealed class FieldProtector<TContext>(
     public async Task UnprotectAsync(IReadOnlyList<ProtectedRow> rows, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var (keys, destroyed) = await ReadSubjectKeysAsync(rows, ct).ConfigureAwait(false);
+        var keys = new Dictionary<(TenantId, Guid), SubjectKey>();
         try
         {
+            var destroyed = await ReadSubjectKeysAsync(rows, keys, ct).ConfigureAwait(false);
             foreach (var row in rows)
             {
                 Unprotect(row, keys, destroyed);
@@ -120,9 +122,13 @@ internal sealed class FieldProtector<TContext>(
 
             var fieldId = data.ProtectedFields[field].FieldId;
             var associatedData = AssociatedData(fieldId, data.RowId, row.Tenant);
-            if (SubjectKeyIdOf(stored) is not { } keyId)
+            if (!NamesSubjectKey(stored, out var subjectKeyId))
             {
                 data.SetClear(field, keyRing.Unprotect(KeyPurposes.Encryption, stored, associatedData));
+            }
+            else if (subjectKeyId is not { } keyId)
+            {
+                throw DecryptFailed(row.Tenant, fieldId, "The subject key id is not in the format.");
             }
             else if (keys.TryGetValue((row.Tenant, keyId), out var key))
             {
@@ -166,13 +172,13 @@ internal sealed class FieldProtector<TContext>(
         return new CryptographicException($"A value of {fieldId} does not open. {reason}");
     }
 
-    // The subject keys the stored values of the batch name, by tenant and key id, and the ids of the destroyed ones. A key the cache holds for
-    // the row's subject is used when it is the one named; the others are looked up in one query per tenant, which also sees destroyed keys,
-    // and only the live ones are resolved, so no key is created.
-    private async Task<(Dictionary<(TenantId, Guid), SubjectKey> Keys, HashSet<(TenantId, Guid)> Destroyed)> ReadSubjectKeysAsync(
-        IReadOnlyList<ProtectedRow> rows, CancellationToken ct)
+    // Adds to keys the subject keys the stored values of the batch name, by tenant and key id, as they are gathered, so the caller zeroes them
+    // also when this throws; returns the ids of the destroyed ones. A key the cache holds for the row's subject is used when it is the one
+    // named; the others are looked up in one query per tenant, which also sees destroyed keys, and only the live ones are unwrapped, by id,
+    // so no key is created (plan 0024, T9). A live key gone by the time it is unwrapped was destroyed meanwhile and counts as destroyed.
+    private async Task<HashSet<(TenantId, Guid)>> ReadSubjectKeysAsync(
+        IReadOnlyList<ProtectedRow> rows, Dictionary<(TenantId, Guid), SubjectKey> keys, CancellationToken ct)
     {
-        var keys = new Dictionary<(TenantId, Guid), SubjectKey>();
         var destroyed = new HashSet<(TenantId, Guid)>();
         var uncached = new List<(TenantId Tenant, Guid Id)>();
         foreach (var (tenant, subject, id) in rows.SelectMany(NamedSubjectKeys).Distinct())
@@ -200,26 +206,26 @@ internal sealed class FieldProtector<TContext>(
             var found = await context.Set<SubjectKeyRow>()
                 .AsNoTracking()
                 .Where(row => row.TenantId == tenant.Key.Value && ids.Contains(row.Id))
-                .Select(row => new { row.Id, row.SubjectId, Destroyed = row.DestroyedAt != null })
+                .Select(row => new { row.Id, Destroyed = row.DestroyedAt != null })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             destroyed.UnionWith(found.Where(row => row.Destroyed).Select(row => (tenant.Key, row.Id)));
-            DataSubjectId[] live = [.. found.Where(row => !row.Destroyed).Select(row => DataSubjectId.From(row.SubjectId)).Distinct()];
+            Guid[] live = [.. found.Where(row => !row.Destroyed).Select(row => row.Id)];
             if (live.Length == 0)
             {
                 continue;
             }
 
-            foreach (var key in (await store.ResolveAsync(tenant.Key, live, ct).ConfigureAwait(false)).Values)
+            var unwrapped = await store.UnwrapLiveAsync(tenant.Key, live, ct).ConfigureAwait(false);
+            foreach (var key in unwrapped.Values)
             {
-                if (!ids.Contains(key.Id) || !keys.TryAdd((tenant.Key, key.Id), key))
-                {
-                    CryptographicOperations.ZeroMemory(key.Key);
-                }
+                keys[(tenant.Key, key.Id)] = key;
             }
+
+            destroyed.UnionWith(live.Where(id => !unwrapped.ContainsKey(id)).Select(id => (tenant.Key, id)));
         }
 
-        return (keys, destroyed);
+        return destroyed;
     }
 
     // A copy of the subject's key from the cache when it is the key named; null otherwise.
@@ -242,13 +248,16 @@ internal sealed class FieldProtector<TContext>(
     // The tenant, the data subject and the subject key id of each value of the row under a subject key.
     private IEnumerable<(TenantId Tenant, DataSubjectId? Subject, Guid Id)> NamedSubjectKeys(ProtectedRow row)
         => Enumerable.Range(0, row.Data.ProtectedFields.Count)
-            .Select(field => row.Data.GetStored(field) is { } stored && stored.StartsWith(Prefix, StringComparison.Ordinal) ? SubjectKeyIdOf(stored) : null)
+            .Select(field => row.Data.GetStored(field) is { } stored && stored.StartsWith(Prefix, StringComparison.Ordinal)
+                && NamesSubjectKey(stored, out var id) ? id : null)
             .OfType<Guid>()
             .Select(id => (row.Tenant, row.Data.DataSubject, id));
 
-    // The id of the subject key a stored value names; null for a value under a ring key, or one not in the format, which the ring refuses.
-    private Guid? SubjectKeyIdOf(string stored)
+    // Whether a stored value names a subject key, and its id: null when the id is not in the format, which Unprotect takes as a decrypt
+    // failure (plan 0024, T9). A value under a ring key, or one not in the format, names none; the ring refuses the latter.
+    private bool NamesSubjectKey(string stored, out Guid? id)
     {
+        id = null;
         string keyId;
         try
         {
@@ -256,10 +265,20 @@ internal sealed class FieldProtector<TContext>(
         }
         catch (CryptographicException)
         {
-            return null;
+            return false;
         }
 
-        return keyId.StartsWith(SubjectKeyIdPrefix, StringComparison.Ordinal) ? Guid.ParseExact(keyId[SubjectKeyIdPrefix.Length..], "N") : null;
+        if (!keyId.StartsWith(SubjectKeyIdPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (Guid.TryParseExact(keyId.AsSpan(SubjectKeyIdPrefix.Length), "N", out var parsed))
+        {
+            id = parsed;
+        }
+
+        return true;
     }
 
     private string SealWithSubjectKey(SubjectKey key, byte[] clear, byte[] associatedData)
