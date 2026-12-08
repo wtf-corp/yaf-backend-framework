@@ -12,9 +12,10 @@ namespace YAF.Persistence.EfCore.Audit;
 
 /// <summary>
 /// Verifies each tenant's audit chain (<c>05</c> §7): every checkpoint of the tenant must carry a valid signature under the <c>audit</c> ring;
-/// from the latest one, or from the genesis hash when there is none, each following seal must come next in sequence, link to the previous
-/// hash, have its audit row still in <c>yaf_audit</c> and carry <see cref="AuditChain.Hash"/> of it. A tenant whose chain holds counts
-/// <c>yaf.audit.chain.verified</c>; one whose chain does not counts <c>yaf.audit.chain.broken</c> and records <c>audit.chain_broken</c>
+/// every anchor after the latest one must still be the seal at its sequence; from the latest anchor, else the latest checkpoint, else the
+/// genesis hash, each following seal must come next in sequence, link to the previous hash, have its audit row still in <c>yaf_audit</c> and
+/// carry <see cref="AuditChain.Hash"/> of it. A tenant whose chain holds counts <c>yaf.audit.chain.verified</c> and has its head handed to
+/// <see cref="IAuditAnchor"/>; one whose chain does not counts <c>yaf.audit.chain.broken</c> and records <c>audit.chain_broken</c>
 /// (critical) for that tenant.
 /// </summary>
 /// <remarks>
@@ -26,12 +27,14 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
     private readonly YafDbContext _context;
     private readonly IKeyRing _keyRing;
     private readonly ISecurityEventRecorder _recorder;
+    private readonly IAuditAnchor _anchor;
     private readonly Meter _meter;
     private readonly Counter<long> _verified;
     private readonly Counter<long> _broken;
 
-    public AuditChainVerifier(YafDbContext context, IKeyRing keyRing, ISecurityEventRecorder recorder, IMeterFactory meterFactory)
+    public AuditChainVerifier(YafDbContext context, IKeyRing keyRing, ISecurityEventRecorder recorder, IMeterFactory meterFactory, IAuditAnchor anchor)
     {
+        _anchor = anchor;
         _context = context;
         _keyRing = keyRing;
         _recorder = recorder;
@@ -50,15 +53,17 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
         var audit = (IAuditDbContext)_context;
         var tenants = await audit.AuditSeals.AsNoTracking().Select(seal => seal.TenantId)
             .Union(audit.AuditCheckpoints.AsNoTracking().Select(checkpoint => checkpoint.TenantId))
+            .Union(audit.AuditAnchors.AsNoTracking().Select(anchor => anchor.TenantId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var intact = true;
         foreach (var tenant in tenants)
         {
             ct.ThrowIfCancellationRequested();
-            if (await VerifyTenantAsync(audit, tenant, ct).ConfigureAwait(false))
+            if (await VerifyTenantAsync(audit, tenant, ct).ConfigureAwait(false) is { } head)
             {
                 _verified.Add(1);
+                await _anchor.AnchorAsync(TenantId.From(tenant), head.Sequence, head.Hash, ct).ConfigureAwait(false);
                 continue;
             }
 
@@ -77,7 +82,8 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
         return intact;
     }
 
-    private async Task<bool> VerifyTenantAsync(IAuditDbContext audit, Guid tenant, CancellationToken ct)
+    // The verified head of the tenant's chain, or null when the chain is broken.
+    private async Task<(long Sequence, string Hash)?> VerifyTenantAsync(IAuditDbContext audit, Guid tenant, CancellationToken ct)
     {
         var checkpoints = await audit.AuditCheckpoints.AsNoTracking()
             .Where(checkpoint => checkpoint.TenantId == tenant)
@@ -85,11 +91,29 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
             .ConfigureAwait(false);
         if (!checkpoints.All(IsSigned))
         {
-            return false;
+            return null;
         }
 
         var start = checkpoints.MaxBy(checkpoint => checkpoint.LastSequence);
         var (sequence, hash) = start is null ? (0L, AuditChain.Genesis) : (start.LastSequence, start.LastHash);
+
+        // An anchor is not signed: one that is not the seal at its sequence breaks the chain, so a rewritten chain or a forged anchor shows.
+        var checkpointed = sequence;
+        var anchors = audit.AuditAnchors.AsNoTracking().Where(anchor => anchor.TenantId == tenant && anchor.Sequence > checkpointed);
+        if (await anchors.AnyAsync(
+                anchor => !audit.AuditSeals.Any(seal => seal.TenantId == tenant && seal.Sequence == anchor.Sequence && seal.Hash == anchor.Hash), ct)
+            .ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var latest = await anchors.OrderByDescending(anchor => anchor.Sequence).Select(anchor => new { anchor.Sequence, anchor.Hash })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (latest is not null)
+        {
+            (sequence, hash) = (latest.Sequence, latest.Hash);
+        }
         var links =
             from seal in audit.AuditSeals.AsNoTracking()
             join row in audit.AuditRows.AsNoTracking()
@@ -102,13 +126,13 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
         {
             if (link.Sequence != sequence + 1 || link.PrevHash != hash || link.Row is null || AuditChain.Hash(hash, link.Row) != link.Hash)
             {
-                return false;
+                return null;
             }
 
             (sequence, hash) = (link.Sequence, link.Hash);
         }
 
-        return true;
+        return (sequence, hash);
     }
 
     // Whether the checkpoint's signature is the HMAC of its canonical form under the key it names; a key no longer in the ring fails it.
