@@ -14,6 +14,7 @@ using YAF.Core.Results;
 using YAF.Http;
 using YAF.Http.Authentication;
 using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.Events;
 using YAF.Testing.Integration.Auth;
 using Xunit;
 
@@ -22,7 +23,8 @@ namespace YAF.Testing.Integration.Security;
 /// <summary>
 /// The cross-tenant request suite (<c>15</c> §5; <c>09</c> §2, API1): every tenant-scoped endpoint of the factory's app, found from its
 /// routes, is sent four requests that name the wrong tenant, each by a user who holds every permission of those endpoints in a tenant of
-/// their own. Each must be refused before the handler, with the framework's error, and no row of the app's tables may change.
+/// their own. Each must be refused before the handler, with the framework's error, and no row of the app's tables may change, except rows
+/// the refusals append to the security events table, which name only the suite's tenants.
 /// </summary>
 /// <remarks>
 /// A tenant-scoped endpoint needs a permission, from its request's <c>[RequiresPermission]</c> or declared by hand. The four requests:
@@ -35,6 +37,14 @@ namespace YAF.Testing.Integration.Security;
 /// <c>core.tenant.mismatch</c> unless the endpoint is cross-tenant. The suite sends the tenant in the header
 /// <c>TenantResolution:Header</c>, and refuses to run for another source. The tables are read before and after, in the scope of the
 /// tenants the requests named.
+/// <para>
+/// Each table is compared as a whole, except <c>yaf_security_events</c> of a context that implements <see cref="ISecurityEventsDbContext"/>,
+/// shared across tenants and append-only, where the refusals' own security events, such as <c>authz.denied</c>, are new rows: rows present
+/// before must be unchanged and none deleted, compared by id; an added row of the suite's user names no tenant or one of its two; an added row
+/// of another actor, from work the suite did not start, names neither. A cross-tenant write, an update or a delete still fails. The store
+/// writes every second of the app's clock, which the test clock holds still, so the suite moves
+/// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second and waits until its user's events are stored.
+/// </para>
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -128,15 +138,43 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
             }
         }
 
-        if (await RowsAsync(own, other, ct).ConfigureAwait(false) != before)
+        await StoredAsync(user, own, other, ct).ConfigureAwait(false);
+        var after = await RowsAsync(own, other, ct).ConfigureAwait(false);
+        if (after.Tables != before.Tables)
         {
             failures.Add("A row of the app's tables changed.");
         }
+
+        failures.AddRange(SecurityEventRows.Check(before.SecurityEvents, after.SecurityEvents, SecurityEventRows.Actor(user), own, other));
 
         if (failures.Count > 0)
         {
             throw new YafAssertionException(string.Join('\n', failures));
         }
+    }
+
+    // Moves the app's clock one second, so that the store writes what is queued, and waits until each security event of the user is stored.
+    private async Task StoredAsync(UserId user, TenantId own, TenantId other, CancellationToken ct)
+    {
+        if (!typeof(ISecurityEventsDbContext).IsAssignableFrom(typeof(TDbContext)))
+        {
+            return;
+        }
+
+        var (actor, recorded) = (SecurityEventRows.Actor(user), _factory.SecurityEvents.Count(e => e.Actor?.UserId == user));
+        _factory.Clock.Advance(TimeSpan.FromSeconds(1));
+        await Eventually.Async(
+                async () =>
+                {
+                    var stored = (await RowsAsync(own, other, ct).ConfigureAwait(false)).SecurityEvents.Count(row => row.Actor == actor);
+                    if (stored < recorded)
+                    {
+                        throw new YafAssertionException($"{stored} of the user's {recorded} security events are stored.");
+                    }
+                },
+                TimeSpan.FromSeconds(10),
+                ct)
+            .ConfigureAwait(false);
     }
 
     private static PermissionGrant Grant(EndpointList.Entry endpoint)
@@ -148,7 +186,9 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
     private static string Text(TenantId tenant) => tenant.Value.ToString("D", CultureInfo.InvariantCulture);
 
     // One fingerprint per table of the context, read in the scope of both tenants: a request names one of them, or none and can write in none.
-    private async Task<string> RowsAsync(TenantId own, TenantId other, CancellationToken ct)
+    // The security events table is read row by row instead, empty for a context without one.
+    private async Task<(string Tables, IReadOnlyList<SecurityEventRow> SecurityEvents)> RowsAsync(
+        TenantId own, TenantId other, CancellationToken ct)
     {
         var scope = _factory.Services.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
@@ -162,7 +202,8 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
                 var db = scope.ServiceProvider.GetRequiredService<TDbContext>();
                 var sql = db.GetService<ISqlGenerationHelper>();
                 var rows = new StringBuilder();
-                foreach (var table in db.Model.GetEntityTypes().Where(type => type.GetTableName() is not null)
+                foreach (var table in db.Model.GetEntityTypes()
+                    .Where(type => type.GetTableName() is not null && type.ClrType != typeof(SecurityEventRow))
                     .Select(type => sql.DelimitIdentifier(type.GetTableName()!, type.GetSchema())).Distinct())
                 {
                     var query = "SELECT md5(coalesce(string_agg(t::text, ',' ORDER BY t::text), '')) AS \"Value\" FROM " + table + " AS t";
@@ -170,7 +211,10 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
                     rows.Append(table).Append('=').Append(fingerprint).Append('\n');
                 }
 
-                return rows.ToString();
+                var securityEvents = db is ISecurityEventsDbContext events
+                    ? await SecurityEventRows.ReadAsync(events, ct).ConfigureAwait(false)
+                    : [];
+                return (rows.ToString(), securityEvents);
             }
         }
     }
@@ -188,4 +232,55 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
             return null;
         }
     }
+}
+
+/// <summary>
+/// The comparison of <c>yaf_security_events</c> for <see cref="CrossTenantRequests{TEntryPoint, TDbContext}"/> (plan 0023, T68): the table
+/// may only be appended to, and the rows added may name only the suite's tenants.
+/// </summary>
+internal static class SecurityEventRows
+{
+    // The actor a security event of the user's request carries, written <kind>:<id> as the store writes it.
+    public static string Actor(UserId user) => "user:" + user.Value.ToString("D", CultureInfo.InvariantCulture);
+
+    public static async Task<IReadOnlyList<SecurityEventRow>> ReadAsync(ISecurityEventsDbContext db, CancellationToken ct) =>
+        await db.SecurityEvents.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+
+    // What breaks the rule: a row present before that changed or is gone, compared by id; a row the suite's user added that names a
+    // tenant other than its two; a row another actor added that names one of them.
+    public static IReadOnlyList<string> Check(
+        IReadOnlyList<SecurityEventRow> before, IReadOnlyList<SecurityEventRow> after, string actor, TenantId own, TenantId other)
+    {
+        List<string> failures = [];
+        var earlier = before.Select(row => row.Id).ToHashSet();
+        var earlierPrints = before.Select(Fingerprint).ToHashSet(StringComparer.Ordinal);
+        var laterPrints = after.Select(Fingerprint).ToHashSet(StringComparer.Ordinal);
+        foreach (var row in before.Where(row => !laterPrints.Contains(Fingerprint(row))))
+        {
+            failures.Add(after.Any(later => later.Id == row.Id) ? $"Security event {row.Id} changed." : $"Security event {row.Id} was deleted.");
+        }
+
+        foreach (var row in after.Where(row => earlier.Contains(row.Id) && !earlierPrints.Contains(Fingerprint(row))))
+        {
+            failures.Add($"Security event {row.Id} changed.");
+        }
+
+        foreach (var row in after.Where(row => !earlier.Contains(row.Id) && row.Tenant is not null))
+        {
+            var suites = row.Tenant == own.Value || row.Tenant == other.Value;
+            if (row.Actor == actor && !suites)
+            {
+                failures.Add($"Security event {row.Id} of the suite's user names tenant {row.Tenant}, which is not one of the suite's.");
+            }
+            else if (row.Actor != actor && suites)
+            {
+                failures.Add($"Security event {row.Id} of another actor names tenant {row.Tenant}, one of the suite's.");
+            }
+        }
+
+        return [.. failures.Distinct(StringComparer.Ordinal)];
+    }
+
+    // Every value of the row, so that a change to any column changes it.
+    private static string Fingerprint(SecurityEventRow row) => JsonSerializer.Serialize(row);
 }
