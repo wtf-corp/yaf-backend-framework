@@ -263,6 +263,7 @@ YAF.Persistence.EfCore.Protection.SubjectKeyRow.TenantId.get -> System.Guid
 YAF.Persistence.EfCore.Protection.SubjectKeyRow.TenantId.set -> void
 YAF.Persistence.EfCore.Protection.SubjectKeyRow.WrappedKey.get -> string!
 YAF.Persistence.EfCore.Protection.SubjectKeyRow.WrappedKey.set -> void
+YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.Reason.get -> string!
 YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.SharedAcrossTenantsAttribute(string! reason) -> void
@@ -285,6 +286,8 @@ static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Pag
 static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator ==(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
+static YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions.FirstOrDefaultUnprotectedAsync<T>(this System.Linq.IQueryable<T>! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<T?>!
+static YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions.ToUnprotectedListAsync<T>(this System.Linq.IQueryable<T>! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.List<T>!>!
 static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
 static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification, YAF.Infrastructure.Cryptography.ILookupHasher! lookupHasher) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
 static YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions.AddYafDbContext<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
