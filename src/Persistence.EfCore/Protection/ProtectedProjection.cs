@@ -13,7 +13,8 @@ namespace YAF.Persistence.EfCore.Protection;
 // with clear values. Each value the row is built from is a slot; a slot that fills a [Protected] member of the row type must read the
 // stored text of a protected member of a [MementoData] class (x.EmailProtected), and the query then also reads that object's id and tenant
 // id. The query runs with the slots as an array, the stored texts of all rows are unprotected in one batch, and the row is built from the
-// array. Anything else is refused naming the member (fail closed): neither ciphertext nor a guess is put in a protected member.
+// array. Anything else is refused naming the member (fail closed): neither ciphertext nor a guess is put in a protected member. The Select
+// is analysed for every row type, also one with no [Protected] member, so that no member is filled with stored text (plan 0024, T11).
 internal sealed class ProtectedProjection<T>
 {
     private const string StoredSuffix = "Protected";
@@ -27,22 +28,18 @@ internal sealed class ProtectedProjection<T>
     // The query of the slots, each row an array: the values the row is built from, then the id and tenant id of each protected one's object.
     public IQueryable<object?[]> Slots { get; }
 
-    // The projection of the query; null when the row type has no [Protected] member, and the query runs as it is.
+    // The projection of the query; null when the row type has no [Protected] member and no member is filled from a stored text, and the query
+    // runs as it is.
     public static ProtectedProjection<T>? Of(IQueryable<T> query)
     {
         List<PropertyInfo> marked = [.. typeof(T).GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(property => property.IsDefined(typeof(ProtectedAttribute), inherit: true))];
-        if (marked.Count == 0)
-        {
-            return null;
-        }
-
         if (query.Expression is not MethodCallExpression { Method.Name: nameof(Queryable.Select) } select
             || select.Method.DeclaringType != typeof(Queryable)
             || select.Arguments is not [var source, UnaryExpression { Operand: LambdaExpression { Parameters: [var parameter] } selector }]
             || selector.Body is not (NewExpression or MemberInitExpression))
         {
-            throw Unresolvable(marked[0], "the query does not end with a Select that constructs the row");
+            return marked.Count == 0 ? null : throw Unresolvable(marked[0], "the query does not end with a Select that constructs the row");
         }
 
         var (construction, bindings) = selector.Body is MemberInitExpression init
@@ -56,7 +53,7 @@ internal sealed class ProtectedProjection<T>
         {
             slots.Add(binding is MemberAssignment assignment
                 ? (assignment.Expression, assignment.Member.Name)
-                : throw Unresolvable(marked[0], $"the initializer of {binding.Member.Name} is not an assignment"));
+                : throw Unresolvable(typeof(T), binding.Member.Name, "its initializer is not an assignment"));
         }
 
         var fields = new List<Field>();
@@ -77,6 +74,12 @@ internal sealed class ProtectedProjection<T>
 
             var (data, property, field) = stored
                 ?? throw Unresolvable(member, "it does not read the stored text of a protected member of a [MementoData] class");
+            if (data.Type.GetProperty(property.Name[..^StoredSuffix.Length], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.PropertyType == typeof(byte[]))
+            {
+                throw Unresolvable(member, "it reads a protected byte[] member, whose clear value is no text");
+            }
+
             fields.Add(new Field(slot, slots.Count + extra.Count, data.Type, property, field));
             extra.Add(Expression.Property(data, nameof(AggregateData.Id)));
             extra.Add(Expression.Call(typeof(EF), nameof(EF.Property), [typeof(Guid)], data, Expression.Constant(TenantFilters.TenantId)));
@@ -85,6 +88,11 @@ internal sealed class ProtectedProjection<T>
         if (marked.Find(property => fields.Count(field => Fills(slots[field.Slot].Member, property)) != 1) is { } unfilled)
         {
             throw Unresolvable(unfilled, "it is not filled exactly once, by a constructor argument of the same name or an initializer");
+        }
+
+        if (fields.Count == 0)
+        {
+            return null;
         }
 
         var array = Expression.NewArrayInit(
