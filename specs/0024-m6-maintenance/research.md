@@ -1,6 +1,6 @@
 # 0024 — Maintenance of M6: research
 
-Third-party behaviour this plan relies on, checked on 2026-12-08. The repository pins `postgres:19` for its tests (`src/Testing.Integration/YafPostgreSqlFixture.cs:37`), `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 and EF Core 11.0.0 (`Directory.Packages.props`).
+Third-party behaviour this plan relies on, checked on 2026-12-08. The repository pins `postgres:19` for its tests (`src/Testing.Integration/YafPostgreSqlFixture.cs:37`), `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0, EF Core 11.0.0 and `Microsoft.AspNetCore.Mvc.Testing` 11.0.0 (`Directory.Packages.props`, line 46 for the last).
 
 ## §1 PostgreSQL: the locks of dropping a month (T1, T13)
 
@@ -29,3 +29,15 @@ Third-party behaviour this plan relies on, checked on 2026-12-08. The repository
 ## §3 EF Core: the private fields `ProtectorOf` reads (T4)
 
 `UnprotectedQueryableExtensions.ProtectorOf` (7b79af4, line 89) reads `EntityQueryProvider._queryCompiler` and `QueryCompiler._queryContextFactory` by reflection, as its comment says it verified against Microsoft.EntityFrameworkCore 11.0.0, and throws `InvalidOperationException` when either is missing. Neither field is public API; EF Core may rename or remove them in any release. The owner accepted this on 2026-12-08 because it fails closed (Q2). T4 adds a unit test that calls the lookup on a query of a context built with `UseNpgsql` and an unused connection, without a database, so an upgrade that removes the fields fails in `Persistence.EfCore.Tests` instead of in the PostgreSQL suite or at run time.
+
+## §4 ASP.NET Core and the generic host: when a test host's hosted services start (T18)
+
+Read on 2026-12-08 at the release tags of the pinned version: `dotnet/aspnetcore` tag `v11.0.0`, `src/Mvc/Mvc.Testing/src/WebApplicationFactory.cs`, and `dotnet/runtime` tag `v11.0.0`, `src/libraries/Microsoft.Extensions.Hosting/src/Internal/Host.cs`.
+
+**The factory builds and starts the host on first use.** The `Services` getter calls `StartServer()` (`WebApplicationFactory.cs` line 107). For an app on `IHostBuilder` or minimal hosting, `StartServer` hands the builder to `ConfigureHostBuilder` (line 340 for minimal hosting's `DeferredHostBuilder`), which registers `hostBuilder.ConfigureWebHost(… _configuration(webHostBuilder) …)` (line 391; `_configuration` is `ConfigureWebHost`, line 72) and then calls `_host = CreateHost(hostBuilder)` (line 404). The default `CreateHost` (lines 655–661) is `builder.Build()`, then `host.Start()`. So the factory's `ConfigureWebHost` override is applied while the host is built, before it starts, and every service registered there is in the container the start uses.
+
+**The host runs every `StartingAsync` before any `StartAsync`.** `Host.StartAsync` (`Host.cs` lines 201–215) awaits `ForeachService(_hostedLifecycleServices, …, service.StartingAsync(token))`, then `LogAndRethrow()`, which aborts the start on an exception ("Exceptions in StartingAsync cause startup to be aborted"), and only then calls `StartAsync` on the hosted services, in registration order. `HostOptions.ServicesStartConcurrently` changes the order within one phase, not between phases. The documentation, ".NET Generic Host", `IHostApplicationLifetime` section (<https://learn.microsoft.com/en-us/dotnet/core/extensions/generic-host>), gives the same order: `IHostedLifecycleService.StartingAsync`, `IHostedService.StartAsync`, `IHostedLifecycleService.StartedAsync`, `ApplicationStarted`.
+
+**What T18 relies on.** A service registered in the factory's `ConfigureWebHost` that implements `IHostedLifecycleService` and runs the migrator in `StartingAsync` runs it before the sealer's `StartAsync`, wherever it is registered, and a migrator failure aborts the start, so `InitializeAsync` fails with it as today. No YAF package implements `IHostedLifecycleService` on 7b79af4 (`grep -rl IHostedLifecycleService src` finds nothing), so no YAF service runs in the same phase before the migrator. An app's own `StartingAsync` that is registered before it runs before it; T18's XML docs say so.
+
+**Not relied on.** Resolving services from a built host before `Start` under minimal hosting (`DeferredHost`): the mechanism above needs neither a `CreateHost` override nor a host that is built and not yet started.
