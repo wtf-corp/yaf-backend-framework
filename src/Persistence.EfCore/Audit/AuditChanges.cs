@@ -18,7 +18,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// name only, as an empty object; a protected member under its member's name with its stored ciphertext, never its clear value; its hash
 /// column is not listed. A <c>[StoredInClear]</c> member is encrypted for the audit row: its value's JSON text, as UTF-8, is sealed by the
 /// field protector under the member's field id with the audit row's id as the row id, so with the subject key of an
-/// <see cref="IDataSubjectOwnedMemento"/> and with the <c>encryption</c> ring otherwise (plan 0023, T39).
+/// <see cref="IDataSubjectOwnedMemento"/> and with the <c>encryption</c> ring otherwise (plan 0023, T39). A complex member stored in clear
+/// is sealed the same way as one value under its member's name: the JSON object of its components' stored values (plan 0024, T12).
 /// </summary>
 /// <remarks>
 /// The protected and hash columns are those of the fields <see cref="IProtectedData.ProtectedFields"/> lists, found by field id. The
@@ -57,19 +58,19 @@ internal sealed class AuditChanges : IProtectedData
         var owned = entry.Entity as IDataSubjectOwnedMemento;
         var changes = new AuditChanges(rowId, owned is null ? null : DataSubjectId.From(owned.DataSubjectId));
         var columns = ProtectedColumns(entry.Entity as IProtectedData, memento);
-        var properties = entry.Properties.Select(property => (Name: property.Metadata.Name, Entry: property))
-            .Concat(entry.ComplexProperties.SelectMany(
-                complex => complex.Properties,
-                (complex, property) => (Name: $"{complex.Metadata.Name}.{property.Metadata.Name}", Entry: property)));
-        foreach (var (name, property) in properties)
+        var properties = entry.Properties.Select(property => new Value(property.Metadata.Name, [property], Composite: false))
+            .Concat(entry.ComplexProperties.SelectMany(complex => IsStoredInClear(memento, complex.Metadata.Name)
+                ? [new Value(complex.Metadata.Name, [.. complex.Properties], Composite: true)]
+                : complex.Properties.Select(property => new Value($"{complex.Metadata.Name}.{property.Metadata.Name}", [property], Composite: false))));
+        foreach (var (name, parts, composite) in properties)
         {
-            if (property.Metadata.IsPrimaryKey() || (entry.State == EntityState.Modified && !property.IsModified))
+            if (parts.Any(part => part.Metadata.IsPrimaryKey()) || (entry.State == EntityState.Modified && !parts.Any(part => part.IsModified)))
             {
                 continue;
             }
 
-            var old = entry.State == EntityState.Added ? null : Stored(property, property.OriginalValue);
-            var current = entry.State == EntityState.Deleted ? null : Stored(property, property.CurrentValue);
+            var old = entry.State == EntityState.Added ? null : Stored(parts, composite, original: true);
+            var current = entry.State == EntityState.Deleted ? null : Stored(parts, composite, original: false);
             if (columns.TryGetValue(name, out var column))
             {
                 if (!column.IsHash)
@@ -177,9 +178,29 @@ internal sealed class AuditChanges : IProtectedData
         writer.WriteString(name, _stored[field]);
     }
 
+    // The value as its columns store it, the old or the current one: one column's value, or, for a complex member stored in clear, an object
+    // of its components' values by name, null when every component is null.
+    private static object? Stored(IReadOnlyList<PropertyEntry> parts, bool composite, bool original)
+    {
+        if (!composite)
+        {
+            return Stored(parts[0], original ? parts[0].OriginalValue : parts[0].CurrentValue);
+        }
+
+        var components = parts.ToDictionary(
+            part => part.Metadata.Name,
+            part => Stored(part, original ? part.OriginalValue : part.CurrentValue),
+            StringComparer.Ordinal);
+        return components.Values.All(component => component is null) ? null : components;
+    }
+
     // The value as the column stores it: a typed id, value object or enumeration through its converter.
     private static object? Stored(PropertyEntry property, object? value)
         => value is null ? null : property.Metadata.GetTypeMapping().Converter is { } converter ? converter.ConvertToProvider(value) : value;
+
+    // Whether the memento member of a complex property is stored in clear.
+    private static bool IsStoredInClear(Type? memento, string name)
+        => memento is not null && Find(memento, name) is { } member && member.IsDefined(typeof(StoredInClearAttribute), inherit: false);
 
     private static void WriteValue(Utf8JsonWriter writer, object? stored)
     {
@@ -244,4 +265,7 @@ internal sealed class AuditChanges : IProtectedData
 
     // One member of the changes: its old and new stored values, or, when Sealed is set, the positions of its old and new sealed fields.
     private sealed record Change(string Name, bool Secret, object? Old, object? New, int? Sealed);
+
+    // One value of the entry by the name it is listed under: a column, or the components of a complex member stored in clear, as one value.
+    private sealed record Value(string Name, IReadOnlyList<PropertyEntry> Parts, bool Composite);
 }
