@@ -16,7 +16,8 @@ namespace YAF.Persistence.EfCore.PostgreSql.Audit;
 /// standing cross-tenant elevation (reason <c>partition-maintenance</c>, <c>09</c> §1 S7), writes the month's checkpoints with
 /// <see cref="IAuditCheckpoints"/> on the runtime connection, calls <c>yaf_drop_month</c> on the maintenance connection, records
 /// <c>audit.partition_dropped</c>, and ends the elevation and the context before it returns. Its caller's scope gets no context, no
-/// elevation and no data.
+/// elevation and no data. Creating months ahead (T78) needs none of that: it only calls <c>yaf_create_month</c> on the maintenance
+/// connection.
 /// </summary>
 /// <remarks>
 /// A singleton that takes no scoped service. The maintenance connection string is checked at the first call, before any scope is opened,
@@ -63,6 +64,12 @@ internal sealed class PartitionMaintenance<TContext>(
                 }
             }
         }
+    }
+
+    public Task EnsureAheadAsync(int months, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(months);
+        return PartitionFunctions.CreateMonthsAheadAsync(MaintenanceConnectionString(), months, logger, ct);
     }
 
     // The maintenance connection string, as checked as the migrator's is: present, and with SSL Mode=VerifyFull outside Development.
