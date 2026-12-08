@@ -62,12 +62,12 @@ public static class YafDbContextServiceCollectionExtensions
     /// model check. Register the context with this method alone.
     /// </para>
     /// <para>
-    /// A service with several contexts keeps YAF's tables in one of them (<c>05</c> §5). The call throws
-    /// <see cref="InvalidOperationException"/>, naming both contexts, when <typeparamref name="TContext"/> implements
-    /// <see cref="IAuditDbContext"/>, <see cref="ISecurityEventsDbContext"/> or <see cref="IBusinessEventsDbContext"/> and a context
-    /// registered before it implements the same interface, or when it implements <see cref="ISubjectKeysDbContext"/> or reaches a data class
-    /// with protected fields and a context registered before it does either: the services over those tables, the field protector and the
-    /// subject keys are the host's, not bound per context. A further context with none of them is accepted.
+    /// A service with several contexts keeps YAF's tables and its protected data in the unit-of-work context, the first one registered
+    /// (<c>05</c> §5). The call throws <see cref="InvalidOperationException"/>, naming both contexts, when another context is registered
+    /// already and <typeparamref name="TContext"/> implements <see cref="IAuditDbContext"/>, <see cref="ISecurityEventsDbContext"/>,
+    /// <see cref="IBusinessEventsDbContext"/> or <see cref="ISubjectKeysDbContext"/>, or reaches a data class with protected fields: the
+    /// services over those tables, the field protector and the subject keys are the host's, not bound per context. A further context with
+    /// none of them is accepted.
     /// </para>
     /// <para>
     /// It registers <see cref="PagingOptions"/> through <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the
@@ -122,6 +122,8 @@ public static class YafDbContextServiceCollectionExtensions
                 + "check would not apply to it: register it with AddYafDbContext alone.");
         }
 
+        var unitOfWorkContext = services.FirstOrDefault(descriptor => descriptor.ServiceType.IsGenericType
+            && descriptor.ServiceType.GetGenericTypeDefinition() == typeof(Registered<>))?.ServiceType.GetGenericArguments()[0];
         services.AddSingleton(new Registered<TContext>());
         services.AddYafInfrastructure();
         services.TryAddScoped<IYafDbContextServices, YafDbContextServices>();
@@ -145,9 +147,9 @@ public static class YafDbContextServiceCollectionExtensions
             tags: [YafHealthTags.Startup, YafHealthTags.Ready],
             timeout: TimeSpan.FromSeconds(2),
             typeof(TContext));
-        ProtectionRegistration.Add<TContext>(services);
-        AuditRegistration.Add<TContext>(services);
-        EventsRegistration.Add<TContext>(services);
+        ProtectionRegistration.Add<TContext>(services, unitOfWorkContext);
+        AuditRegistration.Add<TContext>(services, unitOfWorkContext);
+        EventsRegistration.Add<TContext>(services, unitOfWorkContext);
         services.AddDbContext<TContext>((provider, options) =>
         {
             var yafServices = provider.GetRequiredService<IYafDbContextServices>();
@@ -162,6 +164,11 @@ public static class YafDbContextServiceCollectionExtensions
         });
         return services;
     }
+
+    // The refusal of a context with YAF's tables or protected data registered after the unit-of-work context (05 §5), naming both.
+    internal static InvalidOperationException NotTheUnitOfWorkContext(Type context, string holds, Type unitOfWorkContext) =>
+        new($"{context.FullName} {holds}, but {unitOfWorkContext.FullName} is registered before it and is the unit-of-work context: YAF's "
+            + $"tables and protected data live in that one context. Move them to {unitOfWorkContext.Name}, or register {context.Name} first.");
 
     // Registered once per context type by AddYafDbContext; a registration of the context without it was made some other way.
     private sealed class Registered<TContext>;

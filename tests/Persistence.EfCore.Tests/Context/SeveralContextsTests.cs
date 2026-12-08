@@ -9,8 +9,9 @@ using YAF.Persistence.EfCore.Protection;
 
 namespace Persistence.EfCore.Tests.Context;
 
-// 05 §5, plan 0024 Q8 (a): a service with two contexts designates one, and the framework tables live there. AddYafDbContext refuses a
-// second context that holds protected data or implements a framework-table interface, naming both; a plain second context is accepted.
+// 05 §5, plan 0024 Q8 (a): a service with two contexts designates one, the first registered, which is the unit-of-work context, and the
+// framework tables live there. AddYafDbContext refuses a later context that holds protected data or implements a framework-table interface,
+// naming both, whatever the first context holds; a plain later context is accepted.
 // The contexts are only registered, never created, so they are abstract: no model is built and no database is reached.
 public sealed class SeveralContextsTests
 {
@@ -72,6 +73,36 @@ public sealed class SeveralContextsTests
     }
 
     [Fact]
+    public void ContextWithYafTablesAfterPlainContext_IsRefusedNamingBoth()
+    {
+        var services = Registered<PlainContext>();
+
+        var act = () => services.AddYafDbContext<DesignatedContext>(options => options.UseNpgsql(UnusedConnection));
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{nameof(DesignatedContext)}*{nameof(PlainContext)}*");
+    }
+
+    [Theory]
+    [InlineData(nameof(SecondContactContext))]
+    [InlineData(nameof(SecondSecurityEventsContext))]
+    [InlineData(nameof(SecondBusinessEventsContext))]
+    [InlineData(nameof(SecondSubjectKeysContext))]
+    public void ContextWithOtherYafTableAfterAuditContext_IsRefusedNamingBoth(string second)
+    {
+        var services = Registered<SecondAuditContext>();
+        Action register = second switch
+        {
+            nameof(SecondContactContext) => () => Register<SecondContactContext>(services),
+            nameof(SecondSecurityEventsContext) => () => Register<SecondSecurityEventsContext>(services),
+            nameof(SecondBusinessEventsContext) => () => Register<SecondBusinessEventsContext>(services),
+            _ => () => Register<SecondSubjectKeysContext>(services),
+        };
+
+        register.Should().Throw<InvalidOperationException>().WithMessage($"*{second}*{nameof(SecondAuditContext)}*");
+    }
+
+    [Fact]
     public void SecondPlainContext_IsAccepted()
     {
         var services = Registered<DesignatedContext>();
@@ -88,9 +119,13 @@ public sealed class SeveralContextsTests
         where TContext : YafDbContext
     {
         var services = new ServiceCollection();
-        services.AddYafDbContext<TContext>(options => options.UseNpgsql(UnusedConnection));
+        Register<TContext>(services);
         return services;
     }
+
+    private static void Register<TContext>(ServiceCollection services)
+        where TContext : YafDbContext
+        => services.AddYafDbContext<TContext>(options => options.UseNpgsql(UnusedConnection));
 
     // The designated context: protected data and every framework table.
     private abstract class DesignatedContext(DbContextOptions<DesignatedContext> options, IYafDbContextServices services)

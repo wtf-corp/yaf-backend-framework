@@ -14,18 +14,18 @@ namespace YAF.Persistence.EfCore.Events;
 /// <c>AddYafApplication</c>; a recorder of the app's own is kept. A context that implements
 /// <see cref="ISecurityEventsDbContext"/> gets the <see cref="SecurityEventStore"/>, a singleton <see cref="ISecurityEventSink"/>, and its
 /// <see cref="SecurityEventWriterService{TContext}"/>, a hosted singleton; neither takes a scoped service. These services are the host's, not
-/// bound per context, so a second context that implements either interface is refused with an <see cref="InvalidOperationException"/>
-/// naming both (<c>05</c> §5).
+/// bound per context, so a context that implements either interface after another context was registered is refused with an
+/// <see cref="InvalidOperationException"/> naming both: the first context registered, the unit-of-work context, holds the framework tables
+/// (<c>05</c> §5).
 /// </summary>
 internal static class EventsRegistration
 {
-    public static IServiceCollection Add<TContext>(IServiceCollection services)
+    public static IServiceCollection Add<TContext>(IServiceCollection services, Type? unitOfWorkContext)
         where TContext : YafDbContext
     {
         if (typeof(IBusinessEventsDbContext).IsAssignableFrom(typeof(TContext)))
         {
-            RefuseSecond<BusinessEventsContext>(services, typeof(TContext), nameof(IBusinessEventsDbContext));
-            services.AddSingleton(new BusinessEventsContext(typeof(TContext)));
+            RefuseLater(typeof(TContext), nameof(IBusinessEventsDbContext), unitOfWorkContext);
 
             // The no-op recorder is the one implementation in YAF.Application.
             var noOp = services.FirstOrDefault(descriptor => descriptor.ServiceType == typeof(IBusinessEventRecorder)
@@ -40,8 +40,7 @@ internal static class EventsRegistration
 
         if (typeof(ISecurityEventsDbContext).IsAssignableFrom(typeof(TContext)))
         {
-            RefuseSecond<SecurityEventsContext>(services, typeof(TContext), nameof(ISecurityEventsDbContext));
-            services.AddSingleton(new SecurityEventsContext(typeof(TContext)));
+            RefuseLater(typeof(TContext), nameof(ISecurityEventsDbContext), unitOfWorkContext);
             services.AddSingleton<SecurityEventStore>();
             services.AddSingleton<ISecurityEventSink>(provider => provider.GetRequiredService<SecurityEventStore>());
 
@@ -53,15 +52,11 @@ internal static class EventsRegistration
         return services;
     }
 
-    private static void RefuseSecond<TRecord>(IServiceCollection services, Type context, string contextInterface)
-        where TRecord : RegisteredContext
+    private static void RefuseLater(Type context, string contextInterface, Type? unitOfWorkContext)
     {
-        var first = services.Select(descriptor => descriptor.ImplementationInstance).OfType<TRecord>().FirstOrDefault();
-        if (first is not null)
+        if (unitOfWorkContext is not null)
         {
-            throw new InvalidOperationException(
-                $"{context.FullName} implements {contextInterface}, and so does {first.Context.FullName}, registered before it: the framework "
-                + $"tables live in one context of the host. Keep them in {first.Context.Name}.");
+            throw YafDbContextServiceCollectionExtensions.NotTheUnitOfWorkContext(context, $"implements {contextInterface}", unitOfWorkContext);
         }
     }
 
@@ -69,11 +64,4 @@ internal static class EventsRegistration
         descriptor.ServiceType == typeof(IHostedService)
         && descriptor is { IsKeyedService: false, ImplementationType: { IsGenericType: true } type }
         && type.GetGenericTypeDefinition() == typeof(MigratorWorker<>);
-
-    // Record the one context of the host that implements IBusinessEventsDbContext, and the one that implements ISecurityEventsDbContext.
-    private abstract record RegisteredContext(Type Context);
-
-    private sealed record BusinessEventsContext(Type Context) : RegisteredContext(Context);
-
-    private sealed record SecurityEventsContext(Type Context) : RegisteredContext(Context);
 }
