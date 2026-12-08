@@ -50,7 +50,11 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
             throw new InvalidOperationException("The audit verifier reads the chains of every tenant: run it inside a cross-tenant elevation.");
         }
 
+        // Every statement locks yaf_audit before yaf_audit_seals, the order yaf_drop_month takes them in (plan 0024, T1): one that held the
+        // seals and asked for yaf_audit while the function held it and asked for the seals would deadlock with it. A lock is kept to the end
+        // of a transaction, so this first statement reads yaf_audit before the seals are read, for a caller that runs the verifier inside one.
         var audit = (IAuditDbContext)_context;
+        await audit.AuditRows.AsNoTracking().AnyAsync(ct).ConfigureAwait(false);
         var tenants = await audit.AuditSeals.AsNoTracking().Select(seal => seal.TenantId)
             .Union(audit.AuditCheckpoints.AsNoTracking().Select(checkpoint => checkpoint.TenantId))
             .Union(audit.AuditAnchors.AsNoTracking().Select(anchor => anchor.TenantId))
@@ -110,14 +114,16 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
             return null;
         }
 
+        // From the rows, so that yaf_audit is named and locked first; the right join keeps a seal whose row is missing.
         var links =
-            from seal in audit.AuditSeals.AsNoTracking()
-            join row in audit.AuditRows.AsNoTracking()
-                on new { Id = seal.AuditId, seal.OccurredAt } equals new { row.Id, row.OccurredAt } into rows
-            from row in rows.DefaultIfEmpty()
-            where seal.TenantId == tenant && seal.Sequence > sequence
-            orderby seal.Sequence
-            select new { seal.Sequence, seal.PrevHash, seal.Hash, Row = (AuditRow?)row };
+            from link in audit.AuditRows.AsNoTracking().RightJoin(
+                audit.AuditSeals.AsNoTracking(),
+                row => new { row.Id, row.OccurredAt },
+                seal => new { Id = seal.AuditId, seal.OccurredAt },
+                (row, seal) => new { Seal = seal, Row = (AuditRow?)row })
+            where link.Seal.TenantId == tenant && link.Seal.Sequence > sequence
+            orderby link.Seal.Sequence
+            select new { link.Seal.Sequence, link.Seal.PrevHash, link.Seal.Hash, link.Row };
         await foreach (var link in links.AsAsyncEnumerable().WithCancellation(ct).ConfigureAwait(false))
         {
             if (link.Sequence != sequence + 1 || link.PrevHash != hash || link.Row is null || AuditChain.Hash(hash, link.Row) != link.Hash)

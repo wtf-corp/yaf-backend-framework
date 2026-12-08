@@ -26,6 +26,10 @@ internal static partial class PartitionFunctions
     // with SET yaf.bypass_rls would need a superuser's GRANT SET ON PARAMETER for the migrator, since PostgreSQL 15. It refuses any other table (the event tables wait for retention
     // periods), a month that is not before the current one in UTC by the database's clock, and a month with a row that is not sealed or a
     // tenant whose last sequence there has no checkpoint at or beyond it. The months are locked before the check, so no row arrives after it.
+    // It locks the parents first, yaf_audit and then yaf_audit_seals, ACCESS EXCLUSIVE, which dropping a month takes on its parent anyway
+    // (plan 0024, T1, research §1): a reader locks a parent before its months, so a function that held a month and then asked for the parent
+    // deadlocked with a reader holding the parent. Every transaction that reads both tables must name yaf_audit before yaf_audit_seals, as
+    // YAF's sealer and verifier do; one that holds the seals and then asks for yaf_audit can still deadlock with the function.
     //
     // Creates the month of target_month of a table partitioned by month and returns its name, or NULL when it exists. Refuses any other
     // table, and a relation of the month's name that is not that month. Revokes every privilege on the new month from every role but its
@@ -109,6 +113,8 @@ internal static partial class PartitionFunctions
                 RAISE EXCEPTION 'yaf: % exists and is not a month of yaf_audit_seals', seals_month USING ERRCODE = 'duplicate_table';
             END IF;
             PERFORM set_config('yaf.bypass_rls', 'on', true);
+            EXECUTE format('LOCK TABLE ONLY %I.yaf_audit IN ACCESS EXCLUSIVE MODE', schema_name);
+            EXECUTE format('LOCK TABLE ONLY %I.yaf_audit_seals IN ACCESS EXCLUSIVE MODE', schema_name);
             EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', audit_month);
             IF seals_month IS NOT NULL THEN
                 EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', seals_month);
