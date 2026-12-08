@@ -126,7 +126,9 @@ public static class SpecificationTranslator
                     typeof(Enumerable),
                     nameof(Enumerable.Contains),
                     [typeof(string)],
-                    Expression.Constant(lookupHasher.Candidates(clear).ToArray()),
+                    Expression.Field(
+                        Expression.Constant(new CandidateHashes(lookupHasher.Candidates(clear).ToArray())),
+                        nameof(CandidateHashes.Hashes)),
                     column)
                 : Expression.Equal(column, Expression.Constant(null, typeof(string)));
         }
@@ -183,6 +185,13 @@ public static class SpecificationTranslator
         private bool IsProtected(MemberInfo member)
             => typeof(IProtectedData).IsAssignableFrom(to.Type)
                 && to.Type.GetProperty(member.Name + "Protected", BindingFlags.Public | BindingFlags.Instance)?.PropertyType == typeof(string);
+    }
+
+    // Holds the candidate hashes of one compared value. EF Core sends an array read through a member of a closure object as a parameter;
+    // a constant array it would inline into the SQL, where the database's logs and plan cache would hold the hashes (research §2 of 0024).
+    private sealed class CandidateHashes(string[] hashes)
+    {
+        public readonly string[] Hashes = hashes;
     }
 
     // Finds whether an expression reads the memento parameter.
