@@ -82,7 +82,8 @@ internal sealed class ReEncryption<TContext>(IServiceScopeFactory scopes) : IReE
     }
 
     // The rows of a batch of the entity type, ordered by id, tracked or not; the query filters of the context apply, the tenant one being
-    // open in the elevation.
+    // open in the elevation. Known gap: the softDelete filter applies too, so soft-deleted rows are neither re-encrypted nor counted until
+    // #1281 adds the audited waiver; an old key must not be removed while soft-deleted rows may hold values under it.
     private static async Task<IReadOnlyList<IProtectedData>> LoadAsync<TData>(
         TContext db, string key, int offset, bool tracked, CancellationToken ct)
         where TData : class, IProtectedData
