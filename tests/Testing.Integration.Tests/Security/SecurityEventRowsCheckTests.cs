@@ -81,15 +81,11 @@ public sealed class SecurityEventRowsCheckTests(YafPostgreSqlFixture postgres) :
     public async Task AppendedRowsOfTheSuitesTenants_Pass()
     {
         using var scope = await DatabaseAsync().ConfigureAwait(true);
-        await AddAsync(scope, Row(_actor, _own)).ConfigureAwait(true);
-        await AddAsync(scope, Row("system:audit-sealer", null)).ConfigureAwait(true);
+        await AddAsync(scope, Row(_actor, _own), Row("system:audit-sealer", null)).ConfigureAwait(true);
         var before = await SecurityEventRows.ReadAsync(scope.Context, _ct).ConfigureAwait(true);
 
-        await AddAsync(scope, Row(_actor, _own)).ConfigureAwait(true);
-        await AddAsync(scope, Row(_actor, _other)).ConfigureAwait(true);
-        await AddAsync(scope, Row(_actor, null)).ConfigureAwait(true);
-        await AddAsync(scope, Row("system:audit-sealer", null)).ConfigureAwait(true);
-        await AddAsync(scope, Row(SecurityEventRows.Actor(UserId.New()), TenantId.New())).ConfigureAwait(true);
+        await AddAsync(scope, Row(_actor, _own), Row(_actor, _other), Row(_actor, null)).ConfigureAwait(true);
+        await AddAsync(scope, Row("system:audit-sealer", null), Row(SecurityEventRows.Actor(UserId.New()), TenantId.New())).ConfigureAwait(true);
 
         (await CheckAsync(scope, before).ConfigureAwait(true)).Should().BeEmpty();
     }
@@ -102,17 +98,15 @@ public sealed class SecurityEventRowsCheckTests(YafPostgreSqlFixture postgres) :
         Severity = "Warning",
         Tenant = tenant?.Value,
         Actor = actor,
-        Origin = "http",
         Outcome = "Denied",
-        Reason = "core.authorization.forbidden",
-        Data = "{}",
     };
 
-    private async Task<SecurityEventRow> AddAsync(Scope scope, SecurityEventRow row)
+    // Stores the rows and returns the first.
+    private async Task<SecurityEventRow> AddAsync(Scope scope, params SecurityEventRow[] rows)
     {
-        scope.Context.SecurityEvents.Add(row);
+        scope.Context.SecurityEvents.AddRange(rows);
         await scope.Context.SaveChangesAsync(_ct).ConfigureAwait(true);
-        return row;
+        return rows[0];
     }
 
     private async Task<IReadOnlyList<string>> CheckAsync(Scope scope, IReadOnlyList<SecurityEventRow> before)

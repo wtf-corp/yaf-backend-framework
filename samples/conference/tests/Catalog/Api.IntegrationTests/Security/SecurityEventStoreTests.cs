@@ -21,17 +21,11 @@ namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Security;
 [Trait("Category", "Docker")]
 [Collection(YafCollections.Global)]
 [Control("S10")]
-public sealed class SecurityEventStoreTests : IClassFixture<CatalogApiHost>
+public sealed class SecurityEventStoreTests(CatalogApiHost app) : IClassFixture<CatalogApiHost>
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
-    private readonly CatalogApiHost _app;
-    private readonly TenantId _tenant;
-
-    public SecurityEventStoreTests(CatalogApiHost app)
-    {
-        _app = app;
-        _tenant = _app.NewTenant();
-    }
+    private readonly CatalogApiHost _app = app;
+    private readonly TenantId _tenant = app.NewTenant();
 
     [Fact]
     public async Task DeniedRequest_IsStoredAsAuthzDeniedAsync()

@@ -38,14 +38,12 @@ namespace YAF.Testing.Integration.Security;
 /// <c>TenantResolution:Header</c>, and refuses to run for another source. The tables are read before and after, in the scope of the
 /// tenants the requests named.
 /// <para>
-/// Each table is compared as a whole, except <c>yaf_security_events</c> of a context that implements <see cref="ISecurityEventsDbContext"/>:
-/// it is shared across tenants and append-only, so the refusals' own security events, such as <c>authz.denied</c>, are new rows. There every
-/// row present before must be unchanged and none deleted, compared by id; each added row whose actor is the suite's user names no tenant or
-/// one of the suite's two; and no added row of another actor names either of them. A cross-tenant write into the table, an update or a
-/// delete still fails the suite. Rows of other actors are otherwise not judged: they come from work the suite did not start, and its two
-/// tenants are new. The store writes security events every second of the app's clock, which the factory's test clock holds still, so the
-/// suite moves <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second on and waits until its user's events are
-/// in the table before it reads the tables again: the refusals' own events are always checked.
+/// Each table is compared as a whole, except <c>yaf_security_events</c> of a context that implements <see cref="ISecurityEventsDbContext"/>,
+/// shared across tenants and append-only, where the refusals' own security events, such as <c>authz.denied</c>, are new rows: rows present
+/// before must be unchanged and none deleted, compared by id; an added row of the suite's user names no tenant or one of its two; an added row
+/// of another actor, from work the suite did not start, names neither. A cross-tenant write, an update or a delete still fails. The store
+/// writes every second of the app's clock, which the test clock holds still, so the suite moves
+/// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second and waits until its user's events are stored.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
