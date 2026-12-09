@@ -1,6 +1,7 @@
 #nullable enable
 static YAF.Testing.AggregateAssert.InvariantsHold(YAF.Domain.IAggregateRoot! aggregate) -> void
 static YAF.Testing.Approvals.Verify(string! actualText, string! name, string! callerFilePath = "") -> void
+static YAF.Testing.ContractAssert.MatchesApproved(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, string! name = "contracts", string! path = "") -> void
 static YAF.Testing.DomainEventAssert.Raised<TEvent>(YAF.Domain.IAggregateRoot! aggregate) -> TEvent
 static YAF.Testing.ErrorCatalogAssert.MatchesApproved(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies, string! name = "errors", string! callerFilePath = "") -> void
 static YAF.Testing.FakeExecutionContext.ForSystem(string! reason, YAF.Core.Ids.TenantId tenant, YAF.Core.Ids.UserId? initiator = null) -> YAF.Testing.FakeExecutionContext!
@@ -19,6 +20,7 @@ static YAF.Testing.SyntheticData.Name(int index, string! role = "Attendee") -> s
 static YAF.Testing.YafArchitectureRules.For(params System.Reflection.Assembly![]! assemblies) -> YAF.Testing.YafArchitectureRuleSet!
 YAF.Testing.AggregateAssert
 YAF.Testing.Approvals
+YAF.Testing.ContractAssert
 YAF.Testing.ControlAttribute
 YAF.Testing.ControlAttribute.ControlAttribute(string! id) -> void
 YAF.Testing.ControlAttribute.Id.get -> string!

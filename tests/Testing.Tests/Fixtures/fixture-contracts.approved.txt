@@ -1,0 +1,11 @@
+testing.booth-closed.v1 | hall | string | required | unclassified
+testing.booth-opened.v1 | hall | string | required | unclassified
+testing.exhibit-booked.v1 | bookingId | string(uuid) | required | unclassified
+testing.exhibit-booked.v1 | capacity | integer(int32) | required | unclassified
+testing.exhibit-booked.v1 | contactEmail | string | required | Personal(Contact)
+testing.exhibit-booked.v1 | opensAt | string(date-time) | optional | unclassified
+testing.exhibit-booked.v1 | title | string | required | Public
+testing.exhibit-closed.v2 | bookingId | string(uuid) | required | unclassified
+testing.exhibit-closed.v2 | closed | string(date-time) | required | unclassified
+testing.exhibit-closed.v2 | note | string | optional | Internal
+testing.exhibit-closed.v2 | reason | string | required | Internal
