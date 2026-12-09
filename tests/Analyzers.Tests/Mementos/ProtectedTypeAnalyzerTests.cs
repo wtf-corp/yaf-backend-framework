@@ -250,6 +250,32 @@ public sealed class ProtectedTypeAnalyzerTests
         Text(result.Diagnostics.Should().ContainSingle().Which).Should().Be("BirthDate");
     }
 
+    [Fact]
+    public async Task MemberOfPlainInterfaceReachedThroughTwoMementos_IsReportedOnce()
+    {
+        const string source = """
+            public interface IHasCost
+            {
+                [PersonalData(PersonalDataCategory.Financial)]
+                Money Cost { get; set; }
+            }
+
+            public interface IAttendeeMemento : IAggregateMemento, IDataSubjectOwnedMemento, IHasCost
+            {
+            }
+
+            public interface ISpeakerMemento : IAggregateMemento, IDataSubjectOwnedMemento, IHasCost
+            {
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF5002");
+        Text(diagnostic).Should().Be("Cost");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) =>
         GeneratorHarness.RunAsync(Usings + source, analyzers: [new ProtectedTypeAnalyzer()]);
 
