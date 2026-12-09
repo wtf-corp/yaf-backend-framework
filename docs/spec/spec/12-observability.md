@@ -50,6 +50,8 @@ One `ActivitySource` per package, named as the package (`YAF.Application`, `YAF.
 | AI call (later release, `YAF.AI`) | Client | `chat {model}` | GenAI conventions (`13-ai.md`) |
 
 - Messaging attribute names follow the OpenTelemetry messaging semantic conventions, which are not yet stable; they are defined once in `MessagingSemantics` constants so a change is a one-file edit.
+
+  > **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q10 (`specs/0027-messaging-core/plan.md`, decision log; deviation 13): the `send` and `process` spans also carry `messaging.operation.name`, and `MessagingSemantics` holds the attribute names of the conventions' version 1.37.0, the version `TelemetryCatalog.SchemaUrl` declares.
 - Async work is correlated with **links**, not parent/child, because the producing trace has usually ended.
 - Errors: `ActivityStatusCode.Error` only for exceptions and `Failure`/`Unavailable` results; business failures (`Validation`, `NotFound`, `Conflict`) leave the status unset and record `yaf.request.outcome`.
 - HTTP server spans: the built-in ASP.NET Core activity data (available from .NET 11) is used; no separate ASP.NET Core instrumentation package.

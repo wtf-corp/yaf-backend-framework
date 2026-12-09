@@ -101,6 +101,22 @@ This file orders the work for the software factory (ADR-0029) building the frame
 >
 > - From `05` §6 (as amended 2026-12-08): refusing `RetentionAction.Shred` at start for a class marked `[SharedAcrossTenants(ProtectedData = true)]` (M10, with the `[Retention]` reader).
 
+> **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, decision log: decisions 1 and 3, the answer to Q3; Q1 and Q7, confirmed in the owner's approving review of the plan; deviations 1, 3, 4 and 6). M7 is two plans, as §5 allows:
+>
+> - **Plan 0027, core messaging:** the contracts, the outbox with its relay, the consumer runtime with the inbox, the CloudEvents envelope with the initiator, the in-memory transport, the transport conformance suite, and the sample's `Registrations`, which keeps a projection from Catalog's `SessionPublishedV1`. Its exit: the conformance suite green for the in-memory transport, and `Registrations` consuming `SessionPublishedV1`.
+> - **Plan 0028:** the RabbitMQ adapter with its conformance run, the direct connection with `LISTEN/NOTIFY`, the polling and lease fallbacks, and the sample's transport switch with its CI job. It also brings the RabbitMQ resource of `YAF.Aspire.Hosting` and a test fixture over `Aspire.Hosting.Testing`, from which the adapter's conformance and integration tests take their broker (decision 3); M13 delivers the rest of `14`. Row M7's exit criterion for this plan: conformance green for in-memory and RabbitMQ on every run, with RabbitMQ hosted by Aspire (Q7). Whether the claim check (`IClaimCheckStore`, `IObjectStore`, `FakeObjectStore`, `Messaging:ClaimCheckThreshold`) ships in 1.0 is an open question of plan 0028; until it is answered, a payload above the broker's limit fails the publish.
+> - The owner's answer to Q8 on row M7's AWS packages is written by plan 0027's ticket T65.
+> - Row M7's "idempotency table" is M9's: `yaf_idempotency` and `IIdempotencyDbContext` come with `IdempotencyMiddleware` and `[Idempotent]`, as the amendment of 2026-11-27 says (the owner's answer to Q3).
+>
+> Of row M7, and of what the amendments above give M7, plan 0027 does not build (Q1):
+>
+> - **Plan 0028:** what is listed above for it; from `09` §5, `TenantKey.For`, with the first keys that need it (the claim check's object keys if plan 0028 keeps the claim check in 1.0, otherwise the first later plan that builds an object key or a cache key); from `06` §6, `Messaging:AllowUnordered` with its startup error, handing a delay to a transport with `NativeDelay`, checking `Inbox:Retention` against the broker's redelivery horizon, and the TLS check of a broker endpoint. Until then the relay holds every delayed row itself.
+> - **M8:** jobs, cron, process managers and `[NoTransaction]`; the job part of `12` §9's span tree; from `16` §3, `Registration`, `RegistrationProcess`, `SubmitRegistration`, the seat flow and `SessionCancelledV2`.
+> - **M9:** the admin endpoint over `IOutboxAdmin`; controllers for `Registrations` (`16-reference-sample.md` §3).
+> - **M10:** deleting published outbox rows after `Outbox:Retention` and inbox rows after `Inbox:Retention`, with the retention job; `YAF2003`, `YAF2004` and `[AllowPersonalData]` (`06-messaging.md` §5).
+> - **M12:** `[AuditRead]` on `GetAttendee`; export and erasure of attendees. **M13:** the `yaf` CLI's outbox commands, the AppHost and the end-to-end tests.
+> - `Telemetry:CaptureMessagePayloads` (`10` §2) is left out: no section says what it does, and no span or log captures a payload.
+
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 
 Parallelism: within a milestone the orchestrator runs tickets in parallel worktrees when they do not depend on each other and their `touches` do not overlap. Independent packages (the two broker adapters, the two HTTP styles, the three optional adapters of M11) are the natural candidates, each against the conformance or parity suite, whose ticket comes first and blocks them. Tickets that touch a shared file (`Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder) run one after another.

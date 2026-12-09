@@ -118,6 +118,8 @@ Rules:
 
   > **Amended 2026-12-08**, by the owner's answers of 2026-12-08 (`specs/0024-m6-maintenance/plan.md`, Q1 and Q6), to the note above: ADR-0041 is that ADR, and its allow-list is the record of these grants.
 
+  > **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, Q2, confirmed in the owner's approving review of the plan, and the answer to Q10; deviation 5), to the notes above: `YAF.Infrastructure` is an entry-point package that sees the scope factory. Its consumer runtime and outbox relay, and from M8 its job runner and cron trigger, begin the scopes of asynchronous work and run the reduced pipeline (`04-application.md` §6–7). `YAF.Infrastructure` also grants its internals to `YAF.Testing.Integration`, which reaches the in-memory transport's test hooks through it (`06-messaging.md` §6.1). ADR-0042 (plan 0027, T2) adds both rows to the allow-list of ADR-0041.
+
 ## 3. Dependency graph
 
 ```
