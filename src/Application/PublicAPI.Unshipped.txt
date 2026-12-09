@@ -619,3 +619,25 @@ YAF.Application.Messaging.PublishOptions.NotBefore.init -> void
 YAF.Application.Messaging.PublishOptions.PartitionKey.get -> string?
 YAF.Application.Messaging.PublishOptions.PartitionKey.init -> void
 YAF.Application.Messaging.PublishOptions.PublishOptions(string? PartitionKey = null, System.DateTimeOffset? NotBefore = null, string? DeduplicationId = null) -> void
+const YAF.Application.Telemetry.TelemetryCatalog.InfrastructureMessagingSource = "YAF.Infrastructure.Messaging" -> string!
+const YAF.Application.Security.SecurityEventTypes.OutboxDiscarded = "outbox.discarded" -> string!
+const YAF.Application.Security.SecurityEventTypes.OutboxParked = "outbox.parked" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.InboxDuplicatesMetric = "yaf.inbox.duplicates" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.MessageDeadLettered = 5010 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.MessageHandlerFailed = 5011 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.MessageIgnored = 5009 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.MessagingDeadLetteredMetric = "yaf.messaging.dead_lettered" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.MessagingIgnoredMetric = "yaf.messaging.ignored" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.MessagingProcessDurationMetric = "yaf.messaging.process.duration" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxFailedMetric = "yaf.outbox.failed" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxLagMetric = "yaf.outbox.lag" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxParkedMetric = "yaf.outbox.parked" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxPendingMetric = "yaf.outbox.pending" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxPublishedMetric = "yaf.outbox.published" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxPublishFailed = 5006 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxRelayFailed = 5008 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxRelayStarted = 5005 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.OutboxRowParked = 5007 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.ProcessSpan = "process" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.SendSpan = "send" -> string!
+const YAF.Application.Telemetry.TelemetryCatalog.TopologyChecked = 5012 -> int

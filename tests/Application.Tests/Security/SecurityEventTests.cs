@@ -29,6 +29,8 @@ public sealed class SecurityEventTests
             ["AuditChainBroken"] = "audit.chain_broken",
             ["AuditSealLag"] = "audit.seal_lag",
             ["AuditPartitionDropped"] = "audit.partition_dropped",
+            ["OutboxParked"] = "outbox.parked",
+            ["OutboxDiscarded"] = "outbox.discarded",
         });
     }
 

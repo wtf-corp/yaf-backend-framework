@@ -5,7 +5,7 @@ using YAF.Testing;
 
 namespace Application.Tests.Telemetry;
 
-// 12 §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7.
+// 12 §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6.
 public sealed class TelemetryCatalogTests
 {
     [Fact]
@@ -67,6 +67,49 @@ public sealed class TelemetryCatalogTests
             "log 2012 PartitionDropped",
             "log 5004 EphemeralKeyGenerated",
         ]);
+    }
+
+    // Plan 0027, T6 ("Telemetry names added").
+    [Fact]
+    public void Catalog_HasTheTelemetryOfM7()
+    {
+        var lines = TelemetryCatalog.All.Select(entry => entry.ToString());
+
+        lines.Should().Contain(
+        [
+            "source YAF.Infrastructure.Messaging",
+            "span send",
+            "span process",
+            "metric yaf.outbox.pending gauge -",
+            "metric yaf.outbox.lag gauge s",
+            "metric yaf.outbox.published counter -",
+            "metric yaf.outbox.failed counter -",
+            "metric yaf.outbox.parked counter -",
+            "metric yaf.inbox.duplicates counter -",
+            "metric yaf.messaging.process.duration histogram s",
+            "metric yaf.messaging.ignored counter -",
+            "metric yaf.messaging.dead_lettered counter -",
+            "log 5005 OutboxRelayStarted",
+            "log 5006 OutboxPublishFailed",
+            "log 5007 OutboxRowParked",
+            "log 5008 OutboxRelayFailed",
+            "log 5009 MessageIgnored",
+            "log 5010 MessageDeadLettered",
+            "log 5011 MessageHandlerFailed",
+            "log 5012 TopologyChecked",
+        ]);
+    }
+
+    [Fact]
+    public void Catalog_MessagingSignalsHaveTheirOwners()
+    {
+        var owners = TelemetryCatalog.All.Where(entry => entry.Kind is "span" or "metric" or "log")
+            .ToDictionary(entry => entry.Name, entry => entry.Owner);
+
+        (owners["send"], owners["process"]).Should().Be(
+            (TelemetryCatalog.InfrastructureMessagingSource, TelemetryCatalog.InfrastructureMessagingSource));
+        (owners["yaf.outbox.pending"], owners["yaf.messaging.process.duration"], owners["TopologyChecked"]).Should().Be(
+            (TelemetryCatalog.InfrastructureSource, TelemetryCatalog.InfrastructureSource, TelemetryCatalog.InfrastructureSource));
     }
 
     [Fact]
