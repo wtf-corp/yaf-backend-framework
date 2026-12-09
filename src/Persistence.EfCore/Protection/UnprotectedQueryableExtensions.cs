@@ -16,8 +16,15 @@ namespace YAF.Persistence.EfCore.Protection;
 /// filled, exactly once, from the stored text of a protected member of a data class (<c>EmailProtected</c> for <c>Email</c>); a constructor
 /// argument fills the member of the same name. The helpers read that data object's id and tenant id with it, so the value is checked against
 /// its associated data. A projection they cannot resolve is refused with a <see cref="NotSupportedException"/> naming the member: a protected
-/// member never holds stored text. Filter, sort and page before the <c>Select</c>; a protected member can be compared only for equality, and
-/// only through a specification (<c>05</c> §3).
+/// member never holds stored text. A <c>Select</c> whose whole body is a stored text (<c>c =&gt; c.EmailProtected</c>), also through a
+/// conversion, and a member filled from a nested construction (<c>new</c> or an initializer, at any depth) that reads a stored text among its
+/// arguments or assignments are refused too. Filter, sort and page before the <c>Select</c>; a protected member can be compared only for
+/// equality, and only through a specification (<c>05</c> §3).
+/// <para>
+/// Not analysed: a stored text wrapped in a call or an operator (<c>c.EmailProtected.Trim()</c>), which cannot be told apart from a test on
+/// it such as <c>c.EmailProtected != null</c>; and a query that does not end with the <c>Select</c>, whose rows run as they are when the row
+/// type has no protected member. Writing neither is the caller's part.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -40,7 +47,8 @@ public static class UnprotectedQueryableExtensions
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">A protected member of <typeparamref name="T"/> is not filled from the stored text of a protected
     /// member, or a member that is filled from one is not marked <see cref="ProtectedAttribute"/>, or it is filled from a protected
-    /// <c>byte[]</c> member.</exception>
+    /// <c>byte[]</c> member; or the <c>Select</c> returns a stored text as its whole body, or fills a member with a nested construction that
+    /// reads one.</exception>
     /// <exception cref="InvalidOperationException">The query is not one of a context that has an <see cref="IFieldProtector"/>.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">A value does not decrypt
     /// (<see cref="IFieldProtector.UnprotectAsync"/>).</exception>
@@ -65,7 +73,8 @@ public static class UnprotectedQueryableExtensions
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">A protected member of <typeparamref name="T"/> is not filled from the stored text of a protected
     /// member, or a member that is filled from one is not marked <see cref="ProtectedAttribute"/>, or it is filled from a protected
-    /// <c>byte[]</c> member.</exception>
+    /// <c>byte[]</c> member; or the <c>Select</c> returns a stored text as its whole body, or fills a member with a nested construction that
+    /// reads one.</exception>
     /// <exception cref="InvalidOperationException">The query is not one of a context that has an <see cref="IFieldProtector"/>.</exception>
     /// <exception cref="System.Security.Cryptography.CryptographicException">A value does not decrypt
     /// (<see cref="IFieldProtector.UnprotectAsync"/>).</exception>
