@@ -202,7 +202,10 @@ Driven by classification on the **memento interface** members:
 
 **Keys.**
 
-- Key ring (`IKeyRing`, in `YAF.Infrastructure`): keys by id from `IKeyProvider` (configuration/secret store, AWS KMS; Azure Key Vault in a later release); one current key; any key in the ring decrypts; unknown key id or bad tag throws and raises a security event. Startup fails without a current 256-bit key outside Development; in Development a random per-run key is used only when `Encryption:AllowEphemeralKey` is true.
+- Key ring (`IKeyRing`, in `YAF.Infrastructure`): keys by id from `IKeyProvider` (configuration/secret store; AWS KMS and Azure Key Vault in a later release); one current key; any key in the ring decrypts; unknown key id or bad tag throws and raises a security event. Startup fails without a current 256-bit key outside Development; in Development a random per-run key is used only when `Encryption:AllowEphemeralKey` is true.
+
+  > **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): `YAF.Cryptography.AwsKms` comes after 1.0 (`18-build-plan.md` §6).
+
 - **Rotation**: add key (deploy 1) → make current (deploy 2) → `ReEncryptionJob` rewrites values whose prefix is not the current key id, in batches with guarded updates, and reports the remaining count as a metric and log line → remove old key when zero (deploy 3).
 - **Per-subject keys** (`yaf_subject_keys`: subject id, tenant id, wrapped data key, created, destroyed-at): a data key per data subject, wrapped by the key ring (envelope encryption). Destroying it is the crypto-shredding step of erasure (`11-privacy-and-compliance.md` §5). Reading a value whose subject key was destroyed yields the member's default and a flag on the restored aggregate (`IsErased`).
 - Unwrapped subject keys are cached in memory for a short time (`Encryption:SubjectKeyCacheSeconds`, default 60) and the entry is evicted when the key is destroyed (in the destroying instance at once, in the others through the `privacy.subject-erased.v1` event and at the latest when the entry expires).

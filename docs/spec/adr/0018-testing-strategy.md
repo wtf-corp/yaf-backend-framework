@@ -1,6 +1,6 @@
 # ADR-0018 — Testing strategy
 
-> **Status** Accepted · **Date** 2026-11 · **Deciders** maintainers
+> **Status** Accepted; the consequence on the LocalStack token superseded in part by ADR-0043 · **Date** 2026-11 · **Deciders** maintainers
 
 ## Context
 

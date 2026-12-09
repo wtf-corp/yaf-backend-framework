@@ -110,11 +110,13 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 |---|---|---|
 | Field encryption | AES-256-GCM, random 96-bit nonce, 128-bit tag, associated data = logical field id, row id, tenant id (for a shared row the tenant part is the empty id, `05-persistence.md` §6) | `05-persistence.md` §6 |
 | Outbox and job payloads with classified members | Same suite, key ring of purpose `messaging` | `05-persistence.md` §4 |
-| Key wrapping (subject keys) | AES-256-GCM with the key ring, or the KMS's wrap operation | |
+| Key wrapping (subject keys) | AES-256-GCM with the key ring; the KMS's wrap operation with `YAF.Cryptography.AwsKms`, a later release | |
 | Lookup hashes, log pseudonyms | HMAC-SHA-256 with dedicated keys | Never the encryption key |
 | API key hashing | HMAC-SHA-256 with pepper + per-key salt | High-entropy secrets do not need a slow hash |
 | Audit chain | SHA-256; checkpoints signed with HMAC-SHA-256 under the `audit` key | `05-persistence.md` §7 |
 | Random | `RandomNumberGenerator` | `System.Random` banned for security use |
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): the KMS wrap of subject keys comes with `YAF.Cryptography.AwsKms` after 1.0 (`18-build-plan.md` §6). In 1.0 subject keys are wrapped with the key ring.
 
 - All algorithms sit behind `ICryptoSuite` with a version tag in every stored value (`yaf1`), so a future suite (`yaf2`, including post-quantum key encapsulation for wrapped keys where the platform supports it) can be introduced with re-encryption. No algorithm is configurable by name from app settings.
 - Keys: 256-bit random, base64 in configuration; ids are `[a-z0-9-]{1,32}`; purposes are separated (`encryption`, `lookup`, `redaction`, `api-key-pepper`, `messaging`, `audit`), each with its own ring. A key's value never changes in place; rotation adds an id.

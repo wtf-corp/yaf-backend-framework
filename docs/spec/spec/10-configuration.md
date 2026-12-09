@@ -34,18 +34,19 @@ Every section is documented in the package's article and in `docs/articles/confi
 | `Http`, `Cors`, `RateLimiting`, `ApiDocs` | `HttpOptions`, `CorsOptions`, `RateLimitingOptions`, `ApiDocsOptions` | Http |
 | `Encryption` (`KeyProvider`, `Keys:<purpose>:<id>`, `Current:<purpose>`, `AllowEphemeralKey`, `SubjectKeyCacheSeconds`); purposes: `encryption`, `lookup`, `redaction`, `api-key-pepper`, `messaging`, `audit` | `EncryptionOptions` | Infrastructure |
 | `Redaction` (`Hmac:KeyId`, `Hmac:Key`) | `RedactionOptions` | Infrastructure |
-| `Messaging` (`Transport`, `Topology`, `ClaimCheckThreshold`, `ShutdownGrace`, `MaxConcurrency`), `Messaging:AwsSqs`, `Messaging:RabbitMq` | `MessagingOptions` + per-transport | Infrastructure + adapters |
+| `Messaging` (`Transport`, `Topology`, `ClaimCheckThreshold`, `ShutdownGrace`, `MaxConcurrency`), `Messaging:RabbitMq` | `MessagingOptions` + per-transport | Infrastructure + adapters |
 | `Outbox` (incl. `OnParked` per event type), `Inbox`, `Idempotency` | `OutboxOptions`, `InboxOptions`, `IdempotencyOptions` | Infrastructure |
 | `Jobs`, `Cron` | `JobsOptions`, `CronOptions` | Infrastructure |
 | `Persistence` (`RowLevelSecurity`, `CommandTimeout`, `Paging:MaxLimit`) | `PersistenceOptions` | Persistence.EfCore |
 | `Audit` (`Anchor`, `VerifySchedule`, `SealLagThreshold`) | `AuditOptions` | Persistence.EfCore |
 | `Privacy` (`IpTruncation`, `Retention`) | `PrivacyOptions` | Privacy |
-| `Storage`, `Storage:AwsS3` | `StorageOptions` | Infrastructure + adapters |
-| `Aws:LocalStack` (`Enabled`, `Endpoint`, `Region`) | `LocalStackOptions` | AWS adapters |
+| `Storage` | `StorageOptions` | Infrastructure + adapters |
 | `Telemetry` (`Sampling`, `LogBuffering`, `CaptureMessagePayloads`) | `TelemetryOptions` | Infrastructure |
 | `Security` (`AcknowledgedUnsafe`, `OutboundUrlPolicy`) | `SecurityOptions` | Infrastructure |
 
-Sections of packages planned for a later release (`Messaging:AzureServiceBus`, `Storage:AzureBlob`, `Privacy:Dsr`, `Ai`) are added with those packages.
+Sections of packages planned for a later release (`Messaging:AwsSqs`, `Storage:AwsS3`, `Aws:LocalStack` with `Enabled`, `Endpoint` and `Region`, `Messaging:AzureServiceBus`, `Storage:AzureBlob`, `Privacy:Dsr`, `Ai`) are added with those packages.
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): `Messaging:AwsSqs`, `Storage:AwsS3` and `Aws:LocalStack` move from the table to the sentence above, with the AWS adapters.
 
 > **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q10 (`specs/0027-messaging-core/plan.md`, decision log; deviation 9). M7's first plan binds these keys of rows `Messaging`, `Outbox` and `Inbox`: `Messaging:App` and `Messaging:Service` (required when `AddYafMessaging` is called), `Messaging:Transport` (required), `Messaging:Topology`, `Messaging:ShutdownGrace` (20 s), `Messaging:MaxConcurrency` (8), `Messaging:InMemory:MaxDeliveries` (5); `Outbox:PollInterval` (2 s), `Outbox:BatchSize` (100), `Outbox:MaxAttempts` (20), `Outbox:ClaimDuration` (1 min), `Outbox:LagThreshold` (1 min, the readiness threshold of `12-observability.md` §6), `Outbox:Retention` (7 days), `Outbox:OnParked:<type>`; `Inbox:Retention` (14 days), `Inbox:MaxDeliveries` (10, used only on a transport without `DeadLetter`). A migrator host skips the checks of the required messaging keys, but still checks any messaging value it is given against its range. `Messaging:ClaimCheckThreshold` comes with M7's second plan if the claim check ships in 1.0, `Idempotency` with M9 (`18-build-plan.md` §2). `Telemetry:CaptureMessagePayloads` is left out: no section says what it does.
 

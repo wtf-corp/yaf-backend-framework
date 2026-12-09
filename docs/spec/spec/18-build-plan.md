@@ -29,13 +29,13 @@ This file orders the work for the software factory (ADR-0029) building the frame
 | M4 | Identity and tenancy | Execution context with actor and initiator, authentication schemes with signed development tokens, user id resolution, authorization markers and middleware, edge metadata derived from markers, capability catalogue and privilege cache rules, input guard, tenant filters, row-level security, runtime and migrator roles, elevation, security events, authorization inventory, cross-tenant suite | `04` §7–8, `05` §4, `09` §1–5, §8 | Security pack suites for authn/authz/tenant pass on the sample |
 | M5 | Configuration and observability | Options helper, startup checks, unsafe-options registry, redaction, generated logging, spans, metrics, health, telemetry catalogue, generated references | `10`, `12` | Acceptance of `10` §5 and `12` §9 |
 | M6 | Data protection and audit | Key rings, field protection in the mapping layer (repository base and read-model query helper, `YAF5001`), field ids and `fields.approved.txt`, `[StoredInClear]` and `YAF2008`, searchable hashes, subject keys, rotation and re-encryption job, audit rows with the chain sealer and anchor, monthly partitions, the maintenance role, checkpoints, business events | `05` §6–8, `09` §6 | Acceptance items of `05` §11 for protection and audit; a renamed column keeps its ciphertext readable; writes of one tenant do not wait for each other on the audit trail |
-| M7 | Messaging | Outbox, relay, inbox, idempotency table, envelope with initiator, in-memory transport, conformance suite; then RabbitMQ and AWS SNS/SQS adapters; claim check; `YAF.Storage.AwsS3`, `YAF.Cryptography.AwsKms`; direct-connection and polling/lease fallbacks | `06` | Conformance green per transport (SNS/SQS when the LocalStack token is available, reported as skipped otherwise); sample `Registrations` consumes `SessionPublishedV1` |
+| M7 | Messaging | Outbox, relay, inbox, idempotency table, envelope with initiator, in-memory transport, conformance suite; then the RabbitMQ adapter; claim check; direct-connection and polling/lease fallbacks | `06` | Conformance green per transport; sample `Registrations` consumes `SessionPublishedV1` |
 | M8 | Jobs, cron, processes | Jobs store and runner, cron trigger on Cronos, process managers, heartbeats | `07`, `04` §9 | Sample registration flow incl. timeout works end to end |
 | M9 | HTTP breadth | Controllers package, REST conventions (ETag, idempotency, paging), rate limits, headers, CORS, OpenAPI transformers and committed documents, framework endpoints, parity suite | `08` | Parity suite green for both styles |
 | M10 | Privacy mechanisms | The remaining analyzers of `YAF2001–2008`, retention and purge (including partition drops with checkpoints), legal hold, restrictions, `YAF.Privacy.EfCore` | `11` | Acceptance of `11` §10 for retention and holds |
 | M11 | Optional adapters | `YAF.Validation.FluentValidation`, `YAF.Markup.HtmlSanitizer`, `YAF.Http.Versioning` | `04` §4, `08` | Each adapter passes the contract tests of its port; `YAF.Http` references neither library |
 | M12 | Export, erasure and evidence | Exporters/erasers generator, `IDataSubjectOperations`, crypto-shredding end to end, inventory and control matrix tooling | `11` | Acceptance of `11` §10 for export, erasure and generated evidence; an end-to-end test in the sample exports and erases one data subject across `Catalog` and `Registrations` |
-| M13 | Dev host and templates | `YAF.Aspire.Hosting`, sample AppHost with PostgreSQL and RabbitMQ by default and opt-in LocalStack, `YAF.Templates`, `yaf` CLI, end-to-end tests | `14`, `16` | Acceptance of `14` §4 and `16` §5; a clean clone runs with one command and no account |
+| M13 | Dev host and templates | `YAF.Aspire.Hosting`, sample AppHost with PostgreSQL and RabbitMQ by default, `YAF.Templates`, `yaf` CLI, end-to-end tests | `14`, `16` | Acceptance of `14` §4 and `16` §5; a clean clone runs with one command and no account |
 | M14 | Release and docs | semantic-release as the `release` job of `ci.yml`, `docs.yml`, package validation baselines, SBOM and attestations, DocFX site with all articles, compliance pages, README | `17` | Acceptance of `17` §7; a `1.0.0-alpha.N` prerelease from a dry run |
 | M15 | Hardening | BreakIt suite, mutation testing baseline, benchmarks, full security pack on both styles, review of every public API name | `09` §12, `15` §7 | All acceptance criteria in all spec files of the 1.0 scope ticked in a final checklist |
 
@@ -117,6 +117,8 @@ This file orders the work for the software factory (ADR-0029) building the frame
 > - **M12:** `[AuditRead]` on `GetAttendee`; export and erasure of attendees. **M13:** the `yaf` CLI's outbox commands, the AppHost and the end-to-end tests.
 > - `Telemetry:CaptureMessagePayloads` (`10` §2) is left out: no section says what it does, and no span or log captures a payload.
 
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): row M7 no longer delivers the AWS SNS/SQS adapter, `YAF.Storage.AwsS3` or `YAF.Cryptography.AwsKms`, nor the SNS/SQS part of its exit criterion; row M13 no longer delivers the opt-in LocalStack. They join §6. The KMS wrap of subject keys, which the amendment of 2026-12-07 hands from M6 to M7, goes with `YAF.Cryptography.AwsKms`: in 1.0 subject keys stay wrapped by the key ring and keys come from configuration, as M6 built them.
+
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 
 Parallelism: within a milestone the orchestrator runs tickets in parallel worktrees when they do not depend on each other and their `touches` do not overlap. Independent packages (the two broker adapters, the two HTTP styles, the three optional adapters of M11) are the natural candidates, each against the conformance or parity suite, whose ticket comes first and blocks them. Tickets that touch a shared file (`Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder) run one after another.
@@ -139,7 +141,7 @@ Parallelism: within a milestone the orchestrator runs tickets in parallel worktr
 | HTML sanitizer for `[Markup]` | Which library `YAF.Markup.HtmlSanitizer` wraps | A maintained, permissively licensed sanitizer library behind `IMarkupSanitizer` |
 | API versioning package | Compatibility of `Asp.Versioning` with the pinned OpenAPI package on `net11.0` | Current stable in `YAF.Http.Versioning`; verify document-per-version support |
 | Aspire AppHost project shape | SDK vs package-reference style | Whatever the current stable Aspire prescribes |
-| LocalStack wiring | Own container wrapper vs community integration | Own wrapper in `YAF.Aspire.Hosting` (§`14`), opt-in |
+| LocalStack wiring | Own container wrapper vs community integration | Own wrapper in `YAF.Aspire.Hosting` (§`14`), opt-in; settled with `YAF.Messaging.AwsSqs` after 1.0 (§6) |
 | semantic-release before 1.0.0 | Whether a never-used `stable` release branch with `main` as a prerelease branch gives `1.0.0-alpha.N` as intended | The arrangement of `17` §3; otherwise the nearest configuration that publishes only prereleases from `main` |
 | Commit-safe order for the audit sealer | How the sealer knows that no transaction older than a row can still commit | Seal only rows whose transaction id is below the oldest running transaction's snapshot minimum; verify with a concurrency test |
 | Partitions of append-only tables | Native declarative partitioning managed by the retention job vs an extension | Native partitioning; the maintenance role creates the next months ahead and drops expired ones |
@@ -177,9 +179,14 @@ Planned for later releases, each through the full process (its own spec, plan an
 |---|---|---|
 | `YAF.Messaging.AzureServiceBus`, with the Service Bus emulator in `YAF.Aspire.Hosting` | `06`, `14` | The transport conformance suite (M7) |
 | `YAF.Storage.AzureBlob`, `YAF.Cryptography.AzureKeyVault` | `06`, `05` §6 | The object-store and key-provider contract tests |
+| `YAF.Messaging.AwsSqs`, with the opt-in LocalStack resource in `YAF.Aspire.Hosting`, the template option `--aws` and the CI rows that need the LocalStack token | `06`, `14`, `15`, `17` | The transport conformance suite (M7) |
+| `YAF.Storage.AwsS3`; `YAF.Cryptography.AwsKms`, with the KMS wrap of subject keys | `01` §2.3, `05` §6, `09` §6 | The object-store and key-provider contract tests |
+| `YAF.Persistence.EfCore.PostgreSql.AwsRds` | `01` §2.3 | `YAF.Persistence.EfCore.PostgreSql` (M3) |
 | `YAF.Http.FastEndpoints` | `08` | The parity suite (M9), widened to a third style |
 | Privacy coordinator bounded context: data subject request aggregate and orchestration across services, with a `Privacy` service in the sample | `11`, `16` | `IDataSubjectOperations` (M12), `YAF.Privacy.EfCore` (M10) |
 | Incident register (`IIncidentRegister`), `DecisionRecord` | `11`, `13` | `YAF.Privacy.EfCore` |
 | `YAF.AI` | `13` | Redaction and classification (M5, M10) |
 
 Third-party mediator adapters are not on this list: they were decided against (ADR-0003, ADR-0009).
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): the three AWS rows join this table.

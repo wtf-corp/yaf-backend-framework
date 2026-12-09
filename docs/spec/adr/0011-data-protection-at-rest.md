@@ -1,6 +1,6 @@
 # ADR-0011 — Data protection at rest
 
-> **Status** Accepted
+> **Status** Accepted; the AWS KMS adapter in 1.0 (key rings by purpose) superseded in part by ADR-0043
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 

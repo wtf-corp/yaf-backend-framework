@@ -8,7 +8,9 @@ YAF knows nothing about any business domain. Anything a service must decide (whe
 
 Platform: .NET 11 and later. The first release targets `net11.0` only (C# 15). When a new .NET ships, a minor release adds it as a further target; a target is dropped in the next major after Microsoft ends support for it (ADR-0003). PostgreSQL is the first-class store. Aspire is the development host.
 
-The first release (1.0) ships one of each kind: the built-in dispatcher; the in-memory, RabbitMQ and AWS SNS/SQS transports; minimal APIs and controllers; the AWS object-store and key-store adapters; the privacy mechanisms. Azure Service Bus, Azure storage and key adapters, FastEndpoints, the privacy coordinator, the incident register and the AI gateway are planned for later releases; the contracts and conformance suites are designed so that they can be added without a breaking change (`18-build-plan.md` §6).
+The first release (1.0) ships: the built-in dispatcher; the in-memory and RabbitMQ transports; minimal APIs and controllers; the privacy mechanisms. The AWS adapters (the SNS/SQS transport, the S3 object store, the KMS key provider, RDS authentication), Azure Service Bus, Azure storage and key adapters, FastEndpoints, the privacy coordinator, the incident register and the AI gateway are planned for later releases; the contracts and conformance suites are designed so that they can be added without a breaking change (`18-build-plan.md` §6).
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): the AWS SNS/SQS transport and the AWS object-store and key-store adapters move from 1.0 to the later releases. 1.0 has one real broker, RabbitMQ, and keys come from configuration or a secret store.
 
 ## 2. Principles
 

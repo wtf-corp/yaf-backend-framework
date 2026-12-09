@@ -45,7 +45,7 @@ samples/conference/
 ├── README.md                          # run instructions and the concept → file map (§3)
 ├── docs/                              # ubiquitous language, sample ADRs
 ├── src/
-│   ├── AppHost/                       # Aspire: PostgreSQL, RabbitMQ and a storage emulator (default); LocalStack opt-in; development issuer
+│   ├── AppHost/                       # Aspire: PostgreSQL, RabbitMQ and a storage emulator (default); development issuer
 │   ├── ServiceDefaults/
 │   ├── Contracts/
 │   │   ├── Conference.Contracts.Catalog/
@@ -112,7 +112,7 @@ Each `Api` project has `Requests/*.http` files that exercise every endpoint with
 | Server-sent notifications | `Registrations: registration status stream` |
 | Feature flag gating an endpoint | `Catalog: waitlist` |
 | Two HTTP styles over the same application patterns | the two `Api` projects |
-| Transport switch | AppHost parameter `UseLocalStack`; CI matrix |
+| Transport switch | `Messaging:Transport` (in-memory, RabbitMQ); CI matrix |
 
 > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q5). Until `Attendee` comes with `Registrations` in M7, Catalog shows field protection on a session's speakers: a child entity `Speaker`, each speaker its own data subject, with a `[Searchable]` email and a family name marked `[StoredInClear("sorted speaker list")]`, and endpoints to add and list them. In M6 Catalog also shows the audit trail, the business event `session.published` and stored security events. `Attendee`, `GetAttendee` with `[AuditRead]` and `ListAttendees` come with M7, `Conference.IMemento.WebhookSecret` with M9.
 
@@ -131,5 +131,7 @@ Anything a pattern needs that the sample would otherwise not exercise is added t
 
 - `dotnet run --project samples/conference/src/AppHost` brings the system up; the `.http` files run green in order.
 - The AppHost starts from a clean clone with Docker and no account or token.
-- All sample tests pass; `EndToEnd.Tests` passes for RabbitMQ on every run and for LocalStack when its token is available (reported as skipped otherwise).
+- All sample tests pass; `EndToEnd.Tests` passes for RabbitMQ on every run.
 - The README's concept map has no row without an existing file and test (checked by a small test that parses the table).
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): LocalStack, its AppHost parameter `UseLocalStack` and its end-to-end run come after 1.0 with the AWS adapters (`18-build-plan.md` §6). The sample switches between the in-memory and RabbitMQ transports.

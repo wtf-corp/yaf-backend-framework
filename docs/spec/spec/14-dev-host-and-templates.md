@@ -16,7 +16,7 @@ What the AppHost starts:
 | Migrator per service | project resource | Services `WaitForCompletion(migrator)`; a failed migration stops the start |
 | **RabbitMQ** | `AddYafRabbitMq("rabbit")` (from `YAF.Aspire.Hosting`, over Aspire's `AddRabbitMQ`) | **The default broker for local runs**: a real broker, no account, works offline. Exchanges and queues are provisioned by the services (`TopologyMode.Provision` in Development) |
 | Object storage emulator | `AddYafObjectStorageEmulator("storage")` | A local S3-compatible container, used with the default setup; `YAF.Storage.AwsS3` talks to it through its endpoint setting |
-| LocalStack (opt-in) | `AddYafLocalStack("aws")` (from `YAF.Aspire.Hosting`) | Started only when the AppHost parameter `UseLocalStack` is `true`: SNS topics, SQS queues, S3 buckets and KMS keys for teams that deploy to AWS. Resources are declared in the AppHost (`.WithTopic(…)`, `.WithQueue(…, subscribeTo: …)`, `.WithBucket(…)`, `.WithKey(…)`) and provisioned on start; services get `Aws:LocalStack:*` and resource names injected. Replaces RabbitMQ and the storage emulator for that run |
+| LocalStack (opt-in, later release) | `AddYafLocalStack("aws")` (from `YAF.Aspire.Hosting`) | Started only when the AppHost parameter `UseLocalStack` is `true`: SNS topics, SQS queues, S3 buckets and KMS keys for teams that deploy to AWS. Resources are declared in the AppHost (`.WithTopic(…)`, `.WithQueue(…, subscribeTo: …)`, `.WithBucket(…)`, `.WithKey(…)`) and provisioned on start; services get `Aws:LocalStack:*` and resource names injected. Replaces RabbitMQ and the storage emulator for that run |
 | Services | project resources with `WithReference` to their database and messaging resources | Each API on its own ports from its launch profile |
 | OpenTelemetry | the dashboard's OTLP endpoint | From service defaults |
 
@@ -26,6 +26,8 @@ What the AppHost starts:
 - Aspire and its hosting integrations are pinned in `Directory.Packages.props`. The AppHost project shape and package names have changed between Aspire major versions; the implementer follows the current stable Aspire guidance and records the choice in ADR-0019. Community integrations (LocalStack) may lag behind Aspire; `YAF.Aspire.Hosting` wraps the LocalStack container itself (`AddContainer` + health check + init script) so it does not depend on one.
 - **Development identity.** No option switches token validation off. The AppHost starts a small development issuer (`AddYafDevIssuer("idp")`): it holds a signing key generated into AppHost user secrets, publishes OpenID Connect discovery and key documents, and mints signed tokens for the development users listed in its configuration. Services get it injected as their JWT provider (`Auth:Jwt:Authority`), so they validate signatures exactly as they do in production. A service run on its own uses `dotnet user-jwts`, whose signing key and issuer the JWT bearer handler picks up from user secrets in Development. The issuer resource refuses to start outside Development.
 - **Later release.** The Azure Service Bus emulator joins the AppHost together with `YAF.Messaging.AzureServiceBus`; the `WithMessaging` call below is the extension point it will use.
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): LocalStack comes after 1.0 with `YAF.Messaging.AwsSqs` (`18-build-plan.md` §6): its table row and bullet, the parameters `UseLocalStack` and `localstack-auth-token`, the lines on `aws` in the code below, the template option `--aws` (§3) and its acceptance rows are of that release. `YAF.Storage.AwsS3` comes after 1.0 too, so the object-storage emulator has no YAF adapter to serve in 1.0; whether it stays in the 1.0 AppHost follows plan 0028's answer on the claim check.
 
 `YAF.Aspire.Hosting` API (AppHost side):
 
@@ -71,7 +73,7 @@ Package `YAF.Templates`, sources under `templates/`. Templates are **real, compi
 | Use case | `yaf-usecase` | Command or query folder with handler, validator, tests, and an endpoint in the service's HTTP style |
 | Integration event | `yaf-event` | Contract record, publisher handler, consumer handler, tests |
 
-Options: `--http controllers|minimal` (service), `--aws` (solution: the AppHost is generated with LocalStack switched on and the service projects reference the AWS adapters; without it the solution uses RabbitMQ and the storage emulator), `--aggregate <Name>`, `--no-privacy`. Options for a later HTTP style, a later transport or AI features are added with the packages they belong to.
+Options: `--http controllers|minimal` (service), `--aws` (later release, with the AWS adapters; solution: the AppHost is generated with LocalStack switched on and the service projects reference the AWS adapters; without it the solution uses RabbitMQ and the storage emulator), `--aggregate <Name>`, `--no-privacy`. Options for a later HTTP style, a later transport or AI features are added with the packages they belong to.
 
 Rules:
 
@@ -84,6 +86,6 @@ Rules:
 ## 4. Acceptance criteria
 
 - On a clean machine with the SDK and Docker, with no account and no token: `dotnet new yaf-solution -n Acme && cd Acme && dotnet new yaf-service -n Library --aggregate Book && dotnet run --project src/AppHost` starts everything; the generated `.http` file creates and reads an item; traces for the request show in the dashboard.
-- Template CI matrix (2 HTTP styles, with and without `--aws`) is green; generated solutions pass their own architecture and security tests. The `--aws` rows run when the LocalStack token is available and are reported as skipped otherwise.
-- The sample AppHost starts with RabbitMQ by default and with LocalStack by setting `UseLocalStack=true` and the token; nothing else changes.
+- Template CI matrix (2 HTTP styles) is green; generated solutions pass their own architecture and security tests.
+- The sample AppHost starts with RabbitMQ by default.
 - A token signed with a key other than the development issuer's is refused by a service started from the AppHost; the development issuer does not start outside Development.
