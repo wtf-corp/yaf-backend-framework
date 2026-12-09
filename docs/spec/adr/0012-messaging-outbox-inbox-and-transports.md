@@ -1,6 +1,6 @@
 # ADR-0012 — Messaging: outbox, inbox and pluggable transports
 
-> **Status** Accepted · **Date** 2026-11 · **Deciders** maintainers
+> **Status** Accepted; decision 11 and the SNS/SQS rows of the CI matrix superseded in part by ADR-0043 · **Date** 2026-11 · **Deciders** maintainers
 
 ## Context
 

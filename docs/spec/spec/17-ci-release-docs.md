@@ -42,11 +42,10 @@ jobs:
   generated-in-sync:      # configuration/telemetry/error/compliance references, OpenAPI documents, public API files
     steps: [ run generators, git diff --exit-code ]
   ef-model:               # dotnet ef migrations has-pending-model-changes for sample and template contexts
-  templates:              # matrix http: [minimal, controllers] × transport: [rabbitmq (default), --aws (build only without the LocalStack token)]; instantiate, build, test
+  templates:              # matrix http: [minimal, controllers]; instantiate, build, test
   sample-on-packages:     # build samples against the packed nupkgs from build-test
   docs:                   # docfx metadata + build --warningsAsErrors; wording lint: fails on "compliant with", "certified", "tamper-proof" in docs/ and XML docs outside the page that lists what must not be claimed
-  transports:             # matrix: [inmemory, rabbitmq, awssqs-localstack]; the last runs only when the LocalStack token secret
-                          # is present (never on forks) and is reported as skipped otherwise, not as passed
+  transports:             # matrix: [inmemory, rabbitmq]
   security:
     steps: [ gitleaks, dependency-review-action (PRs; fails when the pull request itself adds or moves to a package version with a known advisory), CodeQL (csharp, actions), actionlint ]
   pr-title:               # conventional commit check (pull_request only); after 1.0.0 fails a breaking title on a pull
@@ -54,6 +53,8 @@ jobs:
   process:                # spec and plan format (ADR-0024, 0025); AGENTS.md and skill validation (frontmatter, name = directory, size limits, links resolve);
                           # vendored third-party skills match .agents/skills.lock; agent definitions in .claude/agents parse
 ```
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): the `--aws` rows of `templates` and the `awssqs-localstack` row of `transports`, which run only with the LocalStack token, come with the AWS adapters after 1.0 (`18-build-plan.md` §6).
 
 > **Amended 2026-11-24**, by the owner's decision of 2026-11-24 (`specs/0007-no-package-lock-files/plan.md`, decision log; ADR-0032): `build-test` restores without the locked restore; there are no NuGet lock files.
 
