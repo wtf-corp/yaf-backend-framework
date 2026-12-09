@@ -83,6 +83,46 @@ YAF.Infrastructure.Messaging.Transports.TransportCapabilities.NativeDelay = 4 ->
 YAF.Infrastructure.Messaging.Transports.TransportCapabilities.None = 0 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
 YAF.Infrastructure.Messaging.Transports.TransportCapabilities.Ordering = 1 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
 YAF.Infrastructure.Messaging.Transports.TransportCapabilities.Sessions = 64 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Consuming.InboxOptions
+YAF.Infrastructure.Messaging.Consuming.InboxOptions.InboxOptions() -> void
+YAF.Infrastructure.Messaging.Consuming.InboxOptions.MaxDeliveries.get -> int
+YAF.Infrastructure.Messaging.Consuming.InboxOptions.MaxDeliveries.set -> void
+YAF.Infrastructure.Messaging.Consuming.InboxOptions.Retention.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.Consuming.InboxOptions.Retention.set -> void
+YAF.Infrastructure.Messaging.InMemoryTransportOptions
+YAF.Infrastructure.Messaging.InMemoryTransportOptions.InMemoryTransportOptions() -> void
+YAF.Infrastructure.Messaging.InMemoryTransportOptions.MaxDeliveries.get -> int
+YAF.Infrastructure.Messaging.InMemoryTransportOptions.MaxDeliveries.set -> void
+YAF.Infrastructure.Messaging.MessagingOptions
+YAF.Infrastructure.Messaging.MessagingOptions.App.get -> string?
+YAF.Infrastructure.Messaging.MessagingOptions.App.set -> void
+YAF.Infrastructure.Messaging.MessagingOptions.InMemory.get -> YAF.Infrastructure.Messaging.InMemoryTransportOptions!
+YAF.Infrastructure.Messaging.MessagingOptions.MaxConcurrency.get -> int
+YAF.Infrastructure.Messaging.MessagingOptions.MaxConcurrency.set -> void
+YAF.Infrastructure.Messaging.MessagingOptions.MessagingOptions() -> void
+YAF.Infrastructure.Messaging.MessagingOptions.Service.get -> string?
+YAF.Infrastructure.Messaging.MessagingOptions.Service.set -> void
+YAF.Infrastructure.Messaging.MessagingOptions.ShutdownGrace.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.MessagingOptions.ShutdownGrace.set -> void
+YAF.Infrastructure.Messaging.MessagingOptions.Topology.get -> YAF.Infrastructure.Messaging.Transports.TopologyMode
+YAF.Infrastructure.Messaging.MessagingOptions.Topology.set -> void
+YAF.Infrastructure.Messaging.MessagingOptions.Transport.get -> string?
+YAF.Infrastructure.Messaging.MessagingOptions.Transport.set -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.BatchSize.get -> int
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.BatchSize.set -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.ClaimDuration.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.ClaimDuration.set -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.LagThreshold.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.LagThreshold.set -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.MaxAttempts.get -> int
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.MaxAttempts.set -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.OnParked.get -> System.Collections.Generic.IDictionary<string!, YAF.Core.Messaging.OnParked>!
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.OutboxOptions() -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.PollInterval.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.PollInterval.set -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.Retention.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.Outbox.OutboxOptions.Retention.set -> void
 YAF.Infrastructure.YafInfrastructureServiceCollectionExtensions
 static YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions.AddYafRedaction(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 YAF.Infrastructure.Redaction.RedactionOptions

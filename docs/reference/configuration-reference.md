@@ -89,6 +89,43 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 |---|---|---|---|---|---|---|
 | `Http:ProblemDetails:TypeBaseUri` | Uri | `urn:yaf:error:` | yes | no | no | Gets or sets the absolute URI that the error code is appended to, giving the `type` of a problem document (key `Http:ProblemDetails:TypeBaseUri`). The default is `urn:yaf:error:`; with `https://errors.example.com/` the error `catalog.session.full` has the type `https://errors.example.com/catalog.session.full`. A relative URI fails startup. |
 
+## `Inbox`
+
+`YAF.Infrastructure.Messaging.Consuming.InboxOptions` in `YAF.Infrastructure`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Inbox:MaxDeliveries` | int | `10` | no | no | no | Gets or sets after how many deliveries a message is dead-lettered in the database, on a transport without dead letters of its own (key `Inbox:MaxDeliveries`). The default is 10; at least 1. |
+| `Inbox:Retention` | TimeSpan | `14.00:00:00` | no | no | no | Gets or sets how long the record of a handled message is kept (key `Inbox:Retention`); longer than the broker's longest redelivery horizon. The default is 14 days; a positive time span. |
+
+## `Messaging`
+
+`YAF.Infrastructure.Messaging.MessagingOptions` in `YAF.Infrastructure`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Messaging:App` | string | - | no | no | no | Required in every host that calls `AddYafMessaging`, except a migrator host. Gets or sets the name of the application (key `Messaging:App`), the first part of every topic name. There is no default. |
+| `Messaging:InMemory:MaxDeliveries` | int | `5` | no | no | no | Gets or sets after how many deliveries the in-memory transport moves a message to its dead letters (key `Messaging:InMemory:MaxDeliveries`). The default is 5; at least 1. |
+| `Messaging:MaxConcurrency` | int | `8` | no | no | no | Gets or sets how many messages of one subscription are handled at the same time, one per partition key when they are ordered (key `Messaging:MaxConcurrency`). The default is 8; at least 1. |
+| `Messaging:Service` | string | - | no | no | no | Required in every host that calls `AddYafMessaging`, except a migrator host. Gets or sets the name of this service (key `Messaging:Service`), which names its subscription queue. There is no default. |
+| `Messaging:ShutdownGrace` | TimeSpan | `00:00:20` | no | no | no | Gets or sets how long handlers in flight may run on once the host stops, before their messages are returned for redelivery (key `Messaging:ShutdownGrace`). The default is 20 seconds; a positive time span of at most 49.17:02:47. |
+| `Messaging:Topology` | TopologyMode | `Validate` | no | no | no | Gets or sets what the transport does at startup with the topics and queues the host needs (key `Messaging:Topology`). The default is `Validate`; a host in Development that does not set the key provisions. |
+| `Messaging:Transport` | string | - | no | no | no | Required in every host that calls `AddYafMessaging`, except a migrator host. Gets or sets the key of the transport (key `Messaging:Transport`), such as `InMemory`. There is no default. |
+
+## `Outbox`
+
+`YAF.Infrastructure.Messaging.Outbox.OutboxOptions` in `YAF.Infrastructure`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Outbox:BatchSize` | int | `100` | no | no | no | Gets or sets how many rows the relay claims at a time (key `Outbox:BatchSize`). The default is 100; at least 1. |
+| `Outbox:ClaimDuration` | TimeSpan | `00:01:00` | no | no | no | Gets or sets how long a relay instance holds the rows it claimed before another may claim them (key `Outbox:ClaimDuration`). The default is 1 minute; a positive time span of at most 49.17:02:47. |
+| `Outbox:LagThreshold` | TimeSpan | `00:01:00` | no | no | no | Gets or sets how old the oldest unpublished row may be before readiness reports degraded (key `Outbox:LagThreshold`). The default is 1 minute; a positive time span of at most 49.17:02:47. |
+| `Outbox:MaxAttempts` | int | `20` | no | no | no | Gets or sets after how many failed attempts a row is parked (key `Outbox:MaxAttempts`). The default is 20; at least 1. |
+| `Outbox:OnParked:<name>` | OnParked | - | no | no | no | Gets what a parked row does to the later rows of its partition key (keys `Outbox:OnParked:<name>`, one per event type), overriding the event type's `[IntegrationEvent]`: `Block` or `SkipAndContinue`. |
+| `Outbox:PollInterval` | TimeSpan | `00:00:02` | no | no | no | Gets or sets how long the relay waits between two polls when nothing wakes it sooner (key `Outbox:PollInterval`). The default is 2 seconds; a positive time span of at most 49.17:02:47. |
+| `Outbox:Retention` | TimeSpan | `7.00:00:00` | no | no | no | Gets or sets how long a published row is kept (key `Outbox:Retention`). The default is 7 days; a positive time span. |
+
 ## `Paging`
 
 `YAF.Persistence.EfCore.Paging.PagingOptions` in `YAF.Persistence.EfCore`, fixed at startup.
