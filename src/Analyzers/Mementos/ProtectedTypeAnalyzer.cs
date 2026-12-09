@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -9,7 +10,9 @@ namespace YAF.Analyzers.Mementos;
 /// (<see cref="ProtectedMembers.IsProtected"/>: the classifications of the member and of its type add up) but has a type the generated code
 /// cannot turn into bytes and back (05 §6; plan 0023, decision log "Supported protected member types"; <see
 /// cref="ProtectedMembers.IsConvertible"/>, the generator's own table). It is reported on the member, or on the memento when the member is
-/// not in source. Only in a compilation that references YAF.Domain.
+/// not in source. A member in source is reported once per compilation, however many memento interfaces reach it: a set of the members
+/// already reported, created at the compilation's start, lets only the first report through. A member not in source is reported on each
+/// memento that reaches it. Only in a compilation that references YAF.Domain.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class ProtectedTypeAnalyzer : DiagnosticAnalyzer
@@ -38,13 +41,16 @@ internal sealed class ProtectedTypeAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            start.RegisterSymbolAction(Analyze, SymbolKind.NamedType);
+            var reported = new ConcurrentDictionary<IPropertySymbol, byte>(SymbolEqualityComparer.Default);
+            start.RegisterSymbolAction(context => Analyze(context, reported), SymbolKind.NamedType);
         });
     }
 
     // The memento's properties as the generator collects them: its own and those of every interface it extends. A member declared on
-    // another memento interface is reported when that interface is visited, so that it is reported once.
-    private static void Analyze(SymbolAnalysisContext context)
+    // another memento interface is reported when that interface is visited, so that it is reported once. A member in source reached
+    // through several memento interfaces, such as one of a plain interface they all extend, is reported only by the first to add it to
+    // `reported`.
+    private static void Analyze(SymbolAnalysisContext context, ConcurrentDictionary<IPropertySymbol, byte> reported)
     {
         var memento = (INamedTypeSymbol)context.Symbol;
         if (memento.TypeKind != TypeKind.Interface || !MementoDataGenerator.Is(memento, MementoDataGenerator.EntityMemento))
@@ -64,9 +70,15 @@ internal sealed class ProtectedTypeAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
+            var location = property.Locations.FirstOrDefault(candidate => candidate.IsInSource);
+            if (location is not null && !reported.TryAdd(property, 0))
+            {
+                continue;
+            }
+
             context.ReportDiagnostic(Diagnostic.Create(
                 UnsupportedType,
-                property.Locations.FirstOrDefault(location => location.IsInSource) ?? memento.Locations[0],
+                location ?? memento.Locations[0],
                 property.Name,
                 property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
         }
