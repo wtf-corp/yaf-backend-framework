@@ -25,11 +25,13 @@ public sealed class YafHttpBuilder
     /// <see langword="true"/>, requires a usable key of the <see cref="KeyPurposes.ApiKeyPepper"/> ring at startup.
     /// </summary>
     /// <remarks>
-    /// The settings that choose the schemes, <c>Auth:Jwt:Authority</c>, <c>Auth:Jwt:Audiences</c>, <c>Auth:Jwt:Providers</c> and
-    /// <c>Auth:ApiKey:Enabled</c>, are read from the builder's configuration when this method runs, so they must be there before it is
-    /// called. When <c>Auth:ApiKey:Enabled</c> differs at startup from what was read, or, with providers, a trusted development issuer or
-    /// API keys, <c>Auth:Jwt:Authority</c> or <c>Auth:Jwt:Audiences</c> is set at startup and was not when this method ran, or the other
-    /// way round, because a value was supplied later (for example by
+    /// The settings that choose the schemes, <c>Auth:Jwt:Authority</c>, <c>Auth:Jwt:Audiences</c>, <c>Auth:Jwt:Providers</c>,
+    /// <c>Authentication:Schemes:Bearer:SigningKeys</c> (the development issuer's key) and <c>Auth:ApiKey:Enabled</c>, are read from the
+    /// builder's configuration when this method runs, so they must be there before it is called. When <c>Auth:ApiKey:Enabled</c>, the
+    /// names of the providers under <c>Auth:Jwt:Providers</c> or whether a key is configured under
+    /// <c>Authentication:Schemes:Bearer:SigningKeys</c> differ at startup from what was read, or, with providers, a trusted development
+    /// issuer or API keys, <c>Auth:Jwt:Authority</c> or <c>Auth:Jwt:Audiences</c> is set at startup and was not when this method ran, or
+    /// the other way round, because a value was supplied later (for example by
     /// <c>ConfigureAppConfiguration</c> of a test host), <see cref="YafHttpExtensions.UseYafHttp"/> fails the start naming the key.
     /// </remarks>
     /// <example>

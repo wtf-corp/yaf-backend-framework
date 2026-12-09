@@ -15,6 +15,9 @@ namespace Http.Tests.Authentication;
 // or whose authentication settings changed after AddAuthentication read them.
 public sealed class StartupTests
 {
+    // A provider's authority, other than the top level's, which a provider may not repeat.
+    private const string OtherAuthority = "https://other.example.test/";
+
     [Fact]
     [Control("S1")]
     [Control("S3")]
@@ -140,6 +143,77 @@ public sealed class StartupTests
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    // 08 §1, 09 §3: each provider under Auth:Jwt:Providers has a scheme of its own, chosen when AddAuthentication runs; a provider added
+    // later has none, and with Bearer alone before, the top level would lose its validation parameters.
+    [Fact]
+    [Control("S3")]
+    public async Task ProviderAddedAfterAddAuthentication_FailsTheStartNamingIt()
+    {
+        await using var app = BuildWithLateSettings(
+            before: new() { ["Auth:ApiKey:Enabled"] = "false" },
+            after: new() { ["Auth:Jwt:Providers:p:Authority"] = OtherAuthority, ["Auth:Jwt:Providers:p:Audiences:0"] = InProcessIssuer.Audience });
+
+        var use = () => app.UseYafHttp();
+
+        use.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Auth:Jwt:Providers*Set them in the builder's configuration before AddAuthentication*")
+            .Which.Message.Should().NotContain(OtherAuthority).And.NotContain(InProcessIssuer.Audience).And.NotContain("Auth:Jwt:Authority");
+    }
+
+    [Fact]
+    [Control("S3")]
+    public async Task ProviderRemovedAfterAddAuthentication_FailsTheStart()
+    {
+        await using var app = BuildWithLateSettings(
+            before: new() { ["Auth:ApiKey:Enabled"] = "false" },
+            after: [],
+            removed: new() { ["Auth:Jwt:Providers:p:Authority"] = OtherAuthority, ["Auth:Jwt:Providers:p:Audiences:0"] = InProcessIssuer.Audience });
+
+        var use = () => app.UseYafHttp();
+
+        use.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Auth:Jwt:Providers*before AddAuthentication*")
+            .Which.Message.Should().NotContain(OtherAuthority).And.NotContain("Auth:Jwt:Authority");
+    }
+
+    // A key of the development issuer decides whether Bearer forwards to that issuer's scheme; one supplied later has no scheme.
+    [Fact]
+    [Control("S3")]
+    public async Task DevelopmentIssuerKeyAddedAfterAddAuthentication_FailsTheStart()
+    {
+        var key = Convert.ToBase64String(new byte[32]);
+        await using var app = BuildWithLateSettings(
+            before: new() { ["Auth:ApiKey:Enabled"] = "false" },
+            after: new()
+            {
+                ["Authentication:Schemes:Bearer:SigningKeys:0:Issuer"] = DevelopmentIssuer.Issuer,
+                ["Authentication:Schemes:Bearer:SigningKeys:0:Value"] = key,
+                ["Authentication:Schemes:Bearer:ValidAudiences:0"] = InProcessIssuer.Audience,
+            },
+            environment: Environments.Development);
+
+        var use = () => app.UseYafHttp();
+
+        use.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Authentication:Schemes:Bearer:SigningKeys*before AddAuthentication*")
+            .Which.Message.Should().NotContain(key).And.NotContain("Auth:Jwt:Providers");
+    }
+
+    // Configuration keys are case-insensitive, and so is the comparison of provider names.
+    [Fact]
+    public async Task ProvidersUnchanged_Starts()
+    {
+        await using var app = BuildWithLateSettings(
+            before: new() { ["Auth:Jwt:Providers:p:Authority"] = OtherAuthority, ["Auth:Jwt:Providers:p:Audiences:0"] = InProcessIssuer.Audience },
+            after: new() { ["Auth:Jwt:Providers:P:Audiences:0"] = InProcessIssuer.Audience });
+
+        app.UseYafHttp();
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        await start.Should().NotThrowAsync();
+        await app.StopAsync(TestContext.Current.CancellationToken);
+    }
+
     // A service in Production on a loopback port the system picks, with the in-process issuer's settings when it adds authentication.
     private static WebApplication Build(bool authentication, bool privilegeSource)
     {
@@ -166,12 +240,18 @@ public sealed class StartupTests
         return builder.Build();
     }
 
-    // A service with everything UseYafHttp requires, whose settings `before` are in its configuration when it adds authentication and
-    // whose settings `after` are added to it afterwards, as ConfigureAppConfiguration of a test host does. Unless `after` holds the
-    // authority, the in-process issuer's settings are there before.
-    private static WebApplication BuildWithLateSettings(Dictionary<string, string?> before, Dictionary<string, string?> after)
+    // A service with everything UseYafHttp requires, whose settings `before` and `removed` are in its configuration when it adds
+    // authentication, whose settings `removed` are taken out of it afterwards and whose settings `after` are then added to it, as
+    // ConfigureAppConfiguration of a test host does. Unless `after` holds the authority, the in-process issuer's settings are there before.
+    // The environment is changed after the builder chose to validate the services in Production, which these services would not pass.
+    private static WebApplication BuildWithLateSettings(
+        Dictionary<string, string?> before,
+        Dictionary<string, string?> after,
+        Dictionary<string, string?>? removed = null,
+        string environment = "Production")
     {
         var builder = NewBuilder();
+        builder.Environment.EnvironmentName = environment;
         if (!after.ContainsKey("Auth:Jwt:Authority"))
         {
             before["Auth:Jwt:Authority"] = InProcessIssuer.Authority;
@@ -179,7 +259,10 @@ public sealed class StartupTests
         }
 
         builder.Configuration.AddInMemoryCollection(before);
+        builder.Configuration.AddInMemoryCollection(removed ?? []);
+        var removable = builder.Configuration.Sources[^1];
         builder.AddYafHttp(static http => http.AddAuthentication());
+        builder.Configuration.Sources.Remove(removable);
         builder.Configuration.AddInMemoryCollection(after);
         builder.Services.AddSingleton<IPrivilegeSource>(new NoGrants())
             .AddSingleton<IApiKeyStore>(new NoKeys())

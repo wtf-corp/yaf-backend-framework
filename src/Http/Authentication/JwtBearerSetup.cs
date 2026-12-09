@@ -55,10 +55,10 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         var trusted = developmentIssuer?.IsTrusted == true;
         var apiKeys = builder.Configuration.GetValue<bool>(ApiKeyEnabled);
         var authentication = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
-        var providers = section.GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key).ToList();
+        var providers = ProviderNames(builder.Configuration);
         var topLevelSet = TopLevelSet(builder.Configuration);
         var bearerAlone = providers.Count == 0 && !trusted && !apiKeys;
-        var registration = new AuthenticationRegistration(bearerAlone ? null : topLevelSet, apiKeys);
+        var registration = new AuthenticationRegistration(bearerAlone ? null : topLevelSet, apiKeys, providers, developmentIssuer is not null);
         services.AddSingleton(registration);
         if (bearerAlone)
         {
@@ -108,6 +108,10 @@ internal sealed class JwtBearerSetup(IOptions<JwtAuthOptions> authOptions, IHost
         var section = configuration.GetSection(Section);
         return section[nameof(JwtAuthOptions.Authority)] is not null || section.GetSection(nameof(JwtAuthOptions.Audiences)).GetChildren().Any();
     }
+
+    /// <summary>The names of the providers under <c>Auth:Jwt:Providers</c> in <paramref name="configuration"/>.</summary>
+    public static List<string> ProviderNames(IConfiguration configuration) =>
+        [.. configuration.GetSection(Section).GetSection(nameof(JwtAuthOptions.Providers)).GetChildren().Select(provider => provider.Key)];
 
     public void Configure(JwtBearerOptions options) => Configure(Options.DefaultName, options);
 
