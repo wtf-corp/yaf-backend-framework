@@ -24,7 +24,7 @@ YAF is a set of libraries for .NET 11 and later for building backend services as
 | `03-results-and-errors.md` | Own `Result` type, error catalogues, generated codes, RFC 9457 mapping |
 | `04-application.md` | CQRS contracts, pipeline middleware, validation, the built-in dispatcher, unit of work, execution context, authorization model, process managers |
 | `05-persistence.md` | EF Core model, interceptors, repositories, tenant isolation with row-level security, field protection, audit trail, migrations |
-| `06-messaging.md` | Integration events, outbox, inbox, CloudEvents envelope, transport abstraction (in-memory, RabbitMQ, AWS SNS/SQS; Azure Service Bus later), conformance suite |
+| `06-messaging.md` | Integration events, outbox, inbox, CloudEvents envelope, transport abstraction (in-memory, RabbitMQ; AWS SNS/SQS and Azure Service Bus later), conformance suite |
 | `07-jobs-and-scheduling.md` | Jobs, delays, cron, heartbeats |
 | `08-http.md` | The endpoint styles (minimal APIs, controllers; FastEndpoints later) over one core, REST conventions, framework endpoints, OpenAPI, limits |
 | `09-security.md` | Security by design: tenets, threat model, authentication, authorization, cryptography, security events, verification |
@@ -32,7 +32,7 @@ YAF is a set of libraries for .NET 11 and later for building backend services as
 | `11-privacy-and-compliance.md` | Classification, redaction, retention, data subject requests, generated evidence, control catalogue, what must never be claimed |
 | `12-observability.md` | Logging, traces, metrics, health, resilience |
 | `13-ai.md` | Optional governed AI gateway (design of a package planned after 1.0) |
-| `14-dev-host-and-templates.md` | Aspire AppHost with PostgreSQL and RabbitMQ by default and LocalStack as the opt-in AWS provider, `dotnet new` templates |
+| `14-dev-host-and-templates.md` | Aspire AppHost with PostgreSQL and RabbitMQ by default (LocalStack, the opt-in AWS provider, after 1.0), `dotnet new` templates |
 | `15-testing.md` | Test levels, `YAF.Testing`, architecture rules, security test pack, gates |
 | `16-reference-sample.md` | The `conference` reference system and its concept coverage |
 | `17-ci-release-docs.md` | GitHub workflows, the factory gates and required checks, automatic versioning, release with provenance, documentation site |
@@ -76,7 +76,7 @@ The rules of the process are tool-neutral and live in the ADRs, `AGENTS.md` and 
 |---|---|
 | Namespace | `YAF.*` |
 | Target platform | .NET 11 and later. The first release targets `net11.0` only (C# 15). Each new .NET is added as a further target in a minor release; a target is dropped in the next major after its support ends (ADR-0003) |
-| Scope of 1.0 | One of each kind first: built-in dispatcher (no mediator adapters); in-memory, RabbitMQ and AWS SNS/SQS transports; minimal APIs and controllers; AWS storage and key adapters; the privacy mechanisms. Azure adapters, FastEndpoints, the privacy coordinator, the incident register and `YAF.AI` follow in later releases (`spec/18-build-plan.md` §6) |
+| Scope of 1.0 | Built-in dispatcher (no mediator adapters); in-memory and RabbitMQ transports; minimal APIs and controllers; the privacy mechanisms. AWS adapters (ADR-0043), Azure adapters, FastEndpoints, the privacy coordinator, the incident register and `YAF.AI` follow in later releases (`spec/18-build-plan.md` §6) |
 | Domain additions | Specifications and policies; process managers and a framework inbox; privacy-aware domain (classification, data subjects, retention, crypto-shredding, export/erasure); state machines, smart enumerations and four ready value objects |
 | Distribution | NuGet packages (one per building block and per vendor adapter) and `dotnet new` templates |
 | Reference system | A new neutral domain: conference catalogue and registrations |
@@ -92,5 +92,5 @@ The rules of the process are tool-neutral and live in the ADRs, `AGENTS.md` and 
 - **Third-party facts age.** Package names, versions, licences and API shapes mentioned here were collected in November 2026, partly from secondary sources. Take current stable versions from the feed and verify APIs against the libraries' own documentation; `spec/18-build-plan.md` §4 lists the points known to need a decision.
 - **Regulatory identifiers must be verified.** The clause references in `spec/11` were not all checked against official texts (some standards are paywalled; some regulations have been amended recently, including the AI Act's application dates). Publish only what has been verified.
 - **The framework supplies controls and evidence, not compliance.** See `spec/11` §9.
-- **LocalStack needs an account token.** The dev host and the templates therefore default to RabbitMQ, which needs no account; LocalStack is opt-in (`spec/14`).
+- **LocalStack needs an account token.** The dev host and the templates therefore default to RabbitMQ, which needs no account; LocalStack is opt-in and comes after 1.0 with the AWS adapters (`spec/14`, ADR-0043).
 - This specification deliberately contains no reference to any existing product it was derived from; the recreated repository must not either.

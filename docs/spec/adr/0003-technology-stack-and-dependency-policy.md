@@ -1,6 +1,6 @@
 # ADR-0003 — Technology stack and dependency policy
 
-> **Status** Accepted; row YAF.Testing superseded by ADR-0033; row YAF.Http extended by ADR-0035 and ADR-0037
+> **Status** Accepted; row YAF.Testing superseded by ADR-0033; row YAF.Http extended by ADR-0035 and ADR-0037; the AWS adapters of the first release superseded in part by ADR-0043
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 

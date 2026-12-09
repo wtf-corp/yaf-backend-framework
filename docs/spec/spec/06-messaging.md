@@ -160,7 +160,7 @@ builder.AddYafMessaging(m => m
     .UseInbox<CatalogDbContext>()
     .PublishEventsFrom(typeof(SessionPublishedV1).Assembly)
     .AddHandlersFrom<ApplicationModule>()
-    .UseTransportFromConfiguration());       // Messaging:Transport = InMemory | RabbitMq | AwsSqs
+    .UseTransportFromConfiguration());       // Messaging:Transport = InMemory | RabbitMq
 ```
 
 Each transport package registers itself under its name with keyed DI; `UseTransportFromConfiguration` resolves the configured key and fails at startup naming the missing package when it is not referenced.
@@ -169,7 +169,7 @@ Each transport package registers itself under its name with keyed DI; `UseTransp
 
 ### 6.1 Transport mapping
 
-The first release ships three transports: in-memory (in `YAF.Infrastructure`), RabbitMQ (`YAF.Messaging.RabbitMq`) and AWS SNS + SQS (`YAF.Messaging.AwsSqs`).
+The first release ships two transports: in-memory (in `YAF.Infrastructure`) and RabbitMQ (`YAF.Messaging.RabbitMq`). The AWS SNS + SQS column describes `YAF.Messaging.AwsSqs`, planned for a later release (below).
 
 | | In-memory | RabbitMQ | AWS SNS + SQS |
 |---|---|---|---|
@@ -186,7 +186,7 @@ The first release ships three transports: in-memory (in `YAF.Infrastructure`), R
 
 **Later release.** `YAF.Messaging.AzureServiceBus` (topics, subscriptions with SQL or correlation filters, `SessionId` as partition key, `MessageId` duplicate detection, `ScheduledEnqueueTime`, the built-in dead-letter queue) is planned and not part of 1.0. The contract, the capability flags (`Sessions` exists for it) and the conformance suite are written so that it, or an app's own transport, is added as a package without a breaking change.
 
-The AWS adapter uses the AWS SDK clients directly (not a higher-level messaging framework), so envelope, retries and settlement stay YAF's. Credentials come from the SDK's default chain; LocalStack is enabled by configuration (`Aws:LocalStack:Enabled`, endpoint) only when the environment is Development or Testing.
+**Later release.** `YAF.Messaging.AwsSqs` is planned and not part of 1.0. The AWS adapter uses the AWS SDK clients directly (not a higher-level messaging framework), so envelope, retries and settlement stay YAF's. Credentials come from the SDK's default chain; LocalStack is enabled by configuration (`Aws:LocalStack:Enabled`, endpoint) only when the environment is Development or Testing.
 
 The in-memory transport is a real implementation of the contract (delivery count, retry, dead-letter list, ordering), isolated per host instance, with test hooks `WaitForIdleAsync()` and `DeadLetters`.
 
@@ -206,5 +206,7 @@ On `ApplicationStopping`: readiness fails, subscriptions stop taking new message
 - Inbox: the same message delivered twice changes state once; handler failure leaves no inbox row; two handlers for one event are independent.
 - Envelope: golden-file test of the JSON; trace link from consumer span to producer span.
 - Identity on consume: the handler's `Actor` is the service's system principal and its `Initiator` is the publishing user; an envelope forged with another user's id gains none of that user's permissions; dispatching a `[UserScoped]` request from a handler is refused; a payload with a control character is dead-lettered unchanged.
-- Conformance suite green for in-memory and RabbitMQ on every run, and for SQS (LocalStack) when the LocalStack token is available to the run; otherwise that suite is reported as skipped, never as passed.
+- Conformance suite green for in-memory and RabbitMQ on every run.
 - Switching the sample between transports changes configuration only (a CI matrix job runs the sample's messaging tests per transport).
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): §6.1 ships the in-memory and RabbitMQ transports; `YAF.Messaging.AwsSqs` and its LocalStack run come after 1.0, as Azure Service Bus does (`18-build-plan.md` §6), and with them the SQS conformance run of §8.

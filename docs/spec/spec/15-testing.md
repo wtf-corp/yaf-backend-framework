@@ -123,7 +123,7 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 | `tests/<Package>.Tests` | Unit and component tests of the package |
 | `tests/Architecture.Tests` | Rules over all `src` assemblies; dependency allow-list; public API files present |
 | `tests/Analyzers.Tests` | Each analyzer and generator: compile snippets in memory, assert diagnostics and generated source |
-| `tests/Conformance.<Transport>.Tests` | Transport conformance per transport (`InMemory`, `RabbitMq`, `AwsSqs`) |
+| `tests/Conformance.<Transport>.Tests` | Transport conformance per transport (`InMemory`, `RabbitMq`; `AwsSqs` with its adapter, a later release) |
 | `tests/Http.Parity.Tests` | Same expectations against the two HTTP styles |
 | `tests/BreakIt.Tests` | Flips each safety default and asserts the guard trips (`09-security.md` §12) |
 | `tests/Templates.Tests` | Instantiates templates, builds and tests the output (category `Templates`, slower) |
@@ -136,7 +136,9 @@ Categories (traits) select what runs where: default (no Docker), `Docker`, `Brok
 
 - Pull request: build, all non-nightly tests, architecture rules, approved files in sync, line coverage reported per package with a gate of 85 % on `YAF.Core`, `YAF.Domain`, `YAF.Application` (generated code excluded).
 - Weekly: mutation testing on `YAF.Core`, `YAF.Domain`, `YAF.Application`; results published, not blocking; a falling score opens an issue.
-- Nightly and pre-release: end-to-end, every broker conformance suite, template matrix. Suites that need the LocalStack token (`Broker:AwsSqs`) run when the secret is present and are reported as skipped otherwise; a release requires that they ran.
+- Nightly and pre-release: end-to-end, every broker conformance suite, template matrix. Suites that need the LocalStack token (`Broker:AwsSqs`) come with `YAF.Messaging.AwsSqs` after 1.0.
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): the `AwsSqs` conformance project and the suites that need the LocalStack token come with `YAF.Messaging.AwsSqs` after 1.0 (`18-build-plan.md` §6); no 1.0 release waits for them.
 
 ## 8. Acceptance criteria
 

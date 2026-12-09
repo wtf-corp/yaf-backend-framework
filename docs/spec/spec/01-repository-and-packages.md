@@ -79,13 +79,9 @@ Analyzer ids are `YAF` + the number of the spec file of the area + a three-digit
 |---|---|
 | `YAF.Validation.FluentValidation` | FluentValidation validators as `IValidator<T>` |
 | `YAF.Messaging.RabbitMq` | Exchanges and quorum queues |
-| `YAF.Messaging.AwsSqs` | SNS topics + SQS queues |
-| `YAF.Storage.AwsS3` | `IObjectStore`, claim check store |
-| `YAF.Cryptography.AwsKms` | `IKeyProvider` for the key ring and per-subject keys |
-| `YAF.Persistence.EfCore.PostgreSql.AwsRds` | IAM authentication token provider for Npgsql |
 | `YAF.Http.Versioning` | `Asp.Versioning` behind the version-set abstraction of `YAF.Http` (header and media-type versioning, a document per version) |
 | `YAF.Markup.HtmlSanitizer` | An HTML sanitizer library as `IMarkupSanitizer`, for members marked `[Markup]` (`04-application.md`) |
-| `YAF.Aspire.Hosting` | AppHost extensions: PostgreSQL with migrator ordering, RabbitMQ, opt-in LocalStack, secret parameters |
+| `YAF.Aspire.Hosting` | AppHost extensions: PostgreSQL with migrator ordering, RabbitMQ, secret parameters |
 
 There are no dispatcher adapters. The built-in source-generated dispatcher is the only engine; an app that wants another one implements `IDispatcher` itself.
 
@@ -93,6 +89,10 @@ There are no dispatcher adapters. The built-in source-generated dispatcher is th
 
 | Package | Wraps |
 |---|---|
+| `YAF.Messaging.AwsSqs` | SNS topics + SQS queues; with it the opt-in LocalStack resource in `YAF.Aspire.Hosting` and the template option `--aws` |
+| `YAF.Storage.AwsS3` | `IObjectStore`, claim check store |
+| `YAF.Cryptography.AwsKms` | `IKeyProvider` for the key ring and per-subject keys |
+| `YAF.Persistence.EfCore.PostgreSql.AwsRds` | IAM authentication token provider for Npgsql |
 | `YAF.Messaging.AzureServiceBus` | Topics and subscriptions; with it the Service Bus emulator in `YAF.Aspire.Hosting` |
 | `YAF.Storage.AzureBlob` | `IObjectStore`, claim check store |
 | `YAF.Cryptography.AzureKeyVault` | `IKeyProvider` |
@@ -101,6 +101,8 @@ There are no dispatcher adapters. The built-in source-generated dispatcher is th
 | `YAF.AI` | Governed gateway over `Microsoft.Extensions.AI` (`13-ai.md`) |
 
 The transport, object-store, key-provider and endpoint contracts and their conformance suites are written in 1.0 so that each of these is an added package, not a breaking change.
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): the four AWS packages and the LocalStack resource of `YAF.Aspire.Hosting` move from §2.2 to §2.3.
 
 Rules:
 

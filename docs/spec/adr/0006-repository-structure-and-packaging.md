@@ -1,6 +1,6 @@
 # ADR-0006 — Repository structure and packaging
 
-> **Status** Accepted; the `InternalsVisibleTo` rule (decision, enforcement row, guidance line) superseded by ADR-0041
+> **Status** Accepted; the `InternalsVisibleTo` rule (decision, enforcement row, guidance line) superseded by ADR-0041; the AWS packages among the adapter packages superseded in part by ADR-0043
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 

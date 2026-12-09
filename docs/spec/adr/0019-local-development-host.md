@@ -1,6 +1,6 @@
 # ADR-0019 — Local development host
 
-> **Status** Accepted · **Date** 2026-11 · **Deciders** maintainers
+> **Status** Accepted; decision 4 (LocalStack) and what follows from it superseded in part by ADR-0043 · **Date** 2026-11 · **Deciders** maintainers
 
 ## Context
 
