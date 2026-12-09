@@ -77,7 +77,8 @@ internal sealed class AuditInterceptor(IYafDbContextServices services) : SaveCha
         context?.AddRange(pending.Select(change => change.Row));
     }
 
-    private static bool IsAudited(Type type) => type.IsDefined(typeof(AuditedAttribute), inherit: false)
+    // Whether a class is audited; ProtectionRegistration decides by it too, so that the two cannot drift (plan 0026, T2).
+    internal static bool IsAudited(Type type) => type.IsDefined(typeof(AuditedAttribute), inherit: false)
         || ((typeof(AggregateData).IsAssignableFrom(type) || typeof(OwnedEntityData).IsAssignableFrom(type))
             && !type.IsDefined(typeof(NotAuditedAttribute), inherit: false));
 
