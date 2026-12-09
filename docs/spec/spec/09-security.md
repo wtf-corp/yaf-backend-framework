@@ -102,6 +102,8 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 - Logs and traces carry the tenant id as an attribute (not as a metric dimension).
 - A tenant mismatch detected anywhere (`TenantInterceptor`, route-vs-context check, message for an unknown tenant) is a `tenant.violation` security event.
 
+> **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, decision log, the owner's option (a); Q1, confirmed in the owner's approving review of the plan; deviations 4 and 17). A message whose `yaftenant` is missing, malformed or the empty tenant id is dead-lettered and raises `tenant.violation`; no handler runs for it under any tenant. On a transport without `DeadLetter` its envelope is kept in `yaf_inbox_dead` with the empty tenant id, under the consumer runtime's standing elevation `inbox-dead-letter`, recorded once at start (`06-messaging.md` §6). No execution context may hold the empty tenant id, so no tenant scope can read, change or insert such a row. `TenantKey.For` comes with the first keys that need it, after M7's first plan (`18-build-plan.md` §2).
+
 ## 6. Cryptography
 
 | Use | Algorithm | Notes |
@@ -153,9 +155,12 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 | `config.insecure_flag` | A development-only switch is active |
 | `state.corrupt` | A memento could not be restored |
 | `outbox.parked`, `jobs.parked` | Delivery gave up |
+| `outbox.discarded` | An operator discarded a parked outbox row (warning; actor, reason, message id, type) |
 | `ai.*` | Reserved for the later `YAF.AI` package (`13-ai.md`) |
 
 Fields: id, time (UTC from `TimeProvider`), type, severity, tenant, actor, initiator, origin, client address (truncated per `Privacy:IpTruncation`), correlation id, trace id, outcome, resource, reason, data (classified, redacted).
+
+> **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, Q5, confirmed in the owner's approving review of the plan; deviation 8): the row `outbox.discarded` is added. It is the audit entry of a discarded outbox row (`06-messaging.md` §3.1).
 
 Incident support in 1.0 is the raw material: the security events above, the sinks, and a query API over security events and read audit (`11-privacy-and-compliance.md` §7). An incident register with reporting-deadline reminders (`IIncidentRegister`) is planned for a later release; reporting itself is a human process.
 

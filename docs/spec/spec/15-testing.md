@@ -76,6 +76,8 @@ A test project that calls `Approvals.Verify` sets `DeterministicSourcePaths` to 
 
 > **Amended 2026-12-07**, by the plan approved by the owner on 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log): the host generates a random 256-bit key for every key ring per test run, in place of "fixed test keys". Tests generate their keys; fixed values would be committed secrets.
 
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q10 (`specs/0027-messaging-core/plan.md`, decision log; deviation 11): `factory.Messaging` also has `DeliverAsync<T>(event, tenant, initiator, partitionKey)`, which hands an integration event to the host's subscriptions as a broker would, so a consumer is tested on its own host; `Redeliver` is `RedeliverAsync(messageId)`. `MessagingOperations.For(IServiceProvider)` gives the same operations for a host built without the factory. They reach the in-memory transport's internal hooks through a grant of internals (`06-messaging.md` §6.1). `TransportConformance` takes its transport, and how to reach the broker, from the deriving class, and starts no container itself.
+
 Shared fixtures: one container and one host per xUnit collection; tests isolate by **their own tenant** (`factory.NewTenant()`), not by cleaning the database. Tests of behaviour that is not tenant-scoped (cross-tenant elevation, cron fan-out, the relay and runners, the sealer, retention and partition drops) run in a collection of their own with its own database (`[Collection(YafCollections.Global)]`), so they cannot disturb, or be disturbed by, tenant-isolated tests.
 
 ## 4. Architecture rules (shipped, and applied to YAF itself, the sample and the templates)
@@ -109,6 +111,8 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 | `LogLeaks` | Sends requests with marked synthetic personal data and secrets; asserts none of the markers appear in any log record, span attribute or metric tag |
 | `Limits` | Oversized body, deep JSON, unknown member, huge page size |
 | `StartupGuards` | Starts the host in Production with each unsafe option and with each required extension point missing; asserts it refuses |
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q10 (`specs/0027-messaging-core/plan.md`, decision log; deviation 11): `AsyncIdentity` sends its refusal requests through an internal probe of `YAF.Infrastructure`, which runs work in the execution context the consumer runtime builds from an envelope; the sample needs no consumer that dispatches a `[UserScoped]` request. Its `[UserScoped]` case is skipped in a host that has no such request.
 
 > **Amended 2026-12-04**, by the plan approved on 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log, the planner's rows; deviation 14): the helper of `05-persistence.md` §4 is `RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` in this namespace. It queries the database, so it is asynchronous and carries the `Async` suffix.
 

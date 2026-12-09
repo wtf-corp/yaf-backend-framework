@@ -25,6 +25,8 @@ public sealed record SessionPublishedV1(Guid SessionId, string Title, DateTimeOf
 - Personal data in an integration event needs `[PersonalData]` on the member plus `[AllowPersonalData("reason")]` on the type; otherwise analyzer `YAF2003` fails the build. Prefer ids.
 - A contracts project has an approval test of its JSON schema per event (`contracts.approved/…json`), so a breaking change is visible in review.
 
+> **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, Q6, confirmed in the owner's approving review of the plan; deviations 10 and 14). The approval is one text file per contracts project, `contracts.approved.txt`, written by `ContractAssert.MatchesApproved(assemblies)` of `YAF.Testing` through `Approvals.Verify`: one ordered line per member, `<wire name> | <json name> | <json type> | required or optional | classification`. No JSON schema file per event. In the sample, `SessionPublishedV1.StartsAt` is `DateTimeOffset?`, since a session can be published without a schedule; the record above is an illustration.
+
 ## 3. Publishing: the outbox
 
 ```csharp
@@ -43,6 +45,8 @@ public sealed record PublishOptions(string? PartitionKey = null, DateTimeOffset?
 - `yaf_outbox` and `yaf_inbox` carry `tenant_id` and are under row-level security like any tenant-owned table (`05-persistence.md` §4). The relay works under the service's system principal with an audited standing elevation, because it reads rows of every tenant.
 - When the event type has classified members, the envelope's `data` is encrypted at rest in the row with key-ring purpose `messaging` and decrypted by the relay just before publishing. Published rows are removed after their retention (§3.1).
 
+> **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, Q5, confirmed in the owner's approving review of the plan; deviation 8): `yaf_outbox` also has the column `discarded_at`. Discarding a parked row through `IOutboxAdmin` sets it, and the audit entry of §3.1 is the security event `outbox.discarded` (`09-security.md` §8). A discarded row stays as evidence until its retention, is never published, no longer blocks its partition key and no longer degrades readiness.
+
 ### 3.1 The relay
 
 `OutboxRelay` (hosted service, one per context):
@@ -57,6 +61,8 @@ public sealed record PublishOptions(string? PartitionKey = null, DateTimeOffset?
 Wake-up: polling every `Outbox:PollInterval` (default 2 s), plus an immediate signal after a local commit, plus optional PostgreSQL `LISTEN/NOTIFY` (`yaf_outbox`) so other instances wake too. `LISTEN/NOTIFY` needs a session-mode connection: when the app's main connection string goes through a transaction-mode pooler, the relay listens on the direct one (`ConnectionStrings:<name>-direct`); without it the relay relies on polling alone, and says so in a startup log event. Change-data-capture is an extension point (`IOutboxSource`), not shipped.
 
 Metrics: `yaf.outbox.pending` (gauge), `yaf.outbox.lag` (age of the oldest unpublished row, seconds), `yaf.outbox.published`, `yaf.outbox.failed`, `yaf.outbox.parked`.
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q9 (`specs/0027-messaging-core/plan.md`, decision log; deviation 16): one outbox and one relay per host, not one per context, for the context the host's unit of work runs on. In the owner's words: "one host is one service with its own dbcontext; modularity is achieved by adding new services". `UseOutbox<TContext>` accepts only that context, because `Publish` writes its row in that unit of work's transaction; a second context with an outbox of its own is not supported. The relay works under `Principal.System("outbox-relay")` with one standing elevation of reason `outbox-relay`, and does not run in a migrator host. `LISTEN/NOTIFY`, the direct connection and the startup log line come with M7's second plan (`18-build-plan.md` §2).
 
 ## 4. Consuming: handlers and the inbox
 
@@ -116,6 +122,8 @@ CloudEvents 1.0, structured JSON mode, as the canonical form stored in the outbo
 - Payload protection: members classified `[SecretData]` are refused at publish (`YAF2004`); personal data allowed by attribute is sent as is (transport encryption is required: TLS-only endpoints, checked at startup outside Development).
 - **Claim check**: when the serialized envelope exceeds `Messaging:ClaimCheckThreshold` (default 200 KB) or the transport's `MaxMessageBytes`, `data` is stored through `IClaimCheckStore` (an `IObjectStore` bucket/prefix with lifecycle expiry) and replaced by `{"claimCheck": "<key>"}` with `datacontenttype: application/vnd.yaf.claim-check+json`.
 
+> **Amended 2026-12-09**, by the plan approved by the owner on 2026-12-09 (`specs/0027-messaging-core/plan.md`, deviation 15; Q1): until `YAF2004` comes with M10, the event registry refuses at host start an event type with a `[SecretData]` member, instead of at publish. `YAF2003` and `[AllowPersonalData]` also come with M10. Whether the claim check ships in 1.0 is an open question of M7's second plan (`18-build-plan.md` §2).
+
 ## 6. Transport abstraction
 
 ```csharp
@@ -157,6 +165,8 @@ builder.AddYafMessaging(m => m
 
 Each transport package registers itself under its name with keyed DI; `UseTransportFromConfiguration` resolves the configured key and fails at startup naming the missing package when it is not referenced.
 
+> **Amended 2026-12-09**, by the owner's option (a) of 2026-12-09 (`specs/0027-messaging-core/plan.md`, decision log; deviation 17): on a transport without `DeadLetter`, a message the runtime dead-letters is written to `yaf_inbox_dead` (at `Inbox:MaxDeliveries` or on poison). A message with a readable tenant is written in a scope of that tenant, with no elevation. A message with no readable tenant (an unreadable envelope, a missing or malformed `yaftenant`, the empty tenant id included) is stored with the empty tenant id (the all-zero UUID of `05-persistence.md` §6) under one standing elevation of the consumer runtime, `Principal.System("inbox-dead-letter")` with reason `inbox-dead-letter`, opened when the consumer starts and only on such a transport. It is written by a direct `INSERT` that does not pass `TenantInterceptor`; the column stays `NOT NULL` and the policy of `05-persistence.md` §4 is unchanged. No execution context may hold the empty tenant id, so such a row is visible only to an elevated scope. No handler runs for it, and `tenant.violation` is raised (`09-security.md` §5).
+
 ### 6.1 Transport mapping
 
 The first release ships three transports: in-memory (in `YAF.Infrastructure`), RabbitMQ (`YAF.Messaging.RabbitMq`) and AWS SNS + SQS (`YAF.Messaging.AwsSqs`).
@@ -179,6 +189,8 @@ The first release ships three transports: in-memory (in `YAF.Infrastructure`), R
 The AWS adapter uses the AWS SDK clients directly (not a higher-level messaging framework), so envelope, retries and settlement stay YAF's. Credentials come from the SDK's default chain; LocalStack is enabled by configuration (`Aws:LocalStack:Enabled`, endpoint) only when the environment is Development or Testing.
 
 The in-memory transport is a real implementation of the contract (delivery count, retry, dead-letter list, ordering), isolated per host instance, with test hooks `WaitForIdleAsync()` and `DeadLetters`.
+
+> **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q10 (`specs/0027-messaging-core/plan.md`, decision log; deviation 11): the in-memory transport's test hooks (`WaitForIdleAsync`, `DeadLetters`, reading what was published, delivering an event to the host, redelivering) are internal to `YAF.Infrastructure`, not public members of the transport. `YAF.Testing.Integration` reaches them through a grant of internals listed in ADR-0042 (plan 0027, T2) and offers them to tests as `factory.Messaging` (`15-testing.md` §3.2). Application code cannot name them. The transport is valid for tests and single-service runs.
 
 ### 6.2 Transport conformance suite
 
