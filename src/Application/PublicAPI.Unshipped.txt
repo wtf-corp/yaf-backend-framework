@@ -573,6 +573,8 @@ override YAF.Application.Messaging.PublishOptions.Equals(object? obj) -> bool
 override YAF.Application.Messaging.PublishOptions.GetHashCode() -> int
 override YAF.Application.Messaging.PublishOptions.ToString() -> string!
 static readonly YAF.Application.Messaging.MessagingErrors.Poison -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Messaging.OutboxErrors.NotFound -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Messaging.OutboxErrors.NotParked -> YAF.Core.Results.ErrorDescriptor!
 static YAF.Application.Messaging.MessageContext.operator !=(YAF.Application.Messaging.MessageContext? left, YAF.Application.Messaging.MessageContext? right) -> bool
 static YAF.Application.Messaging.MessageContext.operator ==(YAF.Application.Messaging.MessageContext? left, YAF.Application.Messaging.MessageContext? right) -> bool
 static YAF.Application.Messaging.PublishOptions.operator !=(YAF.Application.Messaging.PublishOptions? left, YAF.Application.Messaging.PublishOptions? right) -> bool
@@ -584,6 +586,9 @@ YAF.Application.Messaging.IIntegrationEventHandler<TEvent>
 YAF.Application.Messaging.IIntegrationEventHandler<TEvent>.HandleAsync(TEvent e, YAF.Application.Messaging.MessageContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
 YAF.Application.Messaging.IIntegrationEventPublisher
 YAF.Application.Messaging.IIntegrationEventPublisher.Publish<T>(T integrationEvent, YAF.Application.Messaging.PublishOptions? options = null) -> void
+YAF.Application.Messaging.IOutboxAdmin
+YAF.Application.Messaging.IOutboxAdmin.DiscardAsync(YAF.Core.Ids.MessageId messageId, string! reason, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Messaging.IOutboxAdmin.ReleaseAsync(YAF.Core.Ids.MessageId messageId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
 YAF.Application.Messaging.MessageContext
 YAF.Application.Messaging.MessageContext.<Clone>$() -> YAF.Application.Messaging.MessageContext!
 YAF.Application.Messaging.MessageContext.Consumer.get -> string!
@@ -602,6 +607,7 @@ YAF.Application.Messaging.MessageContext.PartitionKey.init -> void
 YAF.Application.Messaging.MessageContext.Type.get -> string!
 YAF.Application.Messaging.MessageContext.Type.init -> void
 YAF.Application.Messaging.MessagingErrors
+YAF.Application.Messaging.OutboxErrors
 YAF.Application.Messaging.PublishOptions
 YAF.Application.Messaging.PublishOptions.<Clone>$() -> YAF.Application.Messaging.PublishOptions!
 YAF.Application.Messaging.PublishOptions.Deconstruct(out string? PartitionKey, out System.DateTimeOffset? NotBefore, out string? DeduplicationId) -> void
