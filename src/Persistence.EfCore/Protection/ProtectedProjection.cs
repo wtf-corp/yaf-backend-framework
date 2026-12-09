@@ -16,7 +16,8 @@ namespace YAF.Persistence.EfCore.Protection;
 // array. Anything else is refused naming the member (fail closed): neither ciphertext nor a guess is put in a protected member. The Select
 // is analysed for every row type, also one with no [Protected] member, so that no member is filled with stored text (plan 0024, T11). The
 // object of a shared class that declares protected data has no tenant id: the query reads none for it, and it is unprotected with the empty
-// one (05 §6; plan 0024, T30).
+// one (05 §6; plan 0024, T30). A body that is a stored text, and a slot that constructs a value from one at any depth, are refused (plan 0026,
+// T5).
 internal sealed class ProtectedProjection<T>
 {
     private const string StoredSuffix = "Protected";
@@ -39,8 +40,20 @@ internal sealed class ProtectedProjection<T>
             .Where(property => property.IsDefined(typeof(ProtectedAttribute), inherit: true))];
         if (query.Expression is not MethodCallExpression { Method.Name: nameof(Queryable.Select) } select
             || select.Method.DeclaringType != typeof(Queryable)
-            || select.Arguments is not [var source, UnaryExpression { Operand: LambdaExpression { Parameters: [var parameter] } selector }]
-            || selector.Body is not (NewExpression or MemberInitExpression))
+            || select.Arguments is not [var source, UnaryExpression { Operand: LambdaExpression { Parameters: [var parameter] } selector }])
+        {
+            return marked.Count == 0 ? null : throw Unresolvable(marked[0], "the query does not end with a Select that constructs the row");
+        }
+
+        // A body that is a stored text, also through a conversion, would return it as the row (plan 0026, T5).
+        if (StoredText(Unconverted(selector.Body)) is var (whole, wholeProperty, _))
+        {
+            throw new NotSupportedException(
+                $"The Select returns the stored text {whole.Type.Name}.{wholeProperty.Name} as the whole row. A stored text is never returned: "
+                + "construct a row with a [Protected] member filled from it.");
+        }
+
+        if (selector.Body is not (NewExpression or MemberInitExpression))
         {
             return marked.Count == 0 ? null : throw Unresolvable(marked[0], "the query does not end with a Select that constructs the row");
         }
@@ -70,6 +83,12 @@ internal sealed class ProtectedProjection<T>
                 if (stored is not null)
                 {
                     throw Unresolvable(typeof(T), name, "it reads the stored text of a protected member but is not marked [Protected]");
+                }
+
+                // A construction in the slot, at any depth, would carry a stored text in a member nobody unprotects (plan 0026, T5).
+                if (NestedStoredText(value) is var (nestedData, nestedProperty))
+                {
+                    throw Unresolvable(typeof(T), name, $"it constructs a value from the stored text {nestedData.Name}.{nestedProperty.Name}");
                 }
 
                 continue;
@@ -184,6 +203,44 @@ internal sealed class ProtectedProjection<T>
         }
 
         return null;
+    }
+
+    // The data class and stored text property a construction reads among its arguments or assignments, at any depth; null when the value is
+    // no construction or reads none. A stored text wrapped in a call or an operator is not seen (UnprotectedQueryableExtensions, remarks).
+    private static (Type Data, PropertyInfo Property)? NestedStoredText(Expression value)
+    {
+        var parts = Unconverted(value) switch
+        {
+            NewExpression created => created.Arguments.AsEnumerable(),
+            MemberInitExpression init => init.Bindings.OfType<MemberAssignment>().Select(assignment => assignment.Expression)
+                .Prepend(init.NewExpression),
+            _ => Enumerable.Empty<Expression>(),
+        };
+        foreach (var part in parts)
+        {
+            if (StoredText(Unconverted(part)) is var (data, property, _))
+            {
+                return (data.Type, property);
+            }
+
+            if (NestedStoredText(part) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    // The value without the conversions around it.
+    private static Expression Unconverted(Expression value)
+    {
+        while (value is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs } conversion)
+        {
+            value = conversion.Operand;
+        }
+
+        return value;
     }
 
     private static NotSupportedException Unresolvable(PropertyInfo member, string reason)
