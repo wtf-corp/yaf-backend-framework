@@ -3,7 +3,7 @@ using YAF.Core.Ids;
 namespace YAF.Application.Context;
 
 /// <summary>What an entry point knows when it begins a scope, from which the scope's <see cref="IExecutionContext"/> is made.</summary>
-/// <param name="TenantId">The tenant the scope works for, if any.</param>
+/// <param name="TenantId">The tenant the scope works for, if any. Never the empty id, which stands for "no tenant".</param>
 /// <param name="Actor">The principal that acts.</param>
 /// <param name="Initiator">The user who started the operation, for asynchronous work; audit only.</param>
 /// <param name="CorrelationId">The id of the flow of work.</param>
@@ -12,6 +12,24 @@ public sealed record ExecutionContextSeed(TenantId? TenantId, Principal Actor, P
 {
     private static readonly IReadOnlySet<TenantId> s_noTenants = new HashSet<TenantId>().AsReadOnly();
 
+    /// <summary>Gets the tenant the scope works for, if any.</summary>
+    /// <exception cref="ArgumentException">The value is the empty tenant id.</exception>
+    public TenantId? TenantId { get; init => field = NotEmpty(value, nameof(TenantId)); } = NotEmpty(TenantId, nameof(TenantId));
+
     /// <summary>Gets the tenants whose data the scope may also read, when the entry point granted a widened read scope; empty by default.</summary>
-    public IReadOnlySet<TenantId> AdditionalTenants { get; init; } = s_noTenants;
+    /// <exception cref="ArgumentException">The set holds the empty tenant id.</exception>
+    public IReadOnlySet<TenantId> AdditionalTenants
+    {
+        get;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            field = value.Contains(Empty) ? throw new ArgumentException("The empty tenant id is no tenant.", nameof(AdditionalTenants)) : value;
+        }
+    } = s_noTenants;
+
+    private static TenantId Empty => Core.Ids.TenantId.From(Guid.Empty);
+
+    private static TenantId? NotEmpty(TenantId? tenant, string paramName) =>
+        tenant == Empty ? throw new ArgumentException("The empty tenant id is no tenant.", paramName) : tenant;
 }
