@@ -90,6 +90,10 @@ dotnet_diagnostic.CA1008.severity = none
 # CA1040: 03 §2 makes IErrorCatalog an empty marker interface. Owner's decision on #114, 2026-11-24.
 dotnet_diagnostic.CA1040.severity = none
 
+[src/Core/Messaging/IIntegrationEvent.cs]
+# CA1040: 06 §2 declares IIntegrationEvent as a marker interface; the attribute carries the wire name. Plan 0027 T3 (specs/0027-messaging-core/plan.md).
+dotnet_diagnostic.CA1040.severity = none
+
 [src/Core/Results/Error.cs]
 # CA1716: 03 §1 names the type Error (a Visual Basic keyword). Owner's decision on #114, 2026-11-24.
 dotnet_diagnostic.CA1716.severity = none

@@ -59,6 +59,17 @@ YAF.Core.Ids.UserId
 YAF.Core.Ids.UserId.Equals(YAF.Core.Ids.UserId other) -> bool
 YAF.Core.Ids.UserId.UserId() -> void
 YAF.Core.Ids.UserId.Value.get -> System.Guid
+YAF.Core.Messaging.IIntegrationEvent
+YAF.Core.Messaging.IntegrationEventAttribute
+YAF.Core.Messaging.IntegrationEventAttribute.IntegrationEventAttribute(string! name, int version) -> void
+YAF.Core.Messaging.IntegrationEventAttribute.Name.get -> string!
+YAF.Core.Messaging.IntegrationEventAttribute.OnParked.get -> YAF.Core.Messaging.OnParked
+YAF.Core.Messaging.IntegrationEventAttribute.OnParked.init -> void
+YAF.Core.Messaging.IntegrationEventAttribute.Version.get -> int
+YAF.Core.Messaging.IntegrationEventAttribute.WireName.get -> string!
+YAF.Core.Messaging.OnParked
+YAF.Core.Messaging.OnParked.Block = 0 -> YAF.Core.Messaging.OnParked
+YAF.Core.Messaging.OnParked.SkipAndContinue = 1 -> YAF.Core.Messaging.OnParked
 YAF.Core.Optional<T>
 YAF.Core.Optional<T>.Equals(YAF.Core.Optional<T> other) -> bool
 YAF.Core.Optional<T>.HasValue.get -> bool
