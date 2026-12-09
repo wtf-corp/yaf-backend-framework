@@ -123,6 +123,13 @@ YAF.Infrastructure.Messaging.Outbox.OutboxOptions.PollInterval.get -> System.Tim
 YAF.Infrastructure.Messaging.Outbox.OutboxOptions.PollInterval.set -> void
 YAF.Infrastructure.Messaging.Outbox.OutboxOptions.Retention.get -> System.TimeSpan
 YAF.Infrastructure.Messaging.Outbox.OutboxOptions.Retention.set -> void
+static YAF.Infrastructure.Messaging.YafMessagingExtensions.AddYafMessaging(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder, System.Action<YAF.Infrastructure.Messaging.YafMessagingBuilder!>! configure) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
+YAF.Infrastructure.Messaging.YafMessagingBuilder
+YAF.Infrastructure.Messaging.YafMessagingBuilder.AddHandlersFrom<TMarker>() -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
+YAF.Infrastructure.Messaging.YafMessagingBuilder.PublishEventsFrom(System.Reflection.Assembly! assembly) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
+YAF.Infrastructure.Messaging.YafMessagingBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+YAF.Infrastructure.Messaging.YafMessagingBuilder.UseTransportFromConfiguration() -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
+YAF.Infrastructure.Messaging.YafMessagingExtensions
 YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage
 YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.Consumer.get -> string!
 YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.DeadAt.get -> System.DateTimeOffset
