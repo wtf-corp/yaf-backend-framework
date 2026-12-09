@@ -1,10 +1,20 @@
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using YAF.Application.Context;
+using YAF.Core.Ids;
 using YAF.Persistence.EfCore.Audit;
+using YAF.Samples.Conference.Catalog.Application.Authorization;
+using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
+using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Testing;
 using YAF.Testing.Integration;
+using YAF.Testing.Integration.Auth;
 
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Audit;
 
@@ -21,18 +31,18 @@ public sealed class SealerStartTests
     {
         using var app = new CatalogApiHost();
         await app.InitializeAsync().ConfigureAwait(true);
+        var tenant = app.NewTenant();
+        var organiser = UserId.New();
+        app.Auth.User(organiser).InTenant(tenant).With(Capabilities.Sessions.All);
+        var session = await CreateSessionAsync(app, tenant, organiser).ConfigureAwait(true);
 
-        app.Clock.Advance(new AuditOptions().SealInterval);
-
-        // The last command of each sealer run counts the oldest unsealed row; once one ran, the run at start has ended.
+        // The sealer runs at start and then once per interval. A seal of the change made after the start means that a later run sealed it,
+        // so the start run had ended and would have logged its failure, or that the start run found the tables and sealed it.
         await Eventually.Async(
-                () =>
+                async () =>
                 {
-                    app.Logs.GetSnapshot().Should().Contain(
-                        record => record.Category == "Microsoft.EntityFrameworkCore.Database.Command"
-                            && record.Message.Contains("min(", StringComparison.OrdinalIgnoreCase)
-                            && record.Message.Contains("yaf_audit_seals", StringComparison.Ordinal));
-                    return Task.CompletedTask;
+                    app.Clock.Advance(new AuditOptions().SealInterval);
+                    (await SealsAsync(app, tenant, organiser, session).ConfigureAwait(true)).Should().BeGreaterThanOrEqualTo(1);
                 },
                 TimeSpan.FromSeconds(30),
                 _ct)
@@ -48,6 +58,27 @@ public sealed class SealerStartTests
         var initialize = async () => await app.InitializeAsync().ConfigureAwait(false);
 
         (await initialize.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(true)).WithMessage("*'missing' is missing*");
+    }
+
+    private async Task<SessionId> CreateSessionAsync(CatalogApiHost app, TenantId tenant, UserId organiser)
+    {
+        using var client = app.CreateClient().As(organiser, tenant);
+        using var created = await client.PostAsJsonAsync("/api/v1/sessions", new CreateSessionCommand("Audited", 30, "talk", 0m, "EUR"), _ct)
+            .ConfigureAwait(true);
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await created.Content.ReadFromJsonAsync<CreateSessionResponse>(_ct).ConfigureAwait(true))!.Id;
+    }
+
+    // The count of seals of the session's audit rows, as the tenant reads them with SQL under row-level security.
+    private async Task<int> SealsAsync(CatalogApiHost app, TenantId tenant, UserId organiser, SessionId session)
+    {
+        var seals = 0;
+        await app.SeedAsync(tenant, Principal.User(organiser), async services =>
+                seals = await services.GetRequiredService<CatalogDbContext>().Database
+                    .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM yaf_audit_seals s JOIN yaf_audit a ON a.id = s.audit_id AND a.occurred_at = s.occurred_at WHERE a.entity_id = {session.Value}")
+                    .SingleAsync(_ct).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        return seals;
     }
 
     // Points the migrator login at a database that does not exist; the login may not create one.
