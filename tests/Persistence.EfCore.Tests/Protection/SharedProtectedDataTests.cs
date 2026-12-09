@@ -119,6 +119,18 @@ public sealed class SharedProtectedDataTests
             .WithMessage($"*protected-data*{nameof(FeedData)}*{nameof(FeedCredentialData)}*tenant-owned*move its protected fields*");
     }
 
+    // Plan 0026, T1: the fourth shape of the graph rule, a declaring aggregate over a child with protected fields that neither declares
+    // protected data nor is tenant-owned.
+    [Fact]
+    public async Task Start_DeclaredRootWithUndeclaredProtectedChild_Fails()
+    {
+        var start = () => StartAsync<GraphContext<MirrorData>>(
+            (options, services) => new GraphContext<MirrorData>(options, services), new MirrorData { TokensRows = { new MirrorTokenData() } });
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .WithMessage($"*protected-data*{nameof(MirrorData)}*{nameof(MirrorTokenData)}*does not declare it*");
+    }
+
     [Fact]
     public async Task Start_SharedRootWithoutDeclarationOverDeclaredChild_Fails()
     {
@@ -366,6 +378,28 @@ internal sealed partial class FeedData : IFeedMemento;
 
 [MementoData]
 internal sealed partial class FeedCredentialData : IFeedCredentialMemento;
+
+internal interface IMirrorMemento : IAggregateMemento
+{
+    [PublicData]
+    string Name { get; set; }
+
+    IList<IMirrorTokenMemento> Tokens { get; }
+}
+
+internal interface IMirrorTokenMemento : IOwnedEntityMemento
+{
+    [SecretData]
+    string Token { get; set; }
+}
+
+// Declares protected data, over a child with a protected member that does not declare it and is not tenant-owned.
+[SharedAcrossTenants("test fixture", ProtectedData = true)]
+[MementoData]
+internal sealed partial class MirrorData : IMirrorMemento;
+
+[MementoData]
+internal sealed partial class MirrorTokenData : IMirrorTokenMemento;
 
 internal interface ICatalogueMemento : IAggregateMemento
 {
