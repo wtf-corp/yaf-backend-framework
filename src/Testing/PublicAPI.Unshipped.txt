@@ -65,6 +65,11 @@ YAF.Testing.InMemoryRepository<TAggregate, TId>.Stored.get -> System.Collections
 YAF.Testing.InMemoryRepository<TAggregate, TId>.UpdateAsync(TAggregate! aggregate, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Testing.LogAssert
 YAF.Testing.MementoAssert
+YAF.Testing.RecordingIntegrationEventPublisher
+YAF.Testing.RecordingIntegrationEventPublisher.Publish<T>(T integrationEvent, YAF.Application.Messaging.PublishOptions? options = null) -> void
+YAF.Testing.RecordingIntegrationEventPublisher.Published() -> System.Collections.Generic.IReadOnlyList<(YAF.Core.Messaging.IIntegrationEvent! Event, YAF.Application.Messaging.PublishOptions? Options)>!
+YAF.Testing.RecordingIntegrationEventPublisher.Published<T>() -> System.Collections.Generic.IReadOnlyList<T>!
+YAF.Testing.RecordingIntegrationEventPublisher.RecordingIntegrationEventPublisher(Microsoft.Extensions.Hosting.IHostEnvironment? environment = null) -> void
 YAF.Testing.ResultAssert
 YAF.Testing.StateMachineAssert
 YAF.Testing.SyntheticData
