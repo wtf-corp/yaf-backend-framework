@@ -160,6 +160,51 @@ public sealed class ExecutionContextTests
     }
 
     [Fact]
+    public void Seed_WithTheEmptyTenantId_Throws()
+    {
+        var empty = TenantId.From(Guid.Empty);
+
+        var created = () => new ExecutionContextSeed(empty, Principal.User(s_user), null, s_correlation, "http");
+        var copied = () => new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http") with { TenantId = empty };
+
+        created.Should().Throw<ArgumentException>().WithParameterName("TenantId");
+        copied.Should().Throw<ArgumentException>().WithParameterName("TenantId");
+    }
+
+    [Fact]
+    public void Seed_WithoutATenant_IsStillAllowed()
+    {
+        var seed = new ExecutionContextSeed(null, Principal.System("job:purge"), null, s_correlation, "job");
+        var copy = new ExecutionContextSeed(s_tenant, Principal.System("job:purge"), null, s_correlation, "job") with { TenantId = null };
+
+        seed.TenantId.Should().BeNull();
+        copy.TenantId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Seed_WithARealTenant_IsUnchanged()
+    {
+        var accessor = new ExecutionContextScope();
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http") with { TenantId = s_other };
+
+        using (accessor.Begin(seed))
+        {
+            seed.TenantId.Should().Be(s_other);
+            accessor.Current.TenantId.Should().Be(s_other);
+        }
+    }
+
+    [Fact]
+    public void AdditionalTenants_WithTheEmptyId_Throw()
+    {
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http");
+
+        var widened = () => seed with { AdditionalTenants = new HashSet<TenantId> { s_other, TenantId.From(Guid.Empty) } };
+
+        widened.Should().Throw<ArgumentException>().WithParameterName("AdditionalTenants");
+    }
+
+    [Fact]
     public void AddYafApplication_RegistersTheScopedAccessor()
     {
         using var provider = Build(new ServiceCollection());
