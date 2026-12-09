@@ -49,6 +49,10 @@ YAF.Core.Ids.ITypedId
 YAF.Core.Ids.ITypedId.Value.get -> System.Guid
 YAF.Core.Ids.ITypedId<TSelf>
 YAF.Core.Ids.ITypedId<TSelf>.From(System.Guid value) -> TSelf
+YAF.Core.Ids.MessageId
+YAF.Core.Ids.MessageId.Equals(YAF.Core.Ids.MessageId other) -> bool
+YAF.Core.Ids.MessageId.MessageId() -> void
+YAF.Core.Ids.MessageId.Value.get -> System.Guid
 YAF.Core.Ids.TenantId
 YAF.Core.Ids.TenantId.Equals(YAF.Core.Ids.TenantId other) -> bool
 YAF.Core.Ids.TenantId.TenantId() -> void
@@ -195,6 +199,8 @@ override YAF.Core.Ids.CorrelationId.GetHashCode() -> int
 override YAF.Core.Ids.CorrelationId.ToString() -> string!
 override YAF.Core.Ids.DataSubjectId.GetHashCode() -> int
 override YAF.Core.Ids.DataSubjectId.ToString() -> string!
+override YAF.Core.Ids.MessageId.GetHashCode() -> int
+override YAF.Core.Ids.MessageId.ToString() -> string!
 override YAF.Core.Ids.TenantId.GetHashCode() -> int
 override YAF.Core.Ids.TenantId.ToString() -> string!
 override YAF.Core.Ids.UserId.GetHashCode() -> int
@@ -225,6 +231,12 @@ static YAF.Core.Ids.DataSubjectId.Parse(string! s, System.IFormatProvider? provi
 static YAF.Core.Ids.DataSubjectId.TryParse(string? s, System.IFormatProvider? provider, out YAF.Core.Ids.DataSubjectId result) -> bool
 static YAF.Core.Ids.DataSubjectId.operator !=(YAF.Core.Ids.DataSubjectId left, YAF.Core.Ids.DataSubjectId right) -> bool
 static YAF.Core.Ids.DataSubjectId.operator ==(YAF.Core.Ids.DataSubjectId left, YAF.Core.Ids.DataSubjectId right) -> bool
+static YAF.Core.Ids.MessageId.From(System.Guid value) -> YAF.Core.Ids.MessageId
+static YAF.Core.Ids.MessageId.New() -> YAF.Core.Ids.MessageId
+static YAF.Core.Ids.MessageId.Parse(string! s, System.IFormatProvider? provider) -> YAF.Core.Ids.MessageId
+static YAF.Core.Ids.MessageId.TryParse(string? s, System.IFormatProvider? provider, out YAF.Core.Ids.MessageId result) -> bool
+static YAF.Core.Ids.MessageId.operator !=(YAF.Core.Ids.MessageId left, YAF.Core.Ids.MessageId right) -> bool
+static YAF.Core.Ids.MessageId.operator ==(YAF.Core.Ids.MessageId left, YAF.Core.Ids.MessageId right) -> bool
 static YAF.Core.Ids.TenantId.From(System.Guid value) -> YAF.Core.Ids.TenantId
 static YAF.Core.Ids.TenantId.New() -> YAF.Core.Ids.TenantId
 static YAF.Core.Ids.TenantId.Parse(string! s, System.IFormatProvider? provider) -> YAF.Core.Ids.TenantId
@@ -281,5 +293,6 @@ static readonly YAF.Core.Classification.YafTaxonomy.SensitivePersonal -> Microso
 static readonly YAF.Core.Results.CoreErrors.Uninitialised -> YAF.Core.Results.ErrorDescriptor!
 ~override YAF.Core.Ids.CorrelationId.Equals(object obj) -> bool
 ~override YAF.Core.Ids.DataSubjectId.Equals(object obj) -> bool
+~override YAF.Core.Ids.MessageId.Equals(object obj) -> bool
 ~override YAF.Core.Ids.TenantId.Equals(object obj) -> bool
 ~override YAF.Core.Ids.UserId.Equals(object obj) -> bool
