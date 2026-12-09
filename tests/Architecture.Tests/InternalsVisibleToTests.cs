@@ -5,7 +5,7 @@ namespace Architecture.Tests;
 
 // ADR-0041 decisions 1 and 2, "Enforcement": a YAF.* assembly grants its internals only to its own test project
 // (YAF.<Name> → <Name>.Tests) or to a grantee on the allow-list below, and every grant on the list exists.
-// The list is ADR-0041's table; a change to one is a change to the other (decision 4).
+// The list is ADR-0041's table with the rows ADR-0042 adds; a change to one is a change to the other (ADR-0041, decision 4).
 public sealed class InternalsVisibleToTests
 {
     private static readonly (string Package, string Grantee)[] s_allowList =
@@ -17,6 +17,8 @@ public sealed class InternalsVisibleToTests
         ("YAF.Application", "Infrastructure.Tests"),
         ("YAF.Persistence.EfCore", "Persistence.EfCore.PostgreSql.Tests"),
         ("YAF.Http", "YAF.Testing.Integration"),
+        ("YAF.Application", "YAF.Infrastructure"),
+        ("YAF.Infrastructure", "YAF.Testing.Integration"),
     ];
 
     [Fact]
@@ -26,7 +28,7 @@ public sealed class InternalsVisibleToTests
 
         grants.Should().NotBeEmpty();
         grants.Where(grant => grant.Grantee != OwnTestProject(grant.Package) && !s_allowList.Contains(grant))
-            .Select(grant => $"{grant.Package} grants its internals to {grant.Grantee}, which is neither its own test project nor on ADR-0041's allow-list")
+            .Select(grant => $"{grant.Package} grants its internals to {grant.Grantee}, which is neither its own test project nor on the allow-list of ADR-0041 and ADR-0042")
             .Should().BeEmpty();
     }
 
@@ -36,7 +38,7 @@ public sealed class InternalsVisibleToTests
         var grants = Grants();
 
         s_allowList.Where(entry => !grants.Contains(entry))
-            .Select(entry => $"ADR-0041 lists {entry.Package} → {entry.Grantee}, but {entry.Package} has no such InternalsVisibleTo")
+            .Select(entry => $"The allow-list of ADR-0041 and ADR-0042 lists {entry.Package} → {entry.Grantee}, but {entry.Package} has no such InternalsVisibleTo")
             .Should().BeEmpty();
     }
 

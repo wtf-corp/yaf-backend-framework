@@ -19,7 +19,8 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0004](0004-security-by-design.md) | **Security by design** |
 | [0005](0005-compliance-by-design.md) | **Compliance by design** |
 | [0006](0006-repository-structure-and-packaging.md) | Repository structure and NuGet packaging (`InternalsVisibleTo` rule superseded by 0041) |
-| [0041](0041-internals-visible-to-allow-list.md) | `InternalsVisibleTo` names the package's own test project or a grant on an explicit allow-list; supersedes the `InternalsVisibleTo` rule of 0006 (Proposed) |
+| [0041](0041-internals-visible-to-allow-list.md) | `InternalsVisibleTo` names the package's own test project or a grant on an explicit allow-list; supersedes the `InternalsVisibleTo` rule of 0006; allow-list extended by 0042 (Proposed) |
+| [0042](0042-internals-for-the-messaging-engines-and-their-test-hooks.md) | `YAF.Application` grants its internals to `YAF.Infrastructure` (the messaging engines) and `YAF.Infrastructure` to `YAF.Testing.Integration` (the test hooks); no grant is a security boundary; supersedes the allow-list of 0041 in part (Proposed) |
 
 ## Building blocks
 

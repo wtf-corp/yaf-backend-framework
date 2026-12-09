@@ -1,6 +1,6 @@
 # ADR-0041 — An allow-list of the `InternalsVisibleTo` grants of YAF's packages
 
-> **Status** Proposed
+> **Status** Proposed; allow-list (decision 2) extended by ADR-0042
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0006, the sentence "`InternalsVisibleTo` names only the package's own test project" of its decision (Packages), its enforcement row "`InternalsVisibleTo` test" and its guidance line "Do not add `InternalsVisibleTo` for anything but the package's own test project"; the rest of 0006 stands

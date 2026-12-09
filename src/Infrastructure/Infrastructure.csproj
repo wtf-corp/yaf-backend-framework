@@ -27,6 +27,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Infrastructure.Tests" />
+    <!-- The test factory and the security pack deliver events to a host, read what it published and run a request as a consumer would,
+         through the internal hooks of the in-memory transport and the consumer runtime (ADR-0042). -->
+    <InternalsVisibleTo Include="YAF.Testing.Integration" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />
