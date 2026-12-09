@@ -32,6 +32,9 @@
     <InternalsVisibleTo Include="YAF.Persistence.EfCore" />
     <!-- The partition maintenance begins the system principal's scope before it writes the audit checkpoints (04 §7; plan 0023, T49). -->
     <InternalsVisibleTo Include="YAF.Persistence.EfCore.PostgreSql" />
+    <!-- The consumer runtime and the outbox relay, and from M8 the job runner and the cron trigger, begin the scopes of asynchronous work and
+         run the reduced pipeline (04 §6–7; ADR-0042). -->
+    <InternalsVisibleTo Include="YAF.Infrastructure" />
   </ItemGroup>
 
   <Import Project="../Core/buildTransitive/YAF.Core.props" />
