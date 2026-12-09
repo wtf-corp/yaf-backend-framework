@@ -1,5 +1,88 @@
 #nullable enable
+override YAF.Infrastructure.Messaging.Transports.Settlement.GetHashCode() -> int
+static YAF.Infrastructure.Messaging.Transports.Settlement.Ack.get -> YAF.Infrastructure.Messaging.Transports.Settlement
+static YAF.Infrastructure.Messaging.Transports.Settlement.DeadLetter(string! reason) -> YAF.Infrastructure.Messaging.Transports.Settlement
+static YAF.Infrastructure.Messaging.Transports.Settlement.operator !=(YAF.Infrastructure.Messaging.Transports.Settlement left, YAF.Infrastructure.Messaging.Transports.Settlement right) -> bool
+static YAF.Infrastructure.Messaging.Transports.Settlement.operator ==(YAF.Infrastructure.Messaging.Transports.Settlement left, YAF.Infrastructure.Messaging.Transports.Settlement right) -> bool
+static YAF.Infrastructure.Messaging.Transports.Settlement.Retry.get -> YAF.Infrastructure.Messaging.Transports.Settlement
 static YAF.Infrastructure.YafInfrastructureServiceCollectionExtensions.AddYafInfrastructure(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+virtual YAF.Infrastructure.Messaging.Transports.MessageHandler.Invoke(YAF.Infrastructure.Messaging.Transports.IncomingMessage! message, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Messaging.Transports.Settlement>
+YAF.Infrastructure.Messaging.Transports.IMessageTransport
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.Capabilities.get -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.CheckHealthAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult>
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.EnsureTopologyAsync(YAF.Infrastructure.Messaging.Transports.TopologyMode mode, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Messaging.Transports.TopologyReport!>
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.Name.get -> string!
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.PublishAsync(YAF.Infrastructure.Messaging.Transports.OutgoingMessage! message, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.PublishBatchAsync(System.Collections.Generic.IReadOnlyList<YAF.Infrastructure.Messaging.Transports.OutgoingMessage!>! messages, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Messaging.Transports.IMessageTransport.Subscribe(YAF.Infrastructure.Messaging.Transports.SubscriptionSpec! spec, YAF.Infrastructure.Messaging.Transports.MessageHandler! onMessage) -> System.IAsyncDisposable!
+YAF.Infrastructure.Messaging.Transports.IncomingMessage
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.Body.get -> System.ReadOnlyMemory<byte>
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.ContentType.get -> string!
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.ContentType.init -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.DeduplicationId.get -> string?
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.DeduplicationId.init -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.DeliveryCount.get -> int
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.EnqueuedAt.get -> System.DateTimeOffset
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.Headers.init -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.Id.get -> string!
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.IncomingMessage(string! id, string! type, System.ReadOnlyMemory<byte> body, int deliveryCount, System.DateTimeOffset enqueuedAt) -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.NativeHandle.get -> object?
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.NativeHandle.init -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.NotBefore.get -> System.DateTimeOffset?
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.NotBefore.init -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.PartitionKey.get -> string?
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.PartitionKey.init -> void
+YAF.Infrastructure.Messaging.Transports.IncomingMessage.Type.get -> string!
+YAF.Infrastructure.Messaging.Transports.MessageHandler
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.Body.get -> System.ReadOnlyMemory<byte>
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.ContentType.get -> string!
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.ContentType.init -> void
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.DeduplicationId.get -> string?
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.DeduplicationId.init -> void
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.Headers.init -> void
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.Id.get -> string!
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.NotBefore.get -> System.DateTimeOffset?
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.NotBefore.init -> void
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.OutgoingMessage(string! id, string! type, System.ReadOnlyMemory<byte> body) -> void
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.PartitionKey.get -> string?
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.PartitionKey.init -> void
+YAF.Infrastructure.Messaging.Transports.OutgoingMessage.Type.get -> string!
+YAF.Infrastructure.Messaging.Transports.Settlement
+YAF.Infrastructure.Messaging.Transports.Settlement.Equals(YAF.Infrastructure.Messaging.Transports.Settlement other) -> bool
+YAF.Infrastructure.Messaging.Transports.Settlement.Kind.get -> YAF.Infrastructure.Messaging.Transports.SettlementKind
+YAF.Infrastructure.Messaging.Transports.Settlement.Reason.get -> string?
+YAF.Infrastructure.Messaging.Transports.Settlement.Settlement() -> void
+YAF.Infrastructure.Messaging.Transports.SettlementKind
+YAF.Infrastructure.Messaging.Transports.SettlementKind.Ack = 0 -> YAF.Infrastructure.Messaging.Transports.SettlementKind
+YAF.Infrastructure.Messaging.Transports.SettlementKind.DeadLetter = 2 -> YAF.Infrastructure.Messaging.Transports.SettlementKind
+YAF.Infrastructure.Messaging.Transports.SettlementKind.Retry = 1 -> YAF.Infrastructure.Messaging.Transports.SettlementKind
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.MaxConcurrency.get -> int
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Ordered.get -> bool
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Queue.get -> string!
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.SubscriptionSpec(string! queue, System.Collections.Generic.IReadOnlyList<string!>! topics, System.Collections.Generic.IReadOnlyList<string!>! types, int maxConcurrency, bool ordered) -> void
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Topics.get -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Types.get -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Infrastructure.Messaging.Transports.TopologyMode
+YAF.Infrastructure.Messaging.Transports.TopologyMode.None = 2 -> YAF.Infrastructure.Messaging.Transports.TopologyMode
+YAF.Infrastructure.Messaging.Transports.TopologyMode.Provision = 1 -> YAF.Infrastructure.Messaging.Transports.TopologyMode
+YAF.Infrastructure.Messaging.Transports.TopologyMode.Validate = 0 -> YAF.Infrastructure.Messaging.Transports.TopologyMode
+YAF.Infrastructure.Messaging.Transports.TopologyReport
+YAF.Infrastructure.Messaging.Transports.TopologyReport.IsComplete.get -> bool
+YAF.Infrastructure.Messaging.Transports.TopologyReport.Missing.get -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Infrastructure.Messaging.Transports.TopologyReport.TopologyReport(System.Collections.Generic.IReadOnlyList<string!>! missing) -> void
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.Batching = 16 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.DeadLetter = 32 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.Deduplication = 2 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.LongDelay = 8 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.NativeDelay = 4 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.None = 0 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.Ordering = 1 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+YAF.Infrastructure.Messaging.Transports.TransportCapabilities.Sessions = 64 -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
 YAF.Infrastructure.YafInfrastructureServiceCollectionExtensions
 static YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions.AddYafRedaction(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 YAF.Infrastructure.Redaction.RedactionOptions
@@ -45,3 +128,5 @@ YAF.Infrastructure.Cryptography.EncryptionOptions.SubjectKeyCacheSeconds.get -> 
 YAF.Infrastructure.Cryptography.EncryptionOptions.SubjectKeyCacheSeconds.set -> void
 YAF.Infrastructure.Cryptography.YafEncryptionServiceCollectionExtensions
 static YAF.Infrastructure.Cryptography.YafEncryptionServiceCollectionExtensions.AddYafEncryption(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+~override YAF.Infrastructure.Messaging.Transports.Settlement.Equals(object obj) -> bool
+~override YAF.Infrastructure.Messaging.Transports.Settlement.ToString() -> string
