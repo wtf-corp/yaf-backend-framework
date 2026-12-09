@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Security.Protection;
@@ -61,10 +62,23 @@ internal static class RequiredExtensionPoints
         }
 
         // Read as JwtBearerSetup read it, not through the options, whose validation the host's start runs and reports with every failure.
+        var configuration = services.GetRequiredService<IConfiguration>();
         List<string> changed = [];
-        if (registration.TopLevel is { } topLevel && JwtBearerSetup.TopLevelSet(services.GetRequiredService<IConfiguration>()) != topLevel)
+        if (registration.TopLevel is { } topLevel && JwtBearerSetup.TopLevelSet(configuration) != topLevel)
         {
             changed.Add("Auth:Jwt:Authority or Auth:Jwt:Audiences");
+        }
+
+        // Each provider has a scheme of its own, and any provider makes Bearer a policy scheme; names compare as configuration keys do.
+        if (!JwtBearerSetup.ProviderNames(configuration).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(registration.Providers))
+        {
+            changed.Add("Auth:Jwt:Providers");
+        }
+
+        // Whether a key is configured, not whether it is trusted: a key supplied late outside Development fails here, as it would anyway.
+        if ((DevelopmentIssuer.Read(configuration, services.GetRequiredService<IHostEnvironment>()) is not null) != registration.DevelopmentIssuer)
+        {
+            changed.Add("Authentication:Schemes:Bearer:SigningKeys");
         }
 
         if (services.GetRequiredService<IOptions<ApiKeyAuthOptions>>().Value.Enabled != registration.ApiKeys)

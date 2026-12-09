@@ -161,7 +161,8 @@ public static class YafHttpExtensions
     /// <exception cref="InvalidOperationException">Authentication was not added, no <see cref="YAF.Application.Authorization.IPrivilegeSource"/>
     /// is registered, or <c>Auth:ApiKey:Enabled</c> is <see langword="true"/> and no <see cref="IApiKeyStore"/> or no
     /// <see cref="YAF.Application.Security.Protection.IKeyRing"/> is registered (<c>09</c> §3); the message names each one that is missing.
-    /// Or <c>Auth:Jwt:Authority</c>, <c>Auth:Jwt:Audiences</c> or <c>Auth:ApiKey:Enabled</c> changed after
+    /// Or <c>Auth:Jwt:Authority</c>, <c>Auth:Jwt:Audiences</c>, <c>Auth:Jwt:Providers</c>, <c>Authentication:Schemes:Bearer:SigningKeys</c>
+    /// or <c>Auth:ApiKey:Enabled</c> changed after
     /// <see cref="YafHttpBuilder.AddAuthentication"/> read them to choose the schemes; the message names the key. The service does not start.</exception>
     public static IApplicationBuilder UseYafHttp(this IApplicationBuilder app)
     {
