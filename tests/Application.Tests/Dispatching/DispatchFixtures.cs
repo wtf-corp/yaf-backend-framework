@@ -36,6 +36,8 @@ internal sealed class DispatchingRegistry : IHandlerRegistry
 
     public IReadOnlyCollection<Type> HandledRequests { get; } = [typeof(PingCommand), typeof(PingQuery), typeof(CountQuery)];
 
+    public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; } = [];
+
     public void Register(IServiceCollection services)
     {
         services.AddScoped(_ => new CallLog());

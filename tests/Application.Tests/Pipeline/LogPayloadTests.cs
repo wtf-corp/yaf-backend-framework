@@ -173,6 +173,8 @@ public sealed class LogPayloadTests : IDisposable
 
         public IReadOnlyCollection<Type> HandledRequests => DeclaredRequests;
 
+        public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; } = [];
+
         public void Register(IServiceCollection services) => services
             .AddSingleton<IStreamQueryHandler<WatchRoomQuery, string>>(new NameHandler())
             .AddSingleton<IStreamQueryHandler<WatchSpeakerQuery, string>>(new NameHandler());

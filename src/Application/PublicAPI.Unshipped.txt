@@ -64,10 +64,17 @@ static YAF.Application.YafApplicationServiceCollectionExtensions.AddYafApplicati
 YAF.Application.Registration.IHandlerRegistry
 YAF.Application.Registration.IHandlerRegistry.DeclaredRequests.get -> System.Collections.Generic.IReadOnlyCollection<System.Type!>!
 YAF.Application.Registration.IHandlerRegistry.HandledRequests.get -> System.Collections.Generic.IReadOnlyCollection<System.Type!>!
+YAF.Application.Registration.IHandlerRegistry.IntegrationEventHandlers.get -> System.Collections.Generic.IReadOnlyCollection<YAF.Application.Registration.IntegrationEventHandlerRegistration!>!
 YAF.Application.Registration.IHandlerRegistry.Register(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 YAF.Application.Registration.IHandlerRegistry.TryPublish(YAF.Domain.Events.IDomainEvent! domainEvent, YAF.Application.Registration.IRequestRunner! runner, System.Threading.CancellationToken ct, out System.Threading.Tasks.ValueTask<YAF.Core.Results.Result> result) -> bool
 YAF.Application.Registration.IHandlerRegistry.TrySend<TResult>(YAF.Application.IRequest<TResult>! request, YAF.Application.Registration.IRequestRunner! runner, System.Threading.CancellationToken ct, out System.Threading.Tasks.ValueTask<TResult> result) -> bool
 YAF.Application.Registration.IHandlerRegistry.TryStream<TItem>(YAF.Application.IStreamQuery<TItem>! query, YAF.Application.Registration.IRequestRunner! runner, System.Threading.CancellationToken ct, out System.Collections.Generic.IAsyncEnumerable<TItem>! items) -> bool
+YAF.Application.Registration.IntegrationEventHandlerRegistration
+YAF.Application.Registration.IntegrationEventHandlerRegistration.Consumer.get -> string!
+YAF.Application.Registration.IntegrationEventHandlerRegistration.EventType.get -> System.Type!
+YAF.Application.Registration.IntegrationEventHandlerRegistration.HandlerType.get -> System.Type!
+YAF.Application.Registration.IntegrationEventHandlerRegistration.InvokeAsync(System.IServiceProvider! scope, object! integrationEvent, YAF.Application.Messaging.MessageContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+static YAF.Application.Registration.IntegrationEventHandlerRegistration.Create<TEvent, THandler>(string! consumer) -> YAF.Application.Registration.IntegrationEventHandlerRegistration!
 YAF.Application.Registration.IRequestRunner
 YAF.Application.Registration.IRequestRunner.PublishAsync<TEvent>(TEvent domainEvent, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
 YAF.Application.Registration.IRequestRunner.SendAsync<TRequest, TResult>(TRequest request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>

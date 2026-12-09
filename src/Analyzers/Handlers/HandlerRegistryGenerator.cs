@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace YAF.Analyzers.Handlers;
@@ -9,10 +10,12 @@ namespace YAF.Analyzers.Handlers;
 /// Emits, in a compilation that declares a request or has a handler or validator, the assembly's <c>[assembly: YafHandlers(…)]</c> and
 /// the file-local <c>YAF.Generated.YafHandlerRegistry</c> it names (04 §2, §5): the declared and the handled request types, the
 /// registration of every request handler, stream query handler, domain event handler and validator as a scoped service, and a switch on
-/// the runtime type of a request, stream query or domain event to the <c>IRequestRunner</c> call with its static types. A type the
+/// the runtime type of a request, stream query or domain event to the <c>IRequestRunner</c> call with its static types. Every integration
+/// event handler is registered as a scoped service of its own type and listed once per event type it handles, with its consumer name
+/// (<c>[Consumer]</c>, or its type name; 06 §4) and a typed invoker. A type the
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
 /// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
-/// domain event handler of an event the registry can name, and a handler or validator that is a struct (which <c>AddScoped</c> refuses):
+/// domain or integration event handler of an event the registry can name, and a handler or validator that is a struct (which <c>AddScoped</c> refuses):
 /// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
 /// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
 /// file-local, the registry is reached only through the attribute and is invisible to every other assembly, so that a friend assembly with
@@ -53,7 +56,8 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                 {
                     "YAF.Application.Validation.IValidator`1" =>
                         new Entry(Kind.Unnamed, type.ToDisplayString(), contract.TypeArguments[0].ToDisplayString(s_typeFormat), null, 0),
-                    "YAF.Application.IDomainEventHandler`1" when !type.IsGenericType && RegistryNaming.CanNameAll(contract.TypeArguments, compilation) =>
+                    "YAF.Application.IDomainEventHandler`1" or "YAF.Application.Messaging.IIntegrationEventHandler`1"
+                        when !type.IsGenericType && RegistryNaming.CanNameAll(contract.TypeArguments, compilation) =>
                         new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0),
                     _ => null,
                 })
@@ -76,7 +80,8 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                     entries.Add(new Entry(Kind.Declared, name, name, null, 0));
                     break;
                 case "YAF.Application.IRequestHandler`2" or "YAF.Application.IStreamQueryHandler`2" or "YAF.Application.IDomainEventHandler`1"
-                    or "YAF.Application.Validation.IValidator`1" when type.TypeKind == TypeKind.Struct:
+                    or "YAF.Application.Messaging.IIntegrationEventHandler`1" or "YAF.Application.Validation.IValidator`1"
+                    when type.TypeKind == TypeKind.Struct:
                     entries.Add(new Entry(Kind.StructHandler, type.ToDisplayString(), string.Empty, null, 0));
                     break;
                 case "YAF.Application.IRequestHandler`2" when named:
@@ -88,6 +93,9 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                 case "YAF.Application.IDomainEventHandler`1" when named:
                     entries.Add(new Entry(Kind.Event, name, arguments[0], null, depth));
                     break;
+                case "YAF.Application.Messaging.IIntegrationEventHandler`1" when named:
+                    entries.Add(new Entry(Kind.IntegrationEvent, name, arguments[0], ConsumerName(type), 0));
+                    break;
                 case "YAF.Application.Validation.IValidator`1" when named:
                     entries.Add(new Entry(Kind.Validator, name, arguments[0], null, 0));
                     break;
@@ -98,6 +106,13 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
     }
 
     private static string Contract(INamedTypeSymbol contract) => contract.ContainingNamespace.ToDisplayString() + "." + contract.MetadataName;
+
+    // The name in [Consumer] on the handler itself (the attribute is not inherited), or the handler's type name (06 §4).
+    private static string ConsumerName(INamedTypeSymbol type) =>
+        type.GetAttributes()
+            .Where(attribute => attribute.AttributeClass?.ToDisplayString() == "YAF.Application.Messaging.ConsumerAttribute")
+            .Select(attribute => attribute.ConstructorArguments.FirstOrDefault().Value as string)
+            .FirstOrDefault() ?? type.Name;
 
     // How many base types a request or event has, so that the switch tests a derived type before its base (no case subsumes a later one).
     private static int Depth(ITypeSymbol? type)
@@ -122,7 +137,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         }
 
         var register = new StringBuilder();
-        foreach (var entry in entries.Where(entry => entry.Kind != Kind.Declared))
+        foreach (var entry in entries.Where(entry => entry.Kind is not (Kind.Declared or Kind.IntegrationEvent)))
         {
             var service = entry.Kind switch
             {
@@ -135,6 +150,18 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                 .Append(service).Append(", ").Append(entry.Type).AppendLine(">(services);");
         }
 
+        // An integration event handler is registered once as its own type, whatever the number of events it handles: the invoker of each
+        // registration resolves it by that type, so that two handlers of one event are both found.
+        var integrationEventHandlers = entries.Where(entry => entry.Kind == Kind.IntegrationEvent).ToList();
+        foreach (var handler in integrationEventHandlers.Select(entry => entry.Type).Distinct())
+        {
+            register.Append("            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<")
+                .Append(handler).AppendLine(">(services);");
+        }
+
+        var integrationEventRegistrations = string.Join(", ", integrationEventHandlers.Select(entry =>
+            $"global::YAF.Application.Registration.IntegrationEventHandlerRegistration.Create<{entry.Target}, {entry.Type}>({SymbolDisplay.FormatLiteral(entry.Result!, quote: true)})"));
+
         // A validator the registry cannot name, of a request it handles, fails the registration instead of being left out (fail closed).
         var handled = entries.Where(entry => entry.Kind is Kind.Request or Kind.Stream).Select(entry => entry.Target).ToList();
         var unnamed = found.Where(entry => entry.Kind == Kind.Unnamed && handled.Contains(entry.Target)).Select(entry => entry.Type).Distinct().ToList();
@@ -143,7 +170,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         var refusals = new[]
             {
                 Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
-                Refusal("name these domain event handlers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
+                Refusal("name these event handlers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
                 Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
             }
             .Where(refusal => refusal is not null).ToList();
@@ -167,6 +194,9 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
                     public global::System.Collections.Generic.IReadOnlyCollection<global::System.Type> HandledRequests { get; } =
                         new global::System.Type[] { {{TypeList(entries, Kind.Request, Kind.Stream)}} };
+
+                    public global::System.Collections.Generic.IReadOnlyCollection<global::YAF.Application.Registration.IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; } =
+                        new global::YAF.Application.Registration.IntegrationEventHandlerRegistration[] { {{integrationEventRegistrations}} };
 
                     public void Register(global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                     {
@@ -239,6 +269,9 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         Request,
         Stream,
         Event,
+
+        // An integration event handler: Target is the event, Result the consumer name.
+        IntegrationEvent,
         Validator,
 
         // A validator the registry cannot name: Type is its name for the message, Target the request it validates.
