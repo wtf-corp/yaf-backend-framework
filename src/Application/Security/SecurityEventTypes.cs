@@ -47,4 +47,10 @@ public static class SecurityEventTypes
 
     /// <summary><c>audit.partition_dropped</c>: the retention job dropped an expired audit partition after its checkpoint.</summary>
     public const string AuditPartitionDropped = "audit.partition_dropped";
+
+    /// <summary><c>outbox.parked</c>: the relay gave up on an outbox row after its last attempt.</summary>
+    public const string OutboxParked = "outbox.parked";
+
+    /// <summary><c>outbox.discarded</c>: an operator discarded a parked outbox row (warning; actor, reason, message id, type).</summary>
+    public const string OutboxDiscarded = "outbox.discarded";
 }

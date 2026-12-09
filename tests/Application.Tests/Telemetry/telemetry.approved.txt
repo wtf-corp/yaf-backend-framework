@@ -1,5 +1,6 @@
 source YAF.Application
 source YAF.Persistence.EfCore
+source YAF.Infrastructure.Messaging
 meter YAF.Application
 meter YAF.Persistence.EfCore
 meter YAF.Infrastructure
@@ -7,6 +8,8 @@ span yaf.request
 span yaf.uow
 span yaf.domain_event
 span yaf.audit.seal
+span send
+span process
 metric yaf.request.duration histogram s
 metric yaf.authz.decisions counter -
 metric yaf.security.events counter -
@@ -17,6 +20,15 @@ metric yaf.audit.unsealed gauge -
 metric yaf.audit.seal.lag gauge s
 metric yaf.audit.chain.verified counter -
 metric yaf.audit.chain.broken counter -
+metric yaf.outbox.pending gauge -
+metric yaf.outbox.lag gauge s
+metric yaf.outbox.published counter -
+metric yaf.outbox.failed counter -
+metric yaf.outbox.parked counter -
+metric yaf.inbox.duplicates counter -
+metric yaf.messaging.process.duration histogram s
+metric yaf.messaging.ignored counter -
+metric yaf.messaging.dead_lettered counter -
 log 1001 Handling
 log 1002 Handled
 log 1003 Failed
@@ -47,3 +59,11 @@ log 5001 RedactionKeyGenerated
 log 5002 ConfigurationFingerprint
 log 5003 EffectiveOptions
 log 5004 EphemeralKeyGenerated
+log 5005 OutboxRelayStarted
+log 5006 OutboxPublishFailed
+log 5007 OutboxRowParked
+log 5008 OutboxRelayFailed
+log 5009 MessageIgnored
+log 5010 MessageDeadLettered
+log 5011 MessageHandlerFailed
+log 5012 TopologyChecked

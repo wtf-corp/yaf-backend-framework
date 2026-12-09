@@ -24,6 +24,9 @@ public static class TelemetryCatalog
     /// <summary>The meter of <c>YAF.Infrastructure</c>.</summary>
     public const string InfrastructureSource = "YAF.Infrastructure";
 
+    /// <summary>The activity source of <c>YAF.Infrastructure</c>'s messaging: the spans of publishing and processing integration events.</summary>
+    public const string InfrastructureMessagingSource = "YAF.Infrastructure.Messaging";
+
     /// <summary>The owner of the security events' range (4001–4999), whichever package records them; also their logger category.</summary>
     public const string Security = "YAF.Security";
 
@@ -38,6 +41,12 @@ public static class TelemetryCatalog
 
     /// <summary>Span <c>yaf.audit.seal</c>: one run of the audit chain sealer, with attribute <c>yaf.audit.sealed_rows</c>.</summary>
     public const string AuditSealSpan = "yaf.audit.seal";
+
+    /// <summary>Span <c>send {topic}</c> (producer): the outbox relay publishes one integration event, linked to the trace that wrote the row.</summary>
+    public const string SendSpan = "send";
+
+    /// <summary>Span <c>process {queue}</c> (consumer): one delivery of an integration event, linked to the producer context of its envelope.</summary>
+    public const string ProcessSpan = "process";
 
     /// <summary>Histogram (s): how long requests take in the pipeline.</summary>
     public const string RequestDurationMetric = "yaf.request.duration";
@@ -68,6 +77,33 @@ public static class TelemetryCatalog
 
     /// <summary>Counter: audit chains found broken.</summary>
     public const string AuditChainBrokenMetric = "yaf.audit.chain.broken";
+
+    /// <summary>Gauge: outbox rows not yet published, by context.</summary>
+    public const string OutboxPendingMetric = "yaf.outbox.pending";
+
+    /// <summary>Gauge (s): the age of the oldest unpublished outbox row, by context.</summary>
+    public const string OutboxLagMetric = "yaf.outbox.lag";
+
+    /// <summary>Counter: integration events published from the outbox, by type.</summary>
+    public const string OutboxPublishedMetric = "yaf.outbox.published";
+
+    /// <summary>Counter: failed attempts to publish an outbox row, by type.</summary>
+    public const string OutboxFailedMetric = "yaf.outbox.failed";
+
+    /// <summary>Counter: outbox rows parked after their last attempt, by type.</summary>
+    public const string OutboxParkedMetric = "yaf.outbox.parked";
+
+    /// <summary>Counter: deliveries the inbox recognised as already handled, by consumer.</summary>
+    public const string InboxDuplicatesMetric = "yaf.inbox.duplicates";
+
+    /// <summary>Histogram (s): how long a consumer takes to process a delivery, by consumer and outcome.</summary>
+    public const string MessagingProcessDurationMetric = "yaf.messaging.process.duration";
+
+    /// <summary>Counter: deliveries acknowledged without a handler, by type and reason.</summary>
+    public const string MessagingIgnoredMetric = "yaf.messaging.ignored";
+
+    /// <summary>Counter: deliveries dead-lettered, by type and reason.</summary>
+    public const string MessagingDeadLetteredMetric = "yaf.messaging.dead_lettered";
 
     /// <summary>Log event: a request enters the pipeline.</summary>
     public const int Handling = 1001;
@@ -159,6 +195,30 @@ public static class TelemetryCatalog
     /// <summary>Log event: a random key was generated for a ring without one (Development, <c>Encryption:AllowEphemeralKey</c>).</summary>
     public const int EphemeralKeyGenerated = 5004;
 
+    /// <summary>Log event: the outbox relay started for a context.</summary>
+    public const int OutboxRelayStarted = 5005;
+
+    /// <summary>Log event: publishing an outbox row failed; it is retried.</summary>
+    public const int OutboxPublishFailed = 5006;
+
+    /// <summary>Log event: an outbox row was parked after its last attempt.</summary>
+    public const int OutboxRowParked = 5007;
+
+    /// <summary>Log event: a run of the outbox relay failed.</summary>
+    public const int OutboxRelayFailed = 5008;
+
+    /// <summary>Log event: a delivery was acknowledged without a handler, with its reason.</summary>
+    public const int MessageIgnored = 5009;
+
+    /// <summary>Log event: a delivery was dead-lettered, with its reason.</summary>
+    public const int MessageDeadLettered = 5010;
+
+    /// <summary>Log event: an integration event handler failed; the delivery is retried.</summary>
+    public const int MessageHandlerFailed = 5011;
+
+    /// <summary>Log event: the transport's topology was checked or provisioned, with what is missing.</summary>
+    public const int TopologyChecked = 5012;
+
     /// <summary>The event-id range of each owner, first and last id included.</summary>
     public static IReadOnlyDictionary<string, (int First, int Last)> EventIdRanges { get; } = new Dictionary<string, (int First, int Last)>
     {
@@ -174,6 +234,7 @@ public static class TelemetryCatalog
     [
         new("source", ApplicationSource, ApplicationSource),
         new("source", PersistenceEfCoreSource, PersistenceEfCoreSource),
+        new("source", InfrastructureMessagingSource, InfrastructureMessagingSource),
         new("meter", ApplicationSource, ApplicationSource),
         new("meter", PersistenceEfCoreSource, PersistenceEfCoreSource),
         new("meter", InfrastructureSource, InfrastructureSource),
@@ -181,6 +242,8 @@ public static class TelemetryCatalog
         new("span", UnitOfWorkSpan, PersistenceEfCoreSource),
         new("span", DomainEventSpan, ApplicationSource),
         new("span", AuditSealSpan, PersistenceEfCoreSource),
+        new("span", SendSpan, InfrastructureMessagingSource),
+        new("span", ProcessSpan, InfrastructureMessagingSource),
         new("metric", RequestDurationMetric, ApplicationSource, instrument: "histogram", unit: "s"),
         new("metric", AuthzDecisionsMetric, ApplicationSource, instrument: "counter"),
         new("metric", SecurityEventsMetric, Security, instrument: "counter"),
@@ -191,6 +254,15 @@ public static class TelemetryCatalog
         new("metric", AuditSealLagMetric, PersistenceEfCoreSource, instrument: "gauge", unit: "s"),
         new("metric", AuditChainVerifiedMetric, PersistenceEfCoreSource, instrument: "counter"),
         new("metric", AuditChainBrokenMetric, PersistenceEfCoreSource, instrument: "counter"),
+        new("metric", OutboxPendingMetric, InfrastructureSource, instrument: "gauge"),
+        new("metric", OutboxLagMetric, InfrastructureSource, instrument: "gauge", unit: "s"),
+        new("metric", OutboxPublishedMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", OutboxFailedMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", OutboxParkedMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", InboxDuplicatesMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", MessagingProcessDurationMetric, InfrastructureSource, instrument: "histogram", unit: "s"),
+        new("metric", MessagingIgnoredMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", MessagingDeadLetteredMetric, InfrastructureSource, instrument: "counter"),
         Log(Handling, nameof(Handling), ApplicationSource),
         Log(Handled, nameof(Handled), ApplicationSource),
         Log(Failed, nameof(Failed), ApplicationSource),
@@ -221,6 +293,14 @@ public static class TelemetryCatalog
         Log(ConfigurationFingerprint, nameof(ConfigurationFingerprint), InfrastructureSource),
         Log(EffectiveOptions, nameof(EffectiveOptions), InfrastructureSource),
         Log(EphemeralKeyGenerated, nameof(EphemeralKeyGenerated), InfrastructureSource),
+        Log(OutboxRelayStarted, nameof(OutboxRelayStarted), InfrastructureSource),
+        Log(OutboxPublishFailed, nameof(OutboxPublishFailed), InfrastructureSource),
+        Log(OutboxRowParked, nameof(OutboxRowParked), InfrastructureSource),
+        Log(OutboxRelayFailed, nameof(OutboxRelayFailed), InfrastructureSource),
+        Log(MessageIgnored, nameof(MessageIgnored), InfrastructureSource),
+        Log(MessageDeadLettered, nameof(MessageDeadLettered), InfrastructureSource),
+        Log(MessageHandlerFailed, nameof(MessageHandlerFailed), InfrastructureSource),
+        Log(TopologyChecked, nameof(TopologyChecked), InfrastructureSource),
     ];
 
     private static TelemetryCatalogEntry Log(int eventId, string name, string owner) => new("log", name, owner, eventId: eventId);

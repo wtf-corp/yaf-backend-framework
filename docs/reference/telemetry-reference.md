@@ -12,6 +12,7 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 |---|
 | `YAF.Application` |
 | `YAF.Persistence.EfCore` |
+| `YAF.Infrastructure.Messaging` |
 
 ## Meters
 
@@ -29,6 +30,8 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.uow` | `YAF.Persistence.EfCore` |
 | `yaf.domain_event` | `YAF.Application` |
 | `yaf.audit.seal` | `YAF.Persistence.EfCore` |
+| `send` | `YAF.Infrastructure.Messaging` |
+| `process` | `YAF.Infrastructure.Messaging` |
 
 ## Metrics
 
@@ -44,6 +47,15 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.audit.seal.lag` | gauge | `s` | `YAF.Persistence.EfCore` |
 | `yaf.audit.chain.verified` | counter | - | `YAF.Persistence.EfCore` |
 | `yaf.audit.chain.broken` | counter | - | `YAF.Persistence.EfCore` |
+| `yaf.outbox.pending` | gauge | - | `YAF.Infrastructure` |
+| `yaf.outbox.lag` | gauge | `s` | `YAF.Infrastructure` |
+| `yaf.outbox.published` | counter | - | `YAF.Infrastructure` |
+| `yaf.outbox.failed` | counter | - | `YAF.Infrastructure` |
+| `yaf.outbox.parked` | counter | - | `YAF.Infrastructure` |
+| `yaf.inbox.duplicates` | counter | - | `YAF.Infrastructure` |
+| `yaf.messaging.process.duration` | histogram | `s` | `YAF.Infrastructure` |
+| `yaf.messaging.ignored` | counter | - | `YAF.Infrastructure` |
+| `yaf.messaging.dead_lettered` | counter | - | `YAF.Infrastructure` |
 
 ## Log events
 
@@ -79,6 +91,14 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 5002 | `ConfigurationFingerprint` | `YAF.Infrastructure` |
 | 5003 | `EffectiveOptions` | `YAF.Infrastructure` |
 | 5004 | `EphemeralKeyGenerated` | `YAF.Infrastructure` |
+| 5005 | `OutboxRelayStarted` | `YAF.Infrastructure` |
+| 5006 | `OutboxPublishFailed` | `YAF.Infrastructure` |
+| 5007 | `OutboxRowParked` | `YAF.Infrastructure` |
+| 5008 | `OutboxRelayFailed` | `YAF.Infrastructure` |
+| 5009 | `MessageIgnored` | `YAF.Infrastructure` |
+| 5010 | `MessageDeadLettered` | `YAF.Infrastructure` |
+| 5011 | `MessageHandlerFailed` | `YAF.Infrastructure` |
+| 5012 | `TopologyChecked` | `YAF.Infrastructure` |
 
 ## Event-id ranges
 
