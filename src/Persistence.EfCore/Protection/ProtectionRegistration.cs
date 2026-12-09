@@ -19,8 +19,9 @@ namespace YAF.Persistence.EfCore.Protection;
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
-/// while values are left (<c>12</c> §6). A context that implements <see cref="IAuditDbContext"/> and reaches an audited data class, one not
-/// marked <see cref="NotAuditedAttribute"/>, whose memento has a <see cref="StoredInClearAttribute"/> member also gets the field protector
+/// while values are left (<c>12</c> §6). A context that implements <see cref="IAuditDbContext"/> and reaches an audited class, as the audit
+/// interceptor decides it (a class marked <see cref="AuditedAttribute"/>, or an aggregate or child data class not marked
+/// <see cref="NotAuditedAttribute"/>), whose memento has a <see cref="StoredInClearAttribute"/> member also gets the field protector
 /// and the two rings, which the audit trail seals that member with (<c>05</c> §7), but no re-encryption: the audit's values are never
 /// rewritten (plan 0025, T5). A context that reaches a protected data class marked <see cref="SharedAcrossTenantsAttribute"/>, or an
 /// aggregate data class whose graph has a class with protected fields that declares
@@ -104,11 +105,11 @@ internal static class ProtectionRegistration
         return graphs;
     }
 
-    // Whether the context is audited and reaches an audited data class whose memento has a member stored in clear, which the audit trail
-    // seals with the field protector (05 §7). An audit context is always the unit-of-work context: AuditRegistration refuses it otherwise.
+    // Whether the context is audited and reaches an audited class, as the audit interceptor decides it, whose memento has a member stored in
+    // clear, which the audit trail seals with the field protector (05 §7). An audit context is always the unit-of-work context:
+    // AuditRegistration refuses it otherwise.
     private static bool AuditsClearMembers(Type context, List<Type> reached) => typeof(IAuditDbContext).IsAssignableFrom(context)
-        && reached.Any(type => (typeof(AggregateData).IsAssignableFrom(type) || typeof(OwnedEntityData).IsAssignableFrom(type))
-            && !type.IsDefined(typeof(NotAuditedAttribute), inherit: false)
+        && reached.Any(type => AuditInterceptor.IsAudited(type)
             && type.GetInterfaces()
                 .Where(memento => typeof(IEntityMemento).IsAssignableFrom(memento))
                 .SelectMany(memento => memento.GetProperties(BindingFlags.Public | BindingFlags.Instance))

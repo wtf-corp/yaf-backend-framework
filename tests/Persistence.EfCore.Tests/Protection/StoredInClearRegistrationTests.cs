@@ -52,6 +52,27 @@ public sealed class StoredInClearRegistrationTests
         services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
     }
 
+    // A class marked [Audited] that is no aggregate or child data class is audited as the interceptor decides it (#1392 item 2).
+    [Fact]
+    public void AuditedContextWithAuditedClassClearMembers_GetsAProtector()
+    {
+        new ContactRow().Should().NotBeAssignableTo<IProtectedData>();
+        var services = Services<AuditedClassClearContext>();
+
+        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
+        services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IReEncryption));
+        Purposes(services).Should().Contain([KeyPurposes.Encryption, KeyPurposes.Lookup]);
+    }
+
+    [Fact]
+    public void PlainContextWithAuditedClassClearMembers_GetsNone()
+    {
+        var services = Services<PlainAuditedClassClearContext>();
+
+        services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IFieldProtector));
+        Purposes(services).Should().NotContain([KeyPurposes.Encryption, KeyPurposes.Lookup]);
+    }
+
     private static ServiceCollection Services<TContext>()
         where TContext : YafDbContext
     {
@@ -105,6 +126,18 @@ public sealed class StoredInClearRegistrationTests
     {
         public DbSet<UnauditedMemberData> Members => Set<UnauditedMemberData>();
     }
+
+    private abstract class AuditedClassClearContext(DbContextOptions<AuditedClassClearContext> options, IYafDbContextServices services)
+        : AuditedContext<AuditedClassClearContext>(options, services)
+    {
+        public DbSet<ContactRow> Contacts => Set<ContactRow>();
+    }
+
+    private abstract class PlainAuditedClassClearContext(DbContextOptions<PlainAuditedClassClearContext> options, IYafDbContextServices services)
+        : YafDbContext(options, services)
+    {
+        public DbSet<ContactRow> Contacts => Set<ContactRow>();
+    }
 }
 
 // A personal member stored in clear and no protected member: the generator makes no IProtectedData of its data classes.
@@ -122,3 +155,21 @@ internal sealed partial class MemberData : IClearMemberMemento;
 [NotAudited("test fixture")]
 [MementoData]
 internal sealed partial class UnauditedMemberData : IClearMemberMemento;
+
+// A memento of an entity that is no aggregate, with a personal member stored in clear.
+[NoDataSubject("a test fixture's synthetic member, not one person's data")]
+internal interface IClearContactMemento : IEntityMemento
+{
+    [PersonalData(PersonalDataCategory.Contact)]
+    [StoredInClear("the test model keeps a personal member in clear")]
+    string Email { get; set; }
+}
+
+// Marked [Audited], and no aggregate or child data class.
+[Audited]
+internal sealed class ContactRow : IClearContactMemento
+{
+    public Guid Id { get; set; }
+
+    public string Email { get; set; } = "";
+}
