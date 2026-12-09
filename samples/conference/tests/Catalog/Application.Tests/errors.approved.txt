@@ -27,6 +27,7 @@ core.dependency.unavailable | Unavailable | A service this request needs is not 
 core.email_address.invalid | Validation | The email address is not valid.
 core.enumeration.unknown_code | Validation | '{Code}' is not a code of {Enumeration}.
 core.input.invalid_characters | Validation | The text contains characters that are not allowed.
+core.messaging.poison | Failure | The message cannot be handled and was set aside.
 core.money.currency_mismatch | Validation | Amounts in {Left} and {Right} cannot be combined.
 core.percentage.out_of_range | Validation | A percentage is between 0 and 100.
 core.period.end_before_start | Validation | A period cannot end before it starts.
