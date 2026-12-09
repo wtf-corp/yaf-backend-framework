@@ -2,7 +2,6 @@ using System.Data;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Context;
 using YAF.Application.Errors;
@@ -23,6 +22,8 @@ namespace YAF.Persistence.EfCore.UnitOfWork;
 /// thrown as <see cref="ConcurrencyConflictException"/>.
 /// </summary>
 /// <remarks>
+/// A command dispatched while a transaction is open on the context, such as from an entry point's unit of work, joins that transaction: it
+/// runs the work and its rounds, and neither begins, commits, rolls back nor retries; the unit of work that opened the transaction decides.
 /// A retried attempt first clears the context's change tracker and the aggregate tracker. Runs in an activity <c>yaf.uow</c> of source
 /// <c>YAF.Persistence.EfCore</c> with <c>yaf.uow.retries</c>, <c>yaf.uow.domain_events</c> and, when there is an execution context, its
 /// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c>, and counts retries in
@@ -77,9 +78,11 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         var attempt = new Attempt();
         try
         {
-            var result = await _db.Database.CreateExecutionStrategy()
-                .ExecuteAsync(token => RunAttemptAsync(work, attempt, token), ct)
-                .ConfigureAwait(false);
+            var result = _db.Database.CurrentTransaction is null
+                ? await _db.Database.CreateExecutionStrategy()
+                    .ExecuteAsync(token => RunAttemptAsync(work, attempt, token), ct)
+                    .ConfigureAwait(false)
+                : await RunJoinedAsync(work, attempt, ct).ConfigureAwait(false);
             if (result.Errors.Any(error => error.Kind is ErrorKind.Failure or ErrorKind.Unavailable))
             {
                 activity?.SetStatus(ActivityStatusCode.Error);
@@ -150,25 +153,39 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
             UnitOfWorkTelemetry.Log.Retry(_logger, attempt.Number);
         }
 
+        // Disposing the transaction without a commit rolls it back, also when the work or a save throws.
         var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
         {
-            return await RunInTransactionAsync(work, attempt, transaction, ct).ConfigureAwait(false);
+            var result = await RunRoundsAsync(work, attempt, ct).ConfigureAwait(false);
+            if (result.IsSuccess)
+            {
+                await transaction.CommitAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await transaction.RollbackAsync(ct).ConfigureAwait(false);
+            }
+
+            return result;
         }
     }
 
-    // Disposing the transaction without a commit rolls it back, also when the work or a save throws.
-    private async Task<TResult> RunInTransactionAsync<TResult>(
-        Func<CancellationToken, ValueTask<TResult>> work,
-        Attempt attempt,
-        IDbContextTransaction transaction,
-        CancellationToken ct)
+    // One attempt in the transaction already open on the context: no begin, commit, rollback or retry.
+    private Task<TResult> RunJoinedAsync<TResult>(Func<CancellationToken, ValueTask<TResult>> work, Attempt attempt, CancellationToken ct)
+        where TResult : IResult
+    {
+        attempt.Number = 1;
+        return RunRoundsAsync(work, attempt, ct);
+    }
+
+    // The work, then rounds of flush and dispatch; returns the work's result, or the failure that ends the rounds.
+    private async Task<TResult> RunRoundsAsync<TResult>(Func<CancellationToken, ValueTask<TResult>> work, Attempt attempt, CancellationToken ct)
         where TResult : IResult
     {
         var result = await work(ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            await transaction.RollbackAsync(ct).ConfigureAwait(false);
             return result;
         }
 
@@ -184,7 +201,6 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
 
             if (round == MaxRounds)
             {
-                await transaction.RollbackAsync(ct).ConfigureAwait(false);
                 UnitOfWorkTelemetry.Log.DepthExceeded(_logger, MaxRounds);
                 return ResultFactory.Failure<TResult>([ApplicationErrors.DomainEventDepthExceeded.With(("Limit", MaxRounds))]);
             }
@@ -193,12 +209,10 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
             var published = await _publisher.PublishAsync(domainEvents, ct).ConfigureAwait(false);
             if (published.IsFailure)
             {
-                await transaction.RollbackAsync(ct).ConfigureAwait(false);
                 return ResultFactory.Failure<TResult>(published.Errors);
             }
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
         return result;
     }
 
