@@ -166,6 +166,10 @@ dotnet_diagnostic.CA1040.severity = none
 # CA1711: 04 §2 names the type IDomainEventHandler<TEvent>; it handles domain events, not a .NET event. Plan 0013 T1 (specs/0013-thin-slice/plan.md, research §4).
 dotnet_diagnostic.CA1711.severity = none
 
+[src/Application/Messaging/IIntegrationEventHandler\{TEvent\}.cs]
+# CA1711: 06 §4 names the type IIntegrationEventHandler<TEvent>; it handles integration events, not a .NET event. Plan 0027 T4 (specs/0027-messaging-core/plan.md).
+dotnet_diagnostic.CA1711.severity = none
+
 [src/Application/Pipeline/RequestDelegate\{TResult\}.cs]
 # CA1711: 04 §3 names the delegate RequestDelegate<TResult>. Plan 0013 T1 (specs/0013-thin-slice/plan.md, research §4).
 dotnet_diagnostic.CA1711.severity = none

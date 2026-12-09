@@ -566,3 +566,50 @@ static YAF.Application.BusinessEvents.BusinessEvent.operator !=(YAF.Application.
 static YAF.Application.BusinessEvents.BusinessEvent.operator ==(YAF.Application.BusinessEvents.BusinessEvent? left, YAF.Application.BusinessEvents.BusinessEvent? right) -> bool
 YAF.Application.BusinessEvents.IBusinessEventRecorder
 YAF.Application.BusinessEvents.IBusinessEventRecorder.Record(YAF.Application.BusinessEvents.BusinessEvent! businessEvent) -> void
+override YAF.Application.Messaging.MessageContext.Equals(object? obj) -> bool
+override YAF.Application.Messaging.MessageContext.GetHashCode() -> int
+override YAF.Application.Messaging.MessageContext.ToString() -> string!
+override YAF.Application.Messaging.PublishOptions.Equals(object? obj) -> bool
+override YAF.Application.Messaging.PublishOptions.GetHashCode() -> int
+override YAF.Application.Messaging.PublishOptions.ToString() -> string!
+static readonly YAF.Application.Messaging.MessagingErrors.Poison -> YAF.Core.Results.ErrorDescriptor!
+static YAF.Application.Messaging.MessageContext.operator !=(YAF.Application.Messaging.MessageContext? left, YAF.Application.Messaging.MessageContext? right) -> bool
+static YAF.Application.Messaging.MessageContext.operator ==(YAF.Application.Messaging.MessageContext? left, YAF.Application.Messaging.MessageContext? right) -> bool
+static YAF.Application.Messaging.PublishOptions.operator !=(YAF.Application.Messaging.PublishOptions? left, YAF.Application.Messaging.PublishOptions? right) -> bool
+static YAF.Application.Messaging.PublishOptions.operator ==(YAF.Application.Messaging.PublishOptions? left, YAF.Application.Messaging.PublishOptions? right) -> bool
+YAF.Application.Messaging.ConsumerAttribute
+YAF.Application.Messaging.ConsumerAttribute.ConsumerAttribute(string! name) -> void
+YAF.Application.Messaging.ConsumerAttribute.Name.get -> string!
+YAF.Application.Messaging.IIntegrationEventHandler<TEvent>
+YAF.Application.Messaging.IIntegrationEventHandler<TEvent>.HandleAsync(TEvent e, YAF.Application.Messaging.MessageContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Messaging.IIntegrationEventPublisher
+YAF.Application.Messaging.IIntegrationEventPublisher.Publish<T>(T integrationEvent, YAF.Application.Messaging.PublishOptions? options = null) -> void
+YAF.Application.Messaging.MessageContext
+YAF.Application.Messaging.MessageContext.<Clone>$() -> YAF.Application.Messaging.MessageContext!
+YAF.Application.Messaging.MessageContext.Consumer.get -> string!
+YAF.Application.Messaging.MessageContext.Consumer.init -> void
+YAF.Application.Messaging.MessageContext.Deconstruct(out YAF.Core.Ids.MessageId MessageId, out string! Type, out string! Consumer, out int DeliveryCount, out System.DateTimeOffset EnqueuedAt, out string? PartitionKey) -> void
+YAF.Application.Messaging.MessageContext.DeliveryCount.get -> int
+YAF.Application.Messaging.MessageContext.DeliveryCount.init -> void
+YAF.Application.Messaging.MessageContext.EnqueuedAt.get -> System.DateTimeOffset
+YAF.Application.Messaging.MessageContext.EnqueuedAt.init -> void
+YAF.Application.Messaging.MessageContext.Equals(YAF.Application.Messaging.MessageContext? other) -> bool
+YAF.Application.Messaging.MessageContext.MessageContext(YAF.Core.Ids.MessageId MessageId, string! Type, string! Consumer, int DeliveryCount, System.DateTimeOffset EnqueuedAt, string? PartitionKey) -> void
+YAF.Application.Messaging.MessageContext.MessageId.get -> YAF.Core.Ids.MessageId
+YAF.Application.Messaging.MessageContext.MessageId.init -> void
+YAF.Application.Messaging.MessageContext.PartitionKey.get -> string?
+YAF.Application.Messaging.MessageContext.PartitionKey.init -> void
+YAF.Application.Messaging.MessageContext.Type.get -> string!
+YAF.Application.Messaging.MessageContext.Type.init -> void
+YAF.Application.Messaging.MessagingErrors
+YAF.Application.Messaging.PublishOptions
+YAF.Application.Messaging.PublishOptions.<Clone>$() -> YAF.Application.Messaging.PublishOptions!
+YAF.Application.Messaging.PublishOptions.Deconstruct(out string? PartitionKey, out System.DateTimeOffset? NotBefore, out string? DeduplicationId) -> void
+YAF.Application.Messaging.PublishOptions.DeduplicationId.get -> string?
+YAF.Application.Messaging.PublishOptions.DeduplicationId.init -> void
+YAF.Application.Messaging.PublishOptions.Equals(YAF.Application.Messaging.PublishOptions? other) -> bool
+YAF.Application.Messaging.PublishOptions.NotBefore.get -> System.DateTimeOffset?
+YAF.Application.Messaging.PublishOptions.NotBefore.init -> void
+YAF.Application.Messaging.PublishOptions.PartitionKey.get -> string?
+YAF.Application.Messaging.PublishOptions.PartitionKey.init -> void
+YAF.Application.Messaging.PublishOptions.PublishOptions(string? PartitionKey = null, System.DateTimeOffset? NotBefore = null, string? DeduplicationId = null) -> void
