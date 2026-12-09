@@ -49,7 +49,7 @@ Source: Microsoft Learn, .NET API browser; the SDK is the one `global.json` pins
 - Keyed services (`AddKeyedSingleton`, `GetRequiredKeyedService`, .NET 8 and later) carry the transports by name, as `06` §6 asks.
 - EF Core: `IDbContextTransaction.CreateSavepointAsync`, `RollbackToSavepointAsync` and `SupportsSavepoints` (EF Core 5 and later). T31 inserts the inbox row behind a savepoint, so that a unique violation does not abort the handler's transaction.
 
-Not verified here, for T31's implementer: that Npgsql's transaction reports `SupportsSavepoints` as true under the execution strategy `AddYafPostgres` configures. If it does not, the ticket stops with a comment; the alternative is `INSERT … ON CONFLICT DO NOTHING` in `YAF.Persistence.EfCore.PostgreSql`.
+Not verified here, for T31's implementer: that Npgsql's transaction reports `SupportsSavepoints` as true under the execution strategy `AddYafPostgres` configures. If it does not, the ticket stops with a comment. The alternative has a known shape, and taking it is a plan update, not the implementer's choice: a public port `IInboxInsert` in `YAF.Persistence.EfCore.Messaging` (`ValueTask<bool> TryInsertAsync(string consumer, Guid messageId, TenantId tenant, CancellationToken ct)`), declared with T26's contracts beside `IOutboxClaims`; `EfInboxStore` (T31) calls it in the unit of work's transaction; `YAF.Persistence.EfCore.PostgreSql` implements it with `INSERT … ON CONFLICT DO NOTHING` and registers it in `AddYafPostgres`, in a ticket of its own after T31. `IInboxStore` keeps one implementation.
 
 ## 5. This repository
 
