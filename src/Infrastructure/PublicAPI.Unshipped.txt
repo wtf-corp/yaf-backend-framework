@@ -123,6 +123,60 @@ YAF.Infrastructure.Messaging.Outbox.OutboxOptions.PollInterval.get -> System.Tim
 YAF.Infrastructure.Messaging.Outbox.OutboxOptions.PollInterval.set -> void
 YAF.Infrastructure.Messaging.Outbox.OutboxOptions.Retention.get -> System.TimeSpan
 YAF.Infrastructure.Messaging.Outbox.OutboxOptions.Retention.set -> void
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.Consumer.get -> string!
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.DeadAt.get -> System.DateTimeOffset
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.DeadLetteredMessage(string! consumer, string! reason, System.ReadOnlyMemory<byte> envelope, int deliveryCount, System.DateTimeOffset deadAt) -> void
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.DeliveryCount.get -> int
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.Envelope.get -> System.ReadOnlyMemory<byte>
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.MessageId.get -> YAF.Core.Ids.MessageId?
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.MessageId.init -> void
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.Reason.get -> string!
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.TenantId.get -> YAF.Core.Ids.TenantId?
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.TenantId.init -> void
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.Type.get -> string?
+YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage.Type.init -> void
+YAF.Infrastructure.Messaging.Consuming.IDeadLetterStore
+YAF.Infrastructure.Messaging.Consuming.IDeadLetterStore.AddAsync(YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage! message, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Messaging.Consuming.IInboxStore
+YAF.Infrastructure.Messaging.Consuming.IInboxStore.TryRecordAsync(string! consumer, YAF.Core.Ids.MessageId messageId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+YAF.Infrastructure.Messaging.Outbox.IOutboxSignal
+YAF.Infrastructure.Messaging.Outbox.IOutboxSignal.Notify() -> void
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore.Add(YAF.Infrastructure.Messaging.Outbox.OutboxMessage! message) -> void
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore.ClaimAsync(YAF.Infrastructure.Messaging.Outbox.OutboxClaim! claim, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<YAF.Infrastructure.Messaging.Outbox.OutboxMessage!>!>
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore.MarkPublishedAsync(YAF.Core.Ids.MessageId id, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore.MeasureAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Messaging.Outbox.OutboxBacklog!>
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore.RecordFailureAsync(YAF.Core.Ids.MessageId id, int attempts, System.DateTimeOffset notBefore, string! lastError, bool park, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Messaging.Outbox.IOutboxStore.ReleaseClaimsAsync(string! holder, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Messaging.Outbox.OutboxBacklog
+YAF.Infrastructure.Messaging.Outbox.OutboxBacklog.Lag(System.DateTimeOffset now) -> System.TimeSpan
+YAF.Infrastructure.Messaging.Outbox.OutboxBacklog.OldestUnpublishedAt.get -> System.DateTimeOffset?
+YAF.Infrastructure.Messaging.Outbox.OutboxBacklog.OutboxBacklog(int pending, int parked, System.DateTimeOffset? oldestUnpublishedAt) -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxBacklog.Parked.get -> int
+YAF.Infrastructure.Messaging.Outbox.OutboxBacklog.Pending.get -> int
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim.BatchSize.get -> int
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim.Duration.get -> System.TimeSpan
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim.Holder.get -> string!
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim.OutboxClaim(string! holder, int batchSize, System.TimeSpan duration) -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim.SkipAndContinueTypes.get -> System.Collections.Generic.IReadOnlySet<string!>!
+YAF.Infrastructure.Messaging.Outbox.OutboxClaim.SkipAndContinueTypes.init -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.Attempts.get -> int
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.Attempts.init -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.CreatedAt.get -> System.DateTimeOffset
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.DeduplicationId.get -> string?
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.DeduplicationId.init -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.Envelope.get -> string!
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.Id.get -> YAF.Core.Ids.MessageId
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.NotBefore.get -> System.DateTimeOffset
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.NotBefore.init -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.OutboxMessage(YAF.Core.Ids.MessageId id, YAF.Core.Ids.TenantId tenantId, string! type, string! envelope, System.DateTimeOffset createdAt) -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.PartitionKey.get -> string?
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.PartitionKey.init -> void
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.TenantId.get -> YAF.Core.Ids.TenantId
+YAF.Infrastructure.Messaging.Outbox.OutboxMessage.Type.get -> string!
 YAF.Infrastructure.YafInfrastructureServiceCollectionExtensions
 static YAF.Infrastructure.Redaction.YafRedactionServiceCollectionExtensions.AddYafRedaction(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 YAF.Infrastructure.Redaction.RedactionOptions
