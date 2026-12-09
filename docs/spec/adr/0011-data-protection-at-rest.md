@@ -106,6 +106,8 @@ Contract: `spec/05-persistence.md` §6, `spec/09-security.md` §6, `spec/11-priv
 | Security events | `crypto.decrypt_failed`, `crypto.key_missing`, `crypto.key_rotated`, `crypto.subject_key_destroyed` |
 | CODEOWNERS | `src/Infrastructure/Cryptography` and the field protector require human review |
 
+> **Amended 2026-12-09**, by the owner's decision of 2026-12-09 (`specs/0026-m6-second-followups/plan.md`, decision log Q1 (a); deviation 2): the `fields.approved.txt` approval test also fails a repeated field id, since a field id is unique within a service (`spec/05-persistence.md` §6, amendment of 2026-12-08). The decision of this ADR is unchanged.
+
 ## Guidance for agents
 
 - To protect a member, classify it on the memento interface. Never call an encryption API from domain or application code, and never store a value you encrypted yourself.

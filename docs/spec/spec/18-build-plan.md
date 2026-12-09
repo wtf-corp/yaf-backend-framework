@@ -97,6 +97,10 @@ This file orders the work for the software factory (ADR-0029) building the frame
 >
 > M6 builds the drop of one expired month of `yaf_audit`, with the same month of `yaf_audit_seals`, as the maintenance role and only after its checkpoints (Q3). Until M10 "expired" means any month before the current one: there is no retention period yet, so the checkpoints are the only guard, and the database function enforces the order (`05-persistence.md` §4). M10 adds retention periods, the scheduled purge, legal holds and the drop of the event tables' months.
 
+> **Amended 2026-12-09**, by the owner's decision of 2026-12-09 (`specs/0026-m6-second-followups/plan.md`, decision log Q2 (a); deviation 1). A further part of M6 goes to a later milestone:
+>
+> - From `05` §6 (as amended 2026-12-08): refusing `RetentionAction.Shred` at start for a class marked `[SharedAcrossTenants(ProtectedData = true)]` (M10, with the `[Retention]` reader).
+
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
 
 Parallelism: within a milestone the orchestrator runs tickets in parallel worktrees when they do not depend on each other and their `touches` do not overlap. Independent packages (the two broker adapters, the two HTTP styles, the three optional adapters of M11) are the natural candidates, each against the conformance or parity suite, whose ticket comes first and blocks them. Tickets that touch a shared file (`Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder) run one after another.
