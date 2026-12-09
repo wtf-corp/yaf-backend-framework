@@ -123,6 +123,10 @@ public static class YafApplicationServiceCollectionExtensions
             services.AddScoped<IDispatcher>(provider => provider.GetRequiredService<Dispatcher>());
             services.AddScoped<IAggregateTracker, AggregateTracker>();
             services.AddScoped<IDomainEventPublisher, DomainEventPublisher>();
+            // A factory, so that a host whose IUnitOfWork comes with persistence later, or not at all, still passes validation on build:
+            // the unit of work is resolved when an entry point first runs, as the dispatcher resolves UnitOfWorkMiddleware per request.
+            services.AddScoped(provider => new UnitOfWorkScope(provider.GetRequiredService<IUnitOfWork>()));
+            services.AddScoped<EntryPointPipeline>();
             services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<IErrorCatalogAssemblySource, LoadedAssemblySource>();
             services.AddSingleton<IErrorCatalogProvider, ErrorCatalogProvider>();

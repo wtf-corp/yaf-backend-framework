@@ -1,0 +1,105 @@
+using System.Reflection;
+using Microsoft.Extensions.Options;
+using YAF.Application.Errors;
+using YAF.Application.Input;
+using YAF.Application.UnitOfWork;
+using YAF.Core.Results;
+
+namespace YAF.Application.Pipeline;
+
+/// <summary>
+/// The reduced, fixed pipeline of an entry point that is not a request (a consumed message, later a job): exception boundary, timeout, the
+/// input guard on the payload's strings, then the unit of work (<c>04</c> §6).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="ConcurrencyConflictException"/> becomes <see cref="ApplicationErrors.ConcurrencyConflict"/> and
+/// <see cref="DependencyUnavailableException"/> becomes <see cref="ApplicationErrors.DependencyUnavailable"/>; cancellation and any other
+/// exception are rethrown without logging, since the runtime that retries, parks or dead-letters the work logs it (<c>04</c> §3, amendment
+/// of 2026-11-28).
+/// </para>
+/// <para>
+/// The limit is the <see cref="TimeoutAttribute"/> on the handler type, or <see cref="PipelineOptions.DefaultTimeout"/>; when it, not the
+/// caller, cancels the work, the work fails with <see cref="ApplicationErrors.RequestTimeout"/>. A payload with a string the input guard
+/// refuses fails with one <see cref="InputErrors.InvalidCharacters"/> per string and the work does not run; the payload is never changed.
+/// </para>
+/// <para>
+/// There is no authorization step: the entry point runs as the system principal, and a request its work dispatches runs the full pipeline.
+/// Telemetry is the runtime's own. Internal: YAF's entry-point runtimes use it; application code does not.
+/// </para>
+/// </remarks>
+internal sealed class EntryPointPipeline
+{
+    private readonly UnitOfWorkScope _unitOfWork;
+    private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan? _defaultTimeout;
+
+    public EntryPointPipeline(UnitOfWorkScope unitOfWork, TimeProvider timeProvider, IOptions<PipelineOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(unitOfWork);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(options);
+        _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider;
+        _defaultTimeout = options.Value.DefaultTimeout;
+    }
+
+    /// <summary>Runs <paramref name="work"/> for <paramref name="payload"/> through the pipeline.</summary>
+    /// <param name="payload">The message or job payload whose strings the input guard reads; it is not changed.</param>
+    /// <param name="handlerType">The handler's type, whose <see cref="TimeoutAttribute"/> sets the limit.</param>
+    /// <param name="work">The handler's work, run inside the unit of work.</param>
+    /// <param name="ct">The caller's cancellation; it passes unchanged.</param>
+    /// <returns>The result of the work, or the failure of a step.</returns>
+    public async ValueTask<Result> RunAsync(
+        object payload, Type handlerType, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(handlerType);
+        ArgumentNullException.ThrowIfNull(work);
+        try
+        {
+            return await RunWithinLimitAsync(payload, handlerType, work, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (ConcurrencyConflictException)
+        {
+            return Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError());
+        }
+        catch (DependencyUnavailableException)
+        {
+            return Result.Failure(ApplicationErrors.DependencyUnavailable.ToError());
+        }
+    }
+
+    private async ValueTask<Result> RunWithinLimitAsync(
+        object payload, Type handlerType, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
+    {
+        var marked = handlerType.GetCustomAttribute<TimeoutAttribute>(inherit: false);
+        if ((marked is null ? _defaultTimeout : TimeSpan.FromSeconds(marked.Seconds)) is not { } limit)
+        {
+            return await GuardThenRunAsync(payload, work, ct).ConfigureAwait(false);
+        }
+
+        using var timeout = new CancellationTokenSource(limit, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        try
+        {
+            return await GuardThenRunAsync(payload, work, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return Result.Failure(ApplicationErrors.RequestTimeout.ToError());
+        }
+    }
+
+    private ValueTask<Result> GuardThenRunAsync(object payload, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
+    {
+        var targets = Input.StringReader.InvalidTargets(payload);
+        return targets.Count == 0
+            ? _unitOfWork.RunAsync(work, ct)
+            : ValueTask.FromResult(Result.Failure(targets.Select(InputErrors.InvalidCharacters.At)));
+    }
+}
