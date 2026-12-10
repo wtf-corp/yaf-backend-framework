@@ -1,0 +1,4 @@
+conference.catalog.session-published.v1 | capacity | integer(int32) | required | unclassified
+conference.catalog.session-published.v1 | sessionId | string(uuid) | required | unclassified
+conference.catalog.session-published.v1 | startsAt | string(date-time) | optional | unclassified
+conference.catalog.session-published.v1 | title | string | required | Public
