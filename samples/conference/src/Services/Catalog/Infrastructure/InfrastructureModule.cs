@@ -3,12 +3,16 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
+using YAF.Infrastructure.Messaging;
+using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
+using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 using YAF.Samples.Conference.Catalog.Infrastructure.Authorization;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.ReadModels;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.Repositories;
+using YAF.Samples.Conference.Contracts.Catalog;
 
 namespace YAF.Samples.Conference.Catalog.Infrastructure;
 
@@ -21,6 +25,11 @@ public static class InfrastructureModule
     /// <para>
     /// It also registers the catalog's database migrator, which the worker of <c>Catalog.Migrator</c> runs: it connects with
     /// <c>ConnectionStrings:catalog-migrator</c> and grants the role named by <c>Postgres:Roles:catalog:Runtime</c>. The API reads neither key.
+    /// </para>
+    /// <para>
+    /// It adds integration messaging with the outbox in <see cref="CatalogDbContext"/>: the event types of <c>Conference.Contracts.Catalog</c>,
+    /// the integration event handlers of the application layer and the transport that <c>Messaging:Transport</c> names. The API does not start
+    /// without <c>Messaging:App</c>, <c>Messaging:Service</c> and <c>Messaging:Transport</c>; the migrator needs none of them.
     /// </para>
     /// <para>
     /// In the Development environment only, it registers <see cref="DevelopmentPrivilegeSource"/>, which grants what the section
@@ -38,6 +47,13 @@ public static class InfrastructureModule
         builder.Services.TryAddScoped<ISessionRepository, SessionRepository>();
         builder.Services.TryAddScoped<ISessionReadModel, SessionReadModel>();
         #endregion
+
+        // A static class cannot be a type argument, so any type of the application assembly names it (plan 0013, deviation 21).
+        builder.AddYafMessaging(messaging => messaging
+            .UseOutbox<CatalogDbContext>()
+            .PublishEventsFrom(typeof(SessionPublishedV1).Assembly)
+            .AddHandlersFrom<CreateSessionCommand>()
+            .UseTransportFromConfiguration());
 
         // A Development-only stand-in (ADR-0015): the Catalog service keeps no grants of its own.
         if (builder.Environment.IsDevelopment())

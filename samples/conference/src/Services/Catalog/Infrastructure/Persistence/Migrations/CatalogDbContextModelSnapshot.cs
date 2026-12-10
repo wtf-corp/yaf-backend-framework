@@ -17,7 +17,7 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208122147_CatalogSecurityEvents";
+    public override string LastMigrationId => "20261210231454_CatalogOutbox";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -354,6 +354,82 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id", "OccurredAt");
 
                 b.ToTable("yaf_security_events");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.OutboxRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<string>("ClaimedBy")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("claimed_by");
+
+                b.Property<DateTimeOffset?>("ClaimedUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("claimed_until");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("DiscardedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("discarded_at");
+
+                b.Property<string>("Envelope")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("jsonb")
+                    .HasColumnName("envelope");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("last_error");
+
+                b.Property<DateTimeOffset>("NotBefore")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("not_before");
+
+                b.Property<DateTimeOffset?>("ParkedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("parked_at");
+
+                b.Property<string>("PartitionKey")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("partition_key");
+
+                b.Property<DateTimeOffset?>("PublishedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("published_at");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "PublishedAt", "NotBefore", "Id" }, "ix_yaf_outbox_claim")
+                    .HasFilter("published_at IS NULL");
+
+                b.HasIndex(new[] { "PartitionKey" }, "ix_yaf_outbox_partition_key")
+                    .HasFilter("published_at IS NULL");
+
+                b.ToTable("yaf_outbox");
             });
 
         modelBuilder.Entity("YAF.Persistence.EfCore.Protection.SubjectKeyRow", b =>
