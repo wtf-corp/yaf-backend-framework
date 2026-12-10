@@ -57,6 +57,10 @@ namespace YAF.Testing.Integration;
 /// <see cref="SecurityEvents"/>; its log records, spans and metrics are in <see cref="Logs"/>, <see cref="Spans"/> and
 /// <see cref="Metrics"/>.
 /// </para>
+/// <para>
+/// The app gets <c>Messaging:Transport</c> <c>InMemory</c> and <c>Messaging:Topology</c> <c>Provision</c>, so that its messages stay in its
+/// process; <see cref="Messaging"/> reads and drives them.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -181,7 +185,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Points the app at the factory's database, clock, test issuer (<see cref="Auth"/>) and generated keys, collects its security events, logs,
+    /// <summary>Points the app at the factory's database, clock, test issuer (<see cref="Auth"/>), generated keys and in-memory transport, collects its security events, logs,
     /// spans and metrics, sets its content root, runs its migrator as it starts, and refuses the Production environment. A derived factory
     /// that overrides this calls the base method.</summary>
     /// <param name="builder">The app's web host builder.</param>
@@ -199,10 +203,12 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             KeyValuePair.Create($"ConnectionStrings:{connectionName}-maintenance", _database?.MaintenanceConnectionString),
             KeyValuePair.Create($"Postgres:Roles:{connectionName}:Maintenance", _database?.MaintenanceRole),
             .. AuthConfiguration(),
+            .. MessagingConfiguration(),
         ]));
 
-        // Also as settings, which the app sees while its Program runs: AddAuthentication decides on its bearer schemes from them there.
-        foreach (var (key, value) in AuthConfiguration())
+        // Also as settings, which the app sees while its Program runs: AddAuthentication decides on its bearer schemes from them there, and
+        // AddYafMessaging is called there.
+        foreach (var (key, value) in AuthConfiguration().Concat(MessagingConfiguration()))
         {
             builder.UseSetting(key, value);
         }

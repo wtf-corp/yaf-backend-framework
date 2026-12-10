@@ -41,6 +41,23 @@ public sealed class InMemoryTransportHooksTests
         transport.WaitForIdleAsync(Ct).IsCompleted.Should().BeTrue();
     }
 
+    // MessagingOperations.WaitForIdleAsync trusts a backlog only when the transport stayed idle from before it was measured (T42, review F1).
+    [Fact]
+    public async Task BusyPeriods_CountsEachTimeTheTransportLeavesIdle()
+    {
+        var transport = Transport();
+        await using var subscription = transport.Subscribe(Spec(), Record(_ => Settlement.Ack));
+        var before = transport.BusyPeriods;
+
+        await transport.DeliverAsync(s_event, s_tenant, null, null, Ct).ConfigureAwait(true);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+        var afterOne = transport.BusyPeriods;
+        await transport.DeliverAsync(s_event, s_tenant, null, null, Ct).ConfigureAwait(true);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+
+        (afterOne - before, transport.BusyPeriods - before).Should().Be((1L, 2L));
+    }
+
     [Fact]
     public async Task RedeliverAsync_DeliversADeadLetterAgain()
     {
@@ -54,6 +71,25 @@ public sealed class InMemoryTransportHooksTests
         await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
 
         _received.Select(message => message.Id).Should().Equal(letter.MessageId.Value.ToString(), letter.MessageId.Value.ToString());
+        transport.DeadLetters.Should().BeEmpty();
+    }
+
+    // A message handled and acknowledged is handed to the same queue again with the same id, as a broker's duplicate (T42, owner's option (a)
+    // of 2026-12-10).
+    [Fact]
+    public async Task RedeliverAsync_DeliversAnAcknowledgedMessageAgainWithItsId()
+    {
+        var transport = Transport();
+        await using var subscription = transport.Subscribe(Spec(), Record(_ => Settlement.Ack));
+        await transport.DeliverAsync(s_event, s_tenant, null, null, Ct).ConfigureAwait(true);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+        var first = _received.Should().ContainSingle().Subject;
+
+        await transport.RedeliverAsync(Guid.Parse(first.Id), Ct).ConfigureAwait(true);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+
+        _received.Select(message => (message.Id, message.Body.ToArray())).Should()
+            .BeEquivalentTo([(first.Id, first.Body.ToArray()), (first.Id, first.Body.ToArray())], options => options.WithStrictOrdering());
         transport.DeadLetters.Should().BeEmpty();
     }
 
