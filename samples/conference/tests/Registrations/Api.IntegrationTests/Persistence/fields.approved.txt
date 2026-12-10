@@ -1,0 +1,3 @@
+Attendee.IMemento.DietaryNote
+Attendee.IMemento.Email
+Attendee.IMemento.GivenName
