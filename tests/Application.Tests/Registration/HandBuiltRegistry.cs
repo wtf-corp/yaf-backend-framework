@@ -22,6 +22,8 @@ internal sealed class HandBuiltRegistry(IReadOnlyCollection<Type> declaredReques
 
     public IReadOnlyCollection<Type> HandledRequests { get; } = handledRequests;
 
+    public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; } = [];
+
     public void Register(IServiceCollection services) => services.AddSingleton(new PingHandlerStandIn());
 
     public bool TrySend<TResult>(IRequest<TResult> request, IRequestRunner runner, CancellationToken ct, out ValueTask<TResult> result)

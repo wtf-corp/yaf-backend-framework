@@ -189,6 +189,8 @@ public sealed class RegistrationTests
 
         public IReadOnlyCollection<Type> HandledRequests => inner.HandledRequests;
 
+        public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers => inner.IntegrationEventHandlers;
+
         public void Register(IServiceCollection services) => inner.Register(services);
 
         public bool TrySend<TResult>(IRequest<TResult> request, IRequestRunner runner, CancellationToken ct, out ValueTask<TResult> result) =>

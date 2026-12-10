@@ -3,8 +3,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Analyzers.Handlers;
 using YAF.Application;
+using YAF.Application.Messaging;
 using YAF.Application.Registration;
 using YAF.Application.Validation;
+using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Domain.Events;
 
@@ -18,6 +20,12 @@ public sealed class HandlerRegistryGeneratorTests
         using System.Threading.Tasks;
         using YAF.Application;
         using YAF.Core.Results;
+
+        """;
+
+    private const string MessagingUsings = Usings + """
+        using YAF.Application.Messaging;
+        using YAF.Core.Messaging;
 
         """;
 
@@ -140,6 +148,193 @@ public sealed class HandlerRegistryGeneratorTests
         registry.TryPublish(new Unpublished(), runner, TestContext.Current.CancellationToken, out _).Should().BeFalse();
         registry.DeclaredRequests.Should().BeEmpty();
         registry.HandledRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IntegrationEventHandler_IsRegisteredScopedAndListedWithItsConsumer()
+    {
+        const string source = MessagingUsings + """
+            namespace Probe;
+            [IntegrationEvent("catalog.session-published", 1)]
+            public sealed record SessionPublished(string Title) : IIntegrationEvent;
+            [Consumer("registrations.track-session")]
+            internal sealed class TrackSession : IIntegrationEventHandler<SessionPublished>
+            {
+                public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var (registry, services, _) = Registered(result);
+        var handler = Type(result, "Probe.TrackSession");
+        var registration = registry.IntegrationEventHandlers.Should().ContainSingle().Subject;
+        registration.EventType.Should().Be(Type(result, "Probe.SessionPublished"));
+        registration.HandlerType.Should().Be(handler);
+        registration.Consumer.Should().Be("registrations.track-session");
+        services.Should().ContainSingle(descriptor => descriptor.ServiceType == handler && descriptor.ImplementationType == handler
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
+        registry.DeclaredRequests.Should().BeEmpty();
+        registry.HandledRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HandlerWithoutConsumerAttribute_IsListedUnderItsTypeName()
+    {
+        const string source = MessagingUsings + """
+            namespace Probe;
+            [IntegrationEvent("catalog.session-published", 1)]
+            public sealed record SessionPublished(string Title) : IIntegrationEvent;
+            internal static class Tracking
+            {
+                internal sealed class TrackSession : IIntegrationEventHandler<SessionPublished>
+                {
+                    public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var (registry, _, _) = Registered(result);
+        registry.IntegrationEventHandlers.Should().ContainSingle().Which.Consumer.Should().Be("TrackSession");
+    }
+
+    [Fact]
+    public async Task TwoHandlersOfOneEvent_AreBothListed()
+    {
+        const string source = MessagingUsings + """
+            namespace Probe;
+            [IntegrationEvent("catalog.session-published", 1)]
+            public sealed record SessionPublished(string Title) : IIntegrationEvent;
+            [Consumer("registrations.track-session")]
+            internal sealed class TrackSession : IIntegrationEventHandler<SessionPublished>
+            {
+                public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            [Consumer("registrations.notify-attendees")]
+            internal sealed class NotifyAttendees : IIntegrationEventHandler<SessionPublished>
+            {
+                public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var (registry, services, _) = Registered(result);
+        var published = Type(result, "Probe.SessionPublished");
+        registry.IntegrationEventHandlers.Select(registration => (registration.EventType, registration.HandlerType, registration.Consumer))
+            .Should().BeEquivalentTo([
+                (published, Type(result, "Probe.TrackSession"), "registrations.track-session"),
+                (published, Type(result, "Probe.NotifyAttendees"), "registrations.notify-attendees"),
+            ]);
+        services.Select(descriptor => descriptor.ServiceType).Should().BeEquivalentTo([Type(result, "Probe.TrackSession"), Type(result, "Probe.NotifyAttendees")]);
+    }
+
+    [Fact]
+    public async Task HandlerOfTwoEvents_IsListedTwice()
+    {
+        const string source = MessagingUsings + """
+            namespace Probe;
+            [IntegrationEvent("catalog.session-published", 1)]
+            public sealed record SessionPublished(string Title) : IIntegrationEvent;
+            [IntegrationEvent("catalog.session-cancelled", 1)]
+            public sealed record SessionCancelled(string Title) : IIntegrationEvent;
+            [Consumer("registrations.track-session")]
+            internal sealed class TrackSession : IIntegrationEventHandler<SessionPublished>, IIntegrationEventHandler<SessionCancelled>
+            {
+                public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                public ValueTask<Result> HandleAsync(SessionCancelled e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var (registry, services, _) = Registered(result);
+        var handler = Type(result, "Probe.TrackSession");
+        registry.IntegrationEventHandlers.Select(registration => (registration.EventType, registration.HandlerType, registration.Consumer))
+            .Should().BeEquivalentTo([
+                (Type(result, "Probe.SessionPublished"), handler, "registrations.track-session"),
+                (Type(result, "Probe.SessionCancelled"), handler, "registrations.track-session"),
+            ]);
+        services.Should().ContainSingle().Which.ServiceType.Should().Be(handler);
+    }
+
+    [Fact]
+    public async Task Invoker_CallsTheHandlerWithoutReflection()
+    {
+        // Explicit implementations: a lookup of a public HandleAsync by name would find none.
+        const string source = MessagingUsings + """
+            namespace Probe;
+            [IntegrationEvent("catalog.session-published", 1)]
+            public sealed record SessionPublished(string Title) : IIntegrationEvent;
+            [IntegrationEvent("catalog.session-cancelled", 1)]
+            public sealed record SessionCancelled(string Title) : IIntegrationEvent;
+            public sealed class Seen : List<string>;
+            internal sealed class TrackSession(Seen seen) : IIntegrationEventHandler<SessionPublished>, IIntegrationEventHandler<SessionCancelled>
+            {
+                ValueTask<Result> IIntegrationEventHandler<SessionPublished>.HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct)
+                {
+                    seen.Add($"published {e.Title} as {context.Consumer}");
+                    return ValueTask.FromResult(Result.Success());
+                }
+
+                ValueTask<Result> IIntegrationEventHandler<SessionCancelled>.HandleAsync(SessionCancelled e, MessageContext context, CancellationToken ct)
+                {
+                    seen.Add($"cancelled {e.Title} as {context.Consumer}");
+                    return ValueTask.FromResult(Result.Success());
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var (registry, services, _) = Registered(result);
+        var seen = (List<string>)Activator.CreateInstance(Type(result, "Probe.Seen"))!;
+        services.AddSingleton(Type(result, "Probe.Seen"), seen);
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        foreach (var registration in registry.IntegrationEventHandlers)
+        {
+            var title = registration.EventType.Name == "SessionPublished" ? "Keynote" : "Workshop";
+            var integrationEvent = Activator.CreateInstance(registration.EventType, title)!;
+            var context = new MessageContext(MessageId.New(), "probe.v1", registration.Consumer, 1, DateTimeOffset.UnixEpoch, null);
+            (await registration.InvokeAsync(scope.ServiceProvider, integrationEvent, context, TestContext.Current.CancellationToken).ConfigureAwait(true))
+                .IsSuccess.Should().BeTrue();
+        }
+
+        seen.Should().BeEquivalentTo("published Keynote as TrackSession", "cancelled Workshop as TrackSession");
+    }
+
+    [Fact]
+    public async Task IntegrationEventHandlerTheRegistryCannotRegister_RegistrationThrowsNamingIt()
+    {
+        const string source = MessagingUsings + """
+            namespace Probe;
+            [IntegrationEvent("catalog.session-published", 1)]
+            public sealed record SessionPublished(string Title) : IIntegrationEvent;
+            internal static class Tracking
+            {
+                private sealed class TrackSession : IIntegrationEventHandler<SessionPublished>
+                {
+                    public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+            }
+            internal struct NotifyAttendees : IIntegrationEventHandler<SessionPublished>
+            {
+                public ValueTask<Result> HandleAsync(SessionPublished e, MessageContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        Registering(result).Should().Throw<InvalidOperationException>().WithMessage("*Probe.Tracking.TrackSession*Probe.NotifyAttendees*");
     }
 
     [Fact]

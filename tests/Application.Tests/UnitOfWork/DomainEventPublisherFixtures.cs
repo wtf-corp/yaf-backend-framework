@@ -44,6 +44,8 @@ internal class PublishingRegistry : IHandlerRegistry
 
     public IReadOnlyCollection<Type> HandledRequests { get; } = [];
 
+    public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; } = [];
+
     public void Register(IServiceCollection services)
     {
     }

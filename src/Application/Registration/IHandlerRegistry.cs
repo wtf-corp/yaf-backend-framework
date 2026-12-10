@@ -21,6 +21,12 @@ public interface IHandlerRegistry
     /// <summary>Gets the request types the assembly has a handler for; never <see langword="null"/>.</summary>
     IReadOnlyCollection<Type> HandledRequests { get; }
 
+    /// <summary>
+    /// Gets the assembly's integration event handlers, one entry per handler and event type, each with its consumer name; never
+    /// <see langword="null"/>.
+    /// </summary>
+    IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; }
+
     /// <summary>Adds the assembly's handlers and validators to <paramref name="services"/>.</summary>
     /// <param name="services">The application's services.</param>
     void Register(IServiceCollection services);
