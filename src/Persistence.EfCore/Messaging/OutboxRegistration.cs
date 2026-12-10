@@ -1,5 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using YAF.Application.Context;
+using YAF.Application.Messaging;
+using YAF.Application.Security;
 using YAF.Infrastructure.Messaging.Outbox;
 
 namespace YAF.Persistence.EfCore.Messaging;
@@ -15,5 +18,8 @@ internal static class OutboxRegistration
             services, typeof(IOutboxDbContext), nameof(YafMessagingPersistenceExtensions.UseOutbox));
         services.TryAddScoped<IOutboxStore>(provider => new EfOutboxStore(
             provider.GetRequiredService<TContext>(), provider.GetRequiredService<IOutboxClaims>, provider.GetRequiredService<TimeProvider>()));
+        services.TryAddScoped<IOutboxAdmin>(provider => new EfOutboxAdmin(
+            provider.GetRequiredService<TContext>(), provider.GetRequiredService<ISecurityEventRecorder>(),
+            provider.GetRequiredService<IExecutionContextAccessor>(), provider.GetRequiredService<TimeProvider>()));
     }
 }
