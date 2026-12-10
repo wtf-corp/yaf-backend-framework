@@ -1,9 +1,11 @@
+using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
+using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Core.Messaging;
@@ -17,9 +19,9 @@ namespace YAF.Infrastructure.Messaging.Outbox;
 // the rows of every tenant. It claims a batch, restores each payload, publishes it through the host's transport, awaits the broker's
 // confirmation and only then marks the row published. A full batch is followed by another claim at once; otherwise it waits for the poll
 // interval or the local signal, whichever comes first. It beats yaf.outbox-relay (07 §4) on each cycle and after each row.
-// It does not run in a migrator host nor in a host without an outbox store, and resolves nothing there. A cycle that fails is logged by the
-// exception's type only, since the message of a store's or broker's exception may hold a value of a row, and the next cycle claims again;
-// the rows of the failed cycle stay claimed until their claim expires (retries and parking: T19).
+// A row whose payload does not open or whose publish fails is a failed attempt, claimed again after its backoff (step 3; the one layer of
+// retries, 12 §7) and parked with outbox.parked at Outbox:MaxAttempts (step 4). Logs hold an exception's type only, since its message may hold a value of a
+// row. It does not run in a migrator host nor in a host without an outbox store. A cycle whose store fails is logged and the next claims again.
 internal sealed partial class OutboxRelay(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "outbox-relay";
@@ -66,6 +68,9 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             scope.GetRequiredService<IOutboxStore>(),
             scope.GetRequiredService<IMessageTransport>(),
             scope.GetRequiredService<PayloadProtection>(),
+            scope.GetRequiredService<ISecurityEventRecorder>(),
+            time,
+            options.MaxAttempts,
             scope.GetRequiredService<IHeartbeatRegistry>().Register(HeartbeatName, options.PollInterval),
             new OutboxClaim($"{Origin}:{Guid.CreateVersion7(time.GetUtcNow()):N}", options.BatchSize, options.ClaimDuration)
             {
@@ -94,7 +99,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
     }
 
     private sealed class Cycle(
-        IOutboxStore store, IMessageTransport transport, PayloadProtection protection, Heartbeat heartbeat, OutboxClaim claim, ILogger logger)
+        IOutboxStore store, IMessageTransport transport, PayloadProtection protection, ISecurityEventRecorder recorder, TimeProvider time,
+        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, ILogger logger)
     {
         // Claims, publishes and marks one batch; true when the batch was full, so that another claim follows at once.
         public async Task<bool> RunAsync(CancellationToken ct)
@@ -105,12 +111,24 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 var batch = await store.ClaimAsync(claim, ct).ConfigureAwait(false);
                 foreach (var row in batch)
                 {
-                    var message = new OutgoingMessage(row.Id.ToString(), row.Type, protection.Restore(row))
+                    byte[]? body = null;
+                    try
                     {
-                        PartitionKey = row.PartitionKey,
-                        DeduplicationId = row.DeduplicationId,
-                    };
-                    await transport.PublishAsync(message, ct).ConfigureAwait(false);
+                        body = protection.Restore(row);
+                        var message = new OutgoingMessage(row.Id.ToString(), row.Type, body)
+                        {
+                            PartitionKey = row.PartitionKey,
+                            DeduplicationId = row.DeduplicationId,
+                        };
+                        await transport.PublishAsync(message, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
+                    {
+                        await RecordFailureAsync(row, body, exception, ct).ConfigureAwait(false);
+                        heartbeat.Beat();
+                        continue;
+                    }
+
                     await store.MarkPublishedAsync(row.Id, ct).ConfigureAwait(false);
                     heartbeat.Beat();
                 }
@@ -123,6 +141,41 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 return false;
             }
         }
+
+        // 06 §3.1 steps 3–4: attempts + 1, not_before after the backoff, last_error; parked at the attempt limit.
+        private async Task RecordFailureAsync(OutboxMessage row, byte[]? body, Exception exception, CancellationToken ct)
+        {
+            var attempts = row.Attempts + 1;
+            var park = attempts >= maxAttempts;
+            var notBefore = time.GetUtcNow() + Backoff.Delay(attempts);
+            var type = exception.GetType().ToString();
+            await store.RecordFailureAsync(row.Id, attempts, notBefore, LastError(type, exception.Message, row.Envelope, body), park, ct)
+                .ConfigureAwait(false);
+            if (!park)
+            {
+                Log.PublishFailed(logger, row.Id.ToString(), row.Type, attempts, type);
+                return;
+            }
+
+            recorder.Record(new SecurityEvent
+            {
+                Type = SecurityEventTypes.OutboxParked,
+                Severity = SecurityEventSeverity.Warning,
+                Outcome = SecurityEventOutcome.Failure,
+                Tenant = row.TenantId,
+                Resource = row.Type,
+                Reason = type,
+            });
+            Log.Parked(logger, row.Id.ToString(), row.Type, attempts, type);
+        }
+
+        // The exception's type and message, with the stored and the published envelope taken out, cut to 1 000 characters.
+        private static string LastError(string type, string message, string envelope, byte[]? body)
+        {
+            var text = new StringBuilder($"{type}: {message}").Replace(envelope, "[envelope]");
+            text.Replace(body is null ? envelope : Encoding.UTF8.GetString(body), "[envelope]");
+            return text.ToString(0, Math.Min(text.Length, 1000));
+        }
     }
 
     private static partial class Log
@@ -130,6 +183,14 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
         [LoggerMessage(EventId = TelemetryCatalog.OutboxRelayStarted, EventName = nameof(TelemetryCatalog.OutboxRelayStarted), Level = LogLevel.Information,
             Message = "The outbox relay started; it polls every {PollInterval} and on a local signal")]
         public static partial void Started(ILogger logger, TimeSpan pollInterval);
+
+        [LoggerMessage(EventId = TelemetryCatalog.OutboxPublishFailed, EventName = nameof(TelemetryCatalog.OutboxPublishFailed), Level = LogLevel.Warning,
+            Message = "Publishing outbox message {MessageId} of type {EventType} failed with {ExceptionType} on attempt {Attempts}; it is retried")]
+        public static partial void PublishFailed(ILogger logger, string messageId, string eventType, int attempts, string exceptionType);
+
+        [LoggerMessage(EventId = TelemetryCatalog.OutboxRowParked, EventName = nameof(TelemetryCatalog.OutboxRowParked), Level = LogLevel.Error,
+            Message = "Outbox message {MessageId} of type {EventType} is parked after {Attempts} failed attempts, the last with {ExceptionType}")]
+        public static partial void Parked(ILogger logger, string messageId, string eventType, int attempts, string exceptionType);
 
         [LoggerMessage(EventId = TelemetryCatalog.OutboxRelayFailed, EventName = nameof(TelemetryCatalog.OutboxRelayFailed), Level = LogLevel.Error,
             Message = "A run of the outbox relay failed with {ExceptionType}; the next run claims again")]
