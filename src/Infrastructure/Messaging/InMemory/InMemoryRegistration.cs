@@ -1,10 +1,15 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Infrastructure.Messaging.InMemory;
 
-// The in-memory transport (T15, T62) registers its services here; MessagingRegistration calls it once per host. Empty until then, so that
-// the lanes of plan 0027 do not meet in one registration file.
+// Registers the in-memory transport under its key, one instance per host (T15); MessagingRegistration calls it once per host.
 internal static class InMemoryRegistration
 {
-    internal static void Add(IServiceCollection services) => ArgumentNullException.ThrowIfNull(services);
+    internal static void Add(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddKeyedSingleton<IMessageTransport, InMemoryTransport>(InMemoryTransport.Key);
+    }
 }
