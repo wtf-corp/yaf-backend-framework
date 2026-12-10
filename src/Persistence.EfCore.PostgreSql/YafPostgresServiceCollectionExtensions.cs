@@ -2,13 +2,16 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using YAF.Persistence.EfCore.Audit;
+using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Audit;
+using YAF.Persistence.EfCore.PostgreSql.Messaging;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
 
@@ -43,6 +46,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// the rows below its snapshot's <c>xmin</c> under <c>pg_try_advisory_xact_lock</c>, in the order of their transaction ids, and the
     /// singleton <see cref="IPartitionMaintenance"/>, which drops an expired month of the audit trail after its checkpoints on
     /// <c>ConnectionStrings:&lt;connectionName&gt;-maintenance</c>. That connection string is checked at its first call, not at startup.
+    /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IOutboxDbContext"/> it also registers the scoped <see cref="IOutboxClaims"/>, unless one is
+    /// registered already: one <c>UPDATE</c> in a transaction of its own that locks its candidate rows with <c>FOR UPDATE SKIP LOCKED</c> in
+    /// the order of their ids and takes at most the first open row of each partition key.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -137,6 +145,12 @@ public static class YafPostgresServiceCollectionExtensions
                 $"ConnectionStrings:{connectionName}-maintenance",
                 development,
                 services.GetRequiredService<ILogger<PartitionMaintenance<TContext>>>()));
+        }
+
+        if (typeof(IOutboxDbContext).IsAssignableFrom(typeof(TContext)))
+        {
+            builder.Services.TryAddScoped<IOutboxClaims>(services => new SkipLockedOutboxClaims(
+                services.GetRequiredService<TContext>(), services.GetRequiredService<TimeProvider>()));
         }
 
         return builder;
