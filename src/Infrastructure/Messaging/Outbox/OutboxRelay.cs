@@ -25,7 +25,8 @@ namespace YAF.Infrastructure.Messaging.Outbox;
 // retries, 12 §7) and parked with outbox.parked at Outbox:MaxAttempts (step 4). Logs hold an exception's type only, since its message may hold a value of a
 // row. It does not run in a migrator host nor in a host without an outbox store. A cycle whose store fails is logged and the next claims again.
 // Each publish is a span send {topic} linked to the trace that wrote the row; the rows published, failed and parked are counted by type, and
-// the backlog is measured for the gauges once the cycles of a wake-up are done (12 §4, §5; 06 §3.1, metrics).
+// the backlog is measured for the gauges once the cycles of a wake-up are done (12 §4, §5; 06 §3.1, metrics). When the host stops it claims
+// no more and releases the claims it holds, so that another relay takes the rows at once rather than when their claims expire (06 §7).
 internal sealed partial class OutboxRelay(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "outbox-relay";
@@ -57,7 +58,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // The host stops; the rows still claimed are claimed again once their claim expires.
+            // The host stops; the relay has released its claims.
         }
     }
 
@@ -87,11 +88,23 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             $"{messaging.App}.{messaging.Service}.events",
             logger);
         Log.Started(logger, options.PollInterval);
+        try
+        {
+            await LoopAsync(cycle, options.PollInterval, time, signal, stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await cycle.ReleaseAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task LoopAsync(Cycle cycle, TimeSpan pollInterval, TimeProvider time, OutboxSignal signal, CancellationToken stoppingToken)
+    {
         while (true)
         {
             // The poll starts with the cycle, so a long cycle is followed by the next one at once.
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            var poll = Task.Delay(options.PollInterval, time, wait.Token);
+            var poll = Task.Delay(pollInterval, time, wait.Token);
             var signalled = signal.WaitAsync(wait.Token);
             bool full;
             do
@@ -175,6 +188,19 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 monitor.Record(backlog);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
+            {
+                Log.Failed(logger, exception.GetType().ToString());
+            }
+        }
+
+        // Clears the claims of this relay; the host is stopping, so the write is not cancelled.
+        public async Task ReleaseAsync()
+        {
+            try
+            {
+                await store.ReleaseClaimsAsync(claim.Holder, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 Log.Failed(logger, exception.GetType().ToString());
             }
