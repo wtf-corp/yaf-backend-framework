@@ -16,7 +16,7 @@ partial class TestAppContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203142451_TestAppRowLevelSecurity";
+    public override string LastMigrationId => "20261210162607_TestAppMessaging";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -62,6 +62,156 @@ partial class TestAppContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("note_data");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.InboxDeadRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Consumer")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("consumer");
+
+                b.Property<DateTimeOffset>("DeadAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dead_at");
+
+                b.Property<int>("DeliveryCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("delivery_count");
+
+                b.Property<string>("Envelope")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("text")
+                    .HasColumnName("envelope");
+
+                b.Property<Guid?>("MessageId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("message_id");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("reason");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id");
+
+                b.ToTable("yaf_inbox_dead");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.InboxRow", b =>
+            {
+                b.Property<string>("Consumer")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("consumer");
+
+                b.Property<Guid>("MessageId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("message_id");
+
+                b.Property<DateTimeOffset>("HandledAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("handled_at");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("Consumer", "MessageId");
+
+                b.ToTable("yaf_inbox");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.OutboxRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<string>("ClaimedBy")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("claimed_by");
+
+                b.Property<DateTimeOffset?>("ClaimedUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("claimed_until");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("DiscardedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("discarded_at");
+
+                b.Property<string>("Envelope")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("jsonb")
+                    .HasColumnName("envelope");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("last_error");
+
+                b.Property<DateTimeOffset>("NotBefore")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("not_before");
+
+                b.Property<DateTimeOffset?>("ParkedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("parked_at");
+
+                b.Property<string>("PartitionKey")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("partition_key");
+
+                b.Property<DateTimeOffset?>("PublishedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("published_at");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "PublishedAt", "NotBefore", "Id" }, "ix_yaf_outbox_claim")
+                    .HasFilter("published_at IS NULL");
+
+                b.HasIndex(new[] { "PartitionKey" }, "ix_yaf_outbox_partition_key")
+                    .HasFilter("published_at IS NULL");
+
+                b.ToTable("yaf_outbox");
             });
 #pragma warning restore 612, 618
     }

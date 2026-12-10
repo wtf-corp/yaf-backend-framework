@@ -49,6 +49,26 @@ public sealed class WebApplicationFactoryTests
         user.Should().Be("app_runtime");
     }
 
+    // The app keeps its outbox and inbox in its context (plan 0027, T41): its migration creates the three tables under the policy yaf_tenant,
+    // and the host starts with the relay and the consumer of its in-memory transport.
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task App_WithMessaging_StartsAndItsTablesHaveThePolicy()
+    {
+        using var factory = await StartAsync().ConfigureAwait(true);
+        List<string> tables = [];
+
+        await factory.SeedAsync(factory.NewTenant(), Principal.User(UserId.New()), async services => tables = await services
+            .GetRequiredService<TestAppContext>().Database.SqlQuery<string>(
+                $"""
+                SELECT c.relname::text AS "Value" FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+                WHERE c.relrowsecurity AND c.relforcerowsecurity AND p.polname = 'yaf_tenant'
+                """)
+            .ToListAsync(TestContext.Current.CancellationToken).ConfigureAwait(true)).ConfigureAwait(true);
+
+        tables.Should().BeEquivalentTo(["note_data", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead"]);
+    }
+
     [Fact]
     [Trait("Category", "Docker")]
     public async Task SeedAsync_RunsUnderTheGivenTenantAndActor()

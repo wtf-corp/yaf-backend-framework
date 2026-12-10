@@ -4,10 +4,13 @@ using YAF.Application;
 using YAF.Http;
 using YAF.Http.Authentication;
 using YAF.Http.MinimalApis;
+using YAF.Infrastructure.Messaging;
+using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
 
-// The smallest app with a YAF context: its own clock, the context on PostgreSQL over ConnectionStrings:app, bearer authentication, API
-// keys from its own store, and one endpoint per kind of authorization, mapped from the IEndpoint types of this assembly.
+// The smallest app with a YAF context: its own clock, the context on PostgreSQL over ConnectionStrings:app, an outbox, an inbox and a
+// consumer, bearer authentication, API keys from its own store, and one endpoint per kind of authorization, mapped from the IEndpoint types
+// of this assembly.
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -20,6 +23,18 @@ builder.Services.AddYafApplication(app => app
     .AddCapabilities<TestAppCapabilities>()
     .UsePipeline(pipeline => pipeline.UseDefaults()));
 builder.AddYafPostgres<TestAppContext>("app");
+
+// Outbox and inbox in the app's context, and a consumer of the app's own events: the topic is testapp.notes.events. The app chooses the
+// in-memory transport until the factory does (plan 0027, T42).
+builder.Configuration["Messaging:App"] ??= "testapp";
+builder.Configuration["Messaging:Service"] ??= "notes";
+builder.Configuration["Messaging:Transport"] ??= "InMemory";
+builder.AddYafMessaging(messaging => messaging
+    .UseOutbox<TestAppContext>()
+    .UseInbox<TestAppContext>()
+    .PublishEventsFrom(typeof(Program).Assembly)
+    .AddHandlersFrom<Program>()
+    .UseTransportFromConfiguration());
 builder.AddYafHttp(http => http.AddAuthentication());
 
 var app = builder.Build();
