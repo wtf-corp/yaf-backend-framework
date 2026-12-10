@@ -1,0 +1,53 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using YAF.Application.Context;
+using YAF.Core.Ids;
+using YAF.Samples.Conference.Registrations.Application.Attendees.RegisterAttendee;
+using YAF.Samples.Conference.Registrations.Application.Authorization;
+using YAF.Samples.Conference.Registrations.Domain.Attendees;
+using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
+using YAF.Testing;
+using YAF.Testing.Integration.Auth;
+using YAF.Testing.Integration.Security;
+
+namespace YAF.Samples.Conference.Registrations.Api.IntegrationTests.Isolation;
+
+// The tenant isolation of Registrations (16 §3; 05 §11; 09 §5): every tenant-owned table is under row-level security, and an attendee of
+// one tenant does not exist for another. Each test acts in tenants of its own on the collection's host.
+[Trait("Category", "Docker")]
+[Collection<RegistrationsApiHost>]
+public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
+{
+    private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
+    private readonly TenantId _tenant = app.NewTenant();
+    private readonly UserId _organiser = UserId.New();
+
+    [Fact]
+    [Control("S4")]
+    public Task AllTenantTables_HaveThePolicyAsync() =>
+        app.SeedAsync(_tenant, Principal.User(_organiser), services =>
+            RowLevelSecurityAssert.AllTenantTablesProtectedAsync(services.GetRequiredService<RegistrationsDbContext>(), _ct));
+
+    [Fact]
+    [Control("S4")]
+    public async Task AttendeeOfAnotherTenant_IsNotFoundAsync()
+    {
+        app.Auth.User(_organiser).InTenant(_tenant).With(Capabilities.Attendees.All);
+        using var organiser = app.CreateClient().As(_organiser, _tenant);
+        using var registered = await organiser.PostAsJsonAsync(
+            "/api/v1/attendees", new RegisterAttendeeCommand(SyntheticData.Email(1), "Ada", "Lovelace", null), _ct).ConfigureAwait(true);
+        registered.StatusCode.Should().Be(HttpStatusCode.Created);
+        var (stranger, other) = (UserId.New(), app.NewTenant());
+        app.Auth.User(stranger).InTenant(other).With(Capabilities.Attendees.All);
+        using var client = app.CreateClient().As(stranger, other);
+
+        using var response = await client.GetAsync(registered.Headers.Location, _ct).ConfigureAwait(true);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(_ct).ConfigureAwait(true), cancellationToken: _ct)
+            .ConfigureAwait(true);
+        problem.RootElement.GetProperty("code").GetString().Should().Be(Attendee.Errors.NotFound.Code);
+    }
+}
