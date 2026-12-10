@@ -1,6 +1,6 @@
 # Analyzers
 
-`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a classified member that is stored in clear when it may not be, or that the generated code cannot encrypt; a memento with personal data that names no data subject; a protected column read so that it returns ciphertext; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
+`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a classified member that is stored in clear when it may not be, or that the generated code cannot encrypt; a memento with personal data that names no data subject; a protected column read so that it returns ciphertext; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; a message transport used outside infrastructure and adapters; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
 
 Each diagnostic has the id `YAF`, the number of the specification file of its area and a three-digit sequence: `YAF2009` belongs to the domain, `YAF3001` to results and errors. A diagnostic of severity Error fails the build. A Warning fails it too where warnings are treated as errors, as in YAF itself.
 
@@ -25,6 +25,7 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 | [`YAF4005`](#yaf4005) | `YAF.Application` | Error | Two handlers for one request |
 | [`YAF5001`](#yaf5001) | `YAF.Mementos` | Error | Protected column read without the unprotecting helper |
 | [`YAF5002`](#yaf5002) | `YAF.Mementos` | Error | Protected member has a type that cannot be protected |
+| [`YAF6001`](#yaf6001) | `YAF.Messaging` | Error | Message transport used outside infrastructure and adapters |
 | [`YAF10001`](#yaf10001) | `YAF.Configuration` | Error | IConfiguration injected outside a composition root |
 | [`YAF12001`](#yaf12001) | `YAF.Observability` | Error | LogProperties on an unclassified type |
 
@@ -228,6 +229,25 @@ An analyzer sees one compilation only. The same request handled in two assemblie
 **Example.** A memento property `DateOnly BirthDate` classified `[SensitivePersonalData]` is reported. A `[PersonalData]` property `EmailAddress Email` is not.
 
 **How to fix it.** Store the member as one of the supported types, or split it into such members.
+
+## YAF6001
+
+**Message transport used outside infrastructure and adapters.** Error. Message: "'{0}' uses the message transport; publish through the outbox and consume through an integration event handler", with the type that uses it.
+
+**What it reports.** Each use of <xref:YAF.Infrastructure.Messaging.Transports.IMessageTransport> itself: as the type of a parameter, field, property, local or return value, through `var`, as a type argument such as `GetRequiredService<IMessageTransport>()` or a keyed lookup, and each use of one of its members. Nothing is published to a broker or read from one past the outbox and the consumer runtime, which keep a message and the state change that caused it together and apply each message once. The message types, such as `OutgoingMessage`, are not the transport and are not reported, nor is a test that drives a host through `factory.Messaging` or `MessagingOperations`. Generated code is not reported. Only reported in a project that references `YAF.Infrastructure`.
+
+Four rules, and no other, exempt a use:
+
+1. the assembly is named exactly `YAF.Infrastructure` or `YAF.Testing.Integration`, or its name starts with `YAF.Messaging.`, as a transport adapter's does;
+2. the use is inside a type that implements `IMessageTransport`: an own transport, a decorator or a test double;
+3. the use is inside a type that derives from <xref:YAF.Testing.Integration.TransportConformance>, the conformance tests of a transport;
+4. the assembly is one that the referenced `YAF.Infrastructure` grants its internals to, such as YAF's own `Infrastructure.Tests`.
+
+Rules 1 and 4 go by the assembly's simple name, and YAF's assemblies are not strong-named, so an app's assembly that takes one of these names is exempt too. The diagnostic keeps application code from the transport by mistake; it is no boundary against a project that renames itself.
+
+**Example.** A handler `NotifyHandler(IMessageTransport transport)` that calls `transport.PublishAsync(message, ct)` is reported at `IMessageTransport` and at `PublishAsync`. The `CreateTransportAsync` of a class that derives from `TransportConformance` resolves the keyed transport and is not reported; a helper class next to it that does the same is.
+
+**How to fix it.** Publish an integration event through the outbox and consume it with an integration event handler. A test publishes, delivers and waits through `factory.Messaging`. An own transport implements `IMessageTransport` and its tests derive from the conformance suite.
 
 ## YAF10001
 
