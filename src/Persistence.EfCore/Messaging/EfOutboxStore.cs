@@ -18,8 +18,8 @@ internal sealed class EfOutboxStore(YafDbContext db, Func<IOutboxClaims> claims,
 {
     private DbSet<OutboxRow> Outbox => ((IOutboxDbContext)db).Outbox;
 
-    // OutboxMessage.DeduplicationId is not stored: yaf_outbox (06 §3) has no column for it, and the envelope (06 §5) no attribute. A claimed
-    // row therefore has none; the message id is the stable id of a row that is published again (plan 0027, T29, deviation).
+    // OutboxMessage.DeduplicationId is not stored, by the owner's decision of 2026-12-10, #1442 (option a): DeduplicationId is not carried
+    // through the outbox; 06 §3 has no column for it; a nullable column may come with the SQS FIFO adapter after 1.0. A claimed row has none.
     public void Add(OutboxMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);

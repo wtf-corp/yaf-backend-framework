@@ -63,8 +63,9 @@ public sealed class OutboxStoreTests(YafPostgreSqlFixture postgres) : IClassFixt
     public async Task Add_OutsideAUnitOfWork_Throws()
     {
         using var scope = await OpenAsync(Tenant());
+        var store = scope.Get<IOutboxStore>();
 
-        var add = () => scope.Get<IOutboxStore>().Add(Message());
+        var add = () => store.Add(Message());
 
         add.Should().Throw<InvalidOperationException>();
         scope.Context.ChangeTracker.Entries().Should().BeEmpty();
