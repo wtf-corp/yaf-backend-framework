@@ -11,19 +11,23 @@ using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Domain;
+using YAF.Infrastructure.Messaging.Outbox;
+using YAF.Persistence.EfCore.Messaging;
 
 namespace YAF.Persistence.EfCore.UnitOfWork;
 
 /// <summary>
 /// Runs a command's work in one read-committed transaction of <typeparamref name="TContext"/>, inside the store's execution strategy
 /// (<c>04</c> §6, <c>05</c> §5): the work, then rounds of save, version sync, dequeue and publish until a round raises no event, then the
-/// commit. A failed result of the work or of a domain event handler rolls back and is returned; events still raised after
-/// <see cref="MaxRounds"/> rounds roll back with <see cref="ApplicationErrors.DomainEventDepthExceeded"/>. A store conflict on save is
-/// thrown as <see cref="ConcurrencyConflictException"/>.
+/// commit, then, when the transaction wrote a row of <c>yaf_outbox</c>, one best-effort <see cref="IOutboxSignal.Notify"/>. A failed
+/// result of the work or of a domain event handler rolls back and is returned; events still raised after <see cref="MaxRounds"/> rounds
+/// roll back with <see cref="ApplicationErrors.DomainEventDepthExceeded"/>. A store conflict on save is thrown as
+/// <see cref="ConcurrencyConflictException"/>.
 /// </summary>
 /// <remarks>
 /// A command dispatched while a transaction is open on the context, such as from an entry point's unit of work, joins that transaction: it
-/// runs the work and its rounds, and neither begins, commits, rolls back nor retries; the unit of work that opened the transaction decides.
+/// runs the work and its rounds, and neither begins, commits, rolls back, retries nor signals; the unit of work that opened the transaction
+/// decides, and signals for the rows of the joined run too. A host without messaging has no signal.
 /// A retried attempt first clears the context's change tracker and the aggregate tracker. Runs in an activity <c>yaf.uow</c> of source
 /// <c>YAF.Persistence.EfCore</c> with <c>yaf.uow.retries</c>, <c>yaf.uow.domain_events</c> and, when there is an execution context, its
 /// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c>, and counts retries in
@@ -44,6 +48,7 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
     private readonly IExecutionContextAccessor _accessor;
     private readonly Meter _meter;
     private readonly Counter<long> _retries;
+    private readonly IOutboxSignal? _signal;
 
     public EfUnitOfWork(
         TContext db,
@@ -52,7 +57,8 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         ILogger<EfUnitOfWork<TContext>> logger,
         IMeterFactory meterFactory,
         YafActivity yafActivity,
-        IExecutionContextAccessor accessor)
+        IExecutionContextAccessor accessor,
+        IOutboxSignal? signal = null)
     {
         _db = db;
         _tracker = tracker;
@@ -60,6 +66,7 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         _logger = logger;
         _yafActivity = yafActivity;
         _accessor = accessor;
+        _signal = signal;
         _meter = UnitOfWorkTelemetry.CreateMeter(meterFactory);
         _retries = _meter.CreateCounter<long>(
             TelemetryCatalog.UnitOfWorkRetriesMetric, description: "Units of work retried after a transient store failure.");
@@ -153,6 +160,9 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
             UnitOfWorkTelemetry.Log.Retry(_logger, attempt.Number);
         }
 
+        // The rows this transaction writes, the joined runs' included, are those tracked at the commit beyond the ones tracked before it.
+        var outboxRows = _signal is null ? 0 : EfOutboxStore.TrackedRows(_db);
+
         // Disposing the transaction without a commit rolls it back, also when the work or a save throws.
         var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
@@ -161,6 +171,10 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
             if (result.IsSuccess)
             {
                 await transaction.CommitAsync(ct).ConfigureAwait(false);
+                if (_signal is not null && EfOutboxStore.TrackedRows(_db) > outboxRows)
+                {
+                    Signal(_signal);
+                }
             }
             else
             {
@@ -214,6 +228,19 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         }
 
         return result;
+    }
+
+    // Wakes the relay, best effort: the commit has happened, and a relay that is not woken finds the rows at its next poll.
+    private static void Signal(IOutboxSignal signal)
+    {
+        try
+        {
+            signal.Notify();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Notify must not throw (IOutboxSignal); one that does is ignored rather than failing a command that has committed.
+        }
     }
 
     // Gives every tracked aggregate the version its root row has after the flush; a removed aggregate has no row left.

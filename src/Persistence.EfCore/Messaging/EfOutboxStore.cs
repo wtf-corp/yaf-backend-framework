@@ -42,6 +42,10 @@ internal sealed class EfOutboxStore(YafDbContext db, Func<IOutboxClaims> claims,
         });
     }
 
+    // The rows of yaf_outbox tracked by db: Add leaves each row it writes tracked until the scope ends, and the unit of work signals the
+    // relay after a commit that tracks more of them than its transaction began with.
+    internal static int TrackedRows(YafDbContext db) => db.ChangeTracker.Entries<OutboxRow>().Count();
+
     public async ValueTask<IReadOnlyList<OutboxMessage>> ClaimAsync(OutboxClaim claim, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(claim);
