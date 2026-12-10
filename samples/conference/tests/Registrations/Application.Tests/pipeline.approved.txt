@@ -1,0 +1,8 @@
+1. TelemetryMiddleware (all)
+2. ExceptionBoundaryMiddleware (all)
+3. TimeoutMiddleware (all)
+4. AuthorizationMiddleware (all)
+5. InputGuardMiddleware (commands)
+6. ValidationMiddleware (all)
+7. UnitOfWorkMiddleware (commands)
+8. QueryTransactionMiddleware (queries)
