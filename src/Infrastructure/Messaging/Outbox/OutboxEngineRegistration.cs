@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Messaging;
+using YAF.Application.Security.Protection;
 using YAF.Infrastructure.Messaging.Envelopes;
 
 namespace YAF.Infrastructure.Messaging.Outbox;
@@ -14,6 +15,19 @@ internal static class OutboxEngineRegistration
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<EnvelopeFactory>();
         services.TryAddSingleton<EnvelopeSerializer>();
+        services.TryAddScoped<PayloadProtection>();
         services.TryAddScoped<IIntegrationEventPublisher, OutboxPublisher>();
+    }
+
+    // The ring of purpose messaging is required once a registered event type is classified, so a host without one needs no such key (T17).
+    // Called after the event types are registered, as Add is called before.
+    internal static void RequireKeyRing(IServiceCollection services, IntegrationEventRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(registry);
+        if (registry.EventTypes.Any(entry => entry.IsClassified))
+        {
+            services.AddYafKeyPurpose(KeyPurposes.Messaging);
+        }
     }
 }
