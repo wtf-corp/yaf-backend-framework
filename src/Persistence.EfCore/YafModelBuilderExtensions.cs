@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Events;
+using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Protection;
 using YAF.Persistence.EfCore.Tenancy;
 
@@ -49,6 +50,13 @@ public static class YafModelBuilderExtensions
     /// <c>id</c> and <c>occurred_at</c>), shared across tenants with no filter. For another context it maps neither.
     /// </para>
     /// <para>
+    /// For a context that implements <see cref="IOutboxDbContext"/> it maps <see cref="OutboxRow"/> to the table <c>yaf_outbox</c> (key
+    /// <c>id</c>), with the index of the relay's claim on <c>published_at</c>, <c>not_before</c> and <c>id</c> and an index on
+    /// <c>partition_key</c>, both over the unpublished rows. For a context that implements <see cref="IInboxDbContext"/> it maps
+    /// <see cref="InboxRow"/> to <c>yaf_inbox</c> (key <c>consumer</c> and <c>message_id</c>) and <see cref="InboxDeadRow"/> to
+    /// <c>yaf_inbox_dead</c> (key <c>id</c>). Each is tenant-owned with the <c>tenant</c> filter. For another context it maps none of them.
+    /// </para>
+    /// <para>
     /// For each protected member of a data class that implements <see cref="YAF.Application.Security.Protection.IProtectedData"/>, the
     /// length set on its <c>…Protected</c> member is the clear length of a <see cref="string"/> or <see cref="byte"/>[] value; for an
     /// <c>EmailAddress</c>, <c>Currency</c> or <c>Percentage</c> YAF uses its own maximum. YAF sets the column to the length of the longest
@@ -72,6 +80,7 @@ public static class YafModelBuilderExtensions
         ProtectionModel.Apply(modelBuilder, context);
         AuditModel.Apply(modelBuilder, context);
         EventsModel.Apply(modelBuilder, context);
+        MessagingModel.Apply(modelBuilder, context);
         TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);
     }
