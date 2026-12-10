@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using YAF.Application.Messaging;
 using YAF.Application.Registration;
 using YAF.Application.Security;
 using YAF.Application.Telemetry;
+using YAF.Core.Results;
 using YAF.Infrastructure.Messaging.Envelopes;
 using YAF.Infrastructure.Messaging.Transports;
 
@@ -12,11 +14,21 @@ namespace YAF.Infrastructure.Messaging.Consuming;
 // Handles one delivered message (06 §4): MessageGate reads and checks it first. A type without a handler is acknowledged (log 5009); a
 // refused message is dead-lettered with the gate's reason (log 5010), and a missing, malformed or empty yaftenant also records
 // tenant.violation (09 §5). A message that passes runs each handler of its type through ConsumerContext, each in a scope and unit of work of
-// its own, and settles: Ack when every handler succeeded, otherwise Retry, until the transport's delivery limit dead-letters it. A
-// handler's exception is logged here once, by type (log 5011; 04 §3, amendment of 2026-11-28), and asks for retry.
-internal sealed partial class MessageDispatcher(IServiceProvider services, IntegrationEventRegistry registry, ILoggerFactory loggerFactory)
+// its own, where the inbox records (consumer, message id) before the handler runs; a record that exists already is a duplicate, and the
+// handler does not run (06 §4 step 4). It settles: DeadLetter when a handler returned MessagingErrors.Poison; Ack when every handler
+// succeeded or was a duplicate; otherwise Retry, until the transport's delivery limit dead-letters it. A handler's exception is logged here
+// once, by type (log 5011; 04 §3, amendment of 2026-11-28), and asks for retry. DeadLetterFallback keeps the dead letters of a transport
+// without DeadLetter, there also at Inbox:MaxDeliveries (06 §6).
+internal sealed partial class MessageDispatcher(
+    IServiceProvider services,
+    IntegrationEventRegistry registry,
+    DeadLetterFallback fallback,
+    IOptions<MessagingOptions> messaging,
+    IOptions<InboxOptions> inbox,
+    ILoggerFactory loggerFactory)
 {
     private const string NoHandler = "The type has no handler in this service.";
+    private const string MaxDeliveries = "Inbox:MaxDeliveries";
 
     private readonly MessageGate _gate = new(registry);
     private readonly ILogger _logger = loggerFactory.CreateLogger(TelemetryCatalog.InfrastructureMessagingSource);
@@ -33,7 +45,7 @@ internal sealed partial class MessageDispatcher(IServiceProvider services, Integ
             }
 
             Log.DeadLettered(_logger, reason);
-            return Settlement.DeadLetter(reason);
+            return await fallback.DeadLetterAsync(message, $"{messaging.Value.App}.{messaging.Value.Service}", reason, ct).ConfigureAwait(false);
         }
 
         if (verdict.Envelope is not { } envelope)
@@ -42,33 +54,69 @@ internal sealed partial class MessageDispatcher(IServiceProvider services, Integ
             return Settlement.Ack;
         }
 
-        var settlement = Settlement.Ack;
+        string? poisoned = null;
+        string? failed = null;
         foreach (var handler in registry.Handlers.Where(handler => handler.EventType == envelope.Data.GetType()))
         {
             var context = new MessageContext(envelope.Id, envelope.Type, handler.Consumer, message.DeliveryCount, message.EnqueuedAt, envelope.PartitionKey);
-            if (!await RunAsync(handler, envelope, context, ct).ConfigureAwait(false))
+            var outcome = await RunAsync(handler, envelope, context, ct).ConfigureAwait(false);
+            if (outcome == Outcome.Poison)
             {
-                settlement = Settlement.Retry;
+                poisoned ??= handler.Consumer;
+            }
+            else if (outcome == Outcome.Failed)
+            {
+                failed ??= handler.Consumer;
             }
         }
 
-        return settlement;
+        if (poisoned is not null)
+        {
+            Log.DeadLettered(_logger, MessagingErrors.Poison.Code);
+            return await fallback.DeadLetterAsync(message, poisoned, MessagingErrors.Poison.Code, ct).ConfigureAwait(false);
+        }
+
+        if (failed is null)
+        {
+            return Settlement.Ack;
+        }
+
+        if (fallback.KeepsDeadLetters && message.DeliveryCount >= inbox.Value.MaxDeliveries)
+        {
+            Log.DeadLettered(_logger, MaxDeliveries);
+            return await fallback.DeadLetterAsync(message, failed, MaxDeliveries, ct).ConfigureAwait(false);
+        }
+
+        return Settlement.Retry;
     }
 
-    // Whether the handler succeeded. A cancellation of the transport's token is not a failure of the handler: it reaches the transport.
-    private async ValueTask<bool> RunAsync(IntegrationEventHandlerRegistration handler, Envelope envelope, MessageContext context, CancellationToken ct)
+    // How the handler ended; a duplicate in the inbox counts as handled. A cancellation of the transport's token is not a failure of the
+    // handler: it reaches the transport.
+    private async ValueTask<Outcome> RunAsync(IntegrationEventHandlerRegistration handler, Envelope envelope, MessageContext context, CancellationToken ct)
     {
         try
         {
             var result = await ConsumerContext.RunAsync(services, envelope, handler.Consumer, handler.HandlerType,
-                (scope, token) => handler.InvokeAsync(scope, envelope.Data, context, token), ct).ConfigureAwait(false);
-            return result.IsSuccess;
+                async (scope, token) => await scope.GetRequiredService<IInboxStore>().TryRecordAsync(handler.Consumer, envelope.Id, token).ConfigureAwait(false)
+                    ? await handler.InvokeAsync(scope, envelope.Data, context, token).ConfigureAwait(false)
+                    : Result.Success(),
+                ct).ConfigureAwait(false);
+            return result.IsSuccess ? Outcome.Handled
+                : result.Errors.Any(error => error.Code == MessagingErrors.Poison.Code) ? Outcome.Poison
+                : Outcome.Failed;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException && !(exception is OperationCanceledException && ct.IsCancellationRequested))
         {
             Log.HandlerFailed(_logger, handler.Consumer, envelope.Type, exception.GetType().ToString(), exception);
-            return false;
+            return Outcome.Failed;
         }
+    }
+
+    private enum Outcome
+    {
+        Handled,
+        Failed,
+        Poison,
     }
 
     // No handler runs for the message under any tenant; the event carries no value of the message.
