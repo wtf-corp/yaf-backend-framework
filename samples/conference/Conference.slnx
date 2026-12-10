@@ -6,10 +6,12 @@
     <Project Path="src/Services/Catalog/Domain/Catalog.Domain.csproj" />
     <Project Path="src/Services/Catalog/Infrastructure/Catalog.Infrastructure.csproj" />
     <Project Path="src/Services/Catalog/Migrator/Catalog.Migrator.csproj" />
+    <Project Path="src/Services/Registrations/Domain/Registrations.Domain.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Catalog/Api.IntegrationTests/Catalog.Api.IntegrationTests.csproj" />
     <Project Path="tests/Catalog/Application.Tests/Catalog.Application.Tests.csproj" />
     <Project Path="tests/Catalog/Domain.Tests/Catalog.Domain.Tests.csproj" />
+    <Project Path="tests/Registrations/Domain.Tests/Registrations.Domain.Tests.csproj" />
   </Folder>
 </Solution>

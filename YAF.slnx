@@ -6,9 +6,11 @@
     <Project Path="samples/conference/src/Services/Catalog/Domain/Catalog.Domain.csproj" />
     <Project Path="samples/conference/src/Services/Catalog/Infrastructure/Catalog.Infrastructure.csproj" />
     <Project Path="samples/conference/src/Services/Catalog/Migrator/Catalog.Migrator.csproj" />
+    <Project Path="samples/conference/src/Services/Registrations/Domain/Registrations.Domain.csproj" />
     <Project Path="samples/conference/tests/Catalog/Api.IntegrationTests/Catalog.Api.IntegrationTests.csproj" />
     <Project Path="samples/conference/tests/Catalog/Application.Tests/Catalog.Application.Tests.csproj" />
     <Project Path="samples/conference/tests/Catalog/Domain.Tests/Catalog.Domain.Tests.csproj" />
+    <Project Path="samples/conference/tests/Registrations/Domain.Tests/Registrations.Domain.Tests.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Analyzers/Analyzers.csproj" />

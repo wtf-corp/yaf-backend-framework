@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Registrations service's domain (specs/0000-framework/16-reference-sample.md §2). Never packed: dotnet pack YAF.slnx produces only
+       the framework's packages (specs/0013-thin-slice/plan.md, decision log 2026-11-26). -->
+  <PropertyGroup>
+    <RootNamespace>YAF.Samples.Conference.Registrations.Domain</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <YafServiceCode>registrations</YafServiceCode>
+  </PropertyGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the sample gets both here as an app gets them from the
+       YAF.Core package (specs/0009-domain/research.md §6). -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../../../../src/Domain/Domain.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../../../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
