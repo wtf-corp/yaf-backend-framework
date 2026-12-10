@@ -6,6 +6,7 @@
     <Project Path="src/Services/Catalog/Domain/Catalog.Domain.csproj" />
     <Project Path="src/Services/Catalog/Infrastructure/Catalog.Infrastructure.csproj" />
     <Project Path="src/Services/Catalog/Migrator/Catalog.Migrator.csproj" />
+    <Project Path="src/Services/Registrations/Api/Registrations.Api.csproj" />
     <Project Path="src/Services/Registrations/Application/Registrations.Application.csproj" />
     <Project Path="src/Services/Registrations/Domain/Registrations.Domain.csproj" />
     <Project Path="src/Services/Registrations/Infrastructure/Registrations.Infrastructure.csproj" />

@@ -1,11 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The Registrations service's tests of its infrastructure and, from T51 on, its API (specs/0000-framework/16-reference-sample.md §2).
+  <!-- The Registrations service's tests of its infrastructure and its API (specs/0000-framework/16-reference-sample.md §2).
        Tests that need PostgreSQL carry the trait Category=Docker. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>YAF.Samples.Conference.Registrations.Api.IntegrationTests</RootNamespace>
     <IsPackable>false</IsPackable>
+    <!-- The field-id approval test finds its approved file through [CallerFilePath]. A CI build maps the repository root to /_/ in it
+         unless this is false (15 §3.1; specs/0009-domain/research.md §7). -->
+    <DeterministicSourcePaths>false</DeterministicSourcePaths>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../../../../src/Testing.Integration/Testing.Integration.csproj" />
+    <ProjectReference Include="../../../src/Services/Registrations/Api/Registrations.Api.csproj" />
     <ProjectReference Include="../../../src/Services/Registrations/Infrastructure/Registrations.Infrastructure.csproj" />
   </ItemGroup>
 

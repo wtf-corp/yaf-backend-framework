@@ -225,3 +225,7 @@ dotnet_diagnostic.CA1034.severity = none
 [samples/conference/tests/Catalog/Api.IntegrationTests/CatalogApiHost.cs]
 # CA1515: an xUnit collection that shares one host needs a public [CollectionDefinition] class, and a test project is an executable (15 §3). For this file only, as declared under ADR-0034. Owner's decision Q2 (b) of 2026-12-01 (specs/0016-m3-maintenance/plan.md, T23).
 dotnet_diagnostic.CA1515.severity = none
+
+[samples/conference/tests/Registrations/Api.IntegrationTests/RegistrationsApiHost.cs]
+# CA1515: an xUnit collection that shares one host needs a public [CollectionDefinition] class, and a test project is an executable (15 §3). For this file only, as declared under ADR-0034, as for CatalogApiHost. Plan 0027 T51 (specs/0027-messaging-core/plan.md).
+dotnet_diagnostic.CA1515.severity = none
