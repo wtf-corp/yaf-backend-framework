@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YAF.Application.Security.Protection;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Events;
+using YAF.Persistence.EfCore.Messaging;
 using YAF.Testing.Integration;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Fixtures;
@@ -98,6 +99,18 @@ public sealed class TestModelTests(YafPostgreSqlFixture postgres) : IClassFixtur
 
         context.Should().BeAssignableTo<IBusinessEventsDbContext>().And.BeAssignableTo<ISecurityEventsDbContext>();
         tables.Should().Contain(["yaf_business_events", "yaf_security_events"]);
+    }
+
+    [Fact]
+    public void Model_HasTheMessagingTables()
+    {
+        using var factory = new CourseContextFactory();
+        using var context = factory.CreateDbContext([]);
+
+        var tables = context.Model.GetEntityTypes().Select(entity => entity.GetTableName());
+
+        context.Should().BeAssignableTo<IOutboxDbContext>().And.BeAssignableTo<IInboxDbContext>();
+        tables.Should().Contain(["yaf_outbox", "yaf_inbox", "yaf_inbox_dead"]);
     }
 
     [Fact]
