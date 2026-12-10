@@ -41,6 +41,23 @@ public sealed class InMemoryTransportHooksTests
         transport.WaitForIdleAsync(Ct).IsCompleted.Should().BeTrue();
     }
 
+    // MessagingOperations.WaitForIdleAsync trusts a backlog only when the transport stayed idle from before it was measured (T42, review F1).
+    [Fact]
+    public async Task BusyPeriods_CountsEachTimeTheTransportLeavesIdle()
+    {
+        var transport = Transport();
+        await using var subscription = transport.Subscribe(Spec(), Record(_ => Settlement.Ack));
+        var before = transport.BusyPeriods;
+
+        await transport.DeliverAsync(s_event, s_tenant, null, null, Ct).ConfigureAwait(true);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+        var afterOne = transport.BusyPeriods;
+        await transport.DeliverAsync(s_event, s_tenant, null, null, Ct).ConfigureAwait(true);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+
+        (afterOne - before, transport.BusyPeriods - before).Should().Be((1L, 2L));
+    }
+
     [Fact]
     public async Task RedeliverAsync_DeliversADeadLetterAgain()
     {

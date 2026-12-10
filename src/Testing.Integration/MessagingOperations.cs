@@ -104,9 +104,10 @@ public sealed class MessagingOperations
     /// in a handler, also what a handler published in turn.</summary>
     /// <param name="ct">Cancels the wait.</param>
     /// <returns>A task that completes when the host is idle.</returns>
-    /// <remarks>The relay is woken rather than awaited for its poll interval, so the host's clock need not move. A row whose publish failed
-    /// is due only after its backoff, on the host's clock; until then the wait does not end. In a host without an outbox only the
-    /// transport is awaited. The host must be running.</remarks>
+    /// <remarks>The relay is woken rather than awaited for its poll interval, so the host's clock need not move. The wait ends only when no
+    /// row is open but parked ones, so it does not end while a row waits for its backoff after a failed publish (on the host's clock), nor
+    /// while a row is held behind a parked row of its partition key; pass <paramref name="ct"/> with a timeout where a test may leave such
+    /// a row. In a host without an outbox only the transport is awaited. The host must be running.</remarks>
     public async Task WaitForIdleAsync(CancellationToken ct = default)
     {
         var relay = _services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IOutboxStore));
@@ -118,10 +119,17 @@ public sealed class MessagingOperations
                 return;
             }
 
-            // The second measurement starts after the first has ended, so after this call: it sees every row committed before it.
+            // Idle now and, with the same count at the end, all along: no handler ran, so none committed a row the measurements miss. The
+            // second measurement starts after the first has ended, so after this point: it sees every row committed before it.
+            var busyPeriods = _transport.BusyPeriods;
+            if (!_transport.WaitForIdleAsync(ct).IsCompleted)
+            {
+                continue;
+            }
+
             await NextMeasurementAsync(ct).ConfigureAwait(false);
             var backlog = await NextMeasurementAsync(ct).ConfigureAwait(false);
-            if (backlog.Pending == backlog.Parked && _transport.WaitForIdleAsync(ct).IsCompleted)
+            if (backlog.Pending == backlog.Parked && _transport.WaitForIdleAsync(ct).IsCompleted && _transport.BusyPeriods == busyPeriods)
             {
                 return;
             }

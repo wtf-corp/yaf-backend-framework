@@ -27,6 +27,7 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
     private readonly Dictionary<string, List<InMemorySubscription.Delivery>> _held = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (OutgoingMessage Message, HashSet<string> Queues)> _routed = new(StringComparer.Ordinal);
     private int _inFlight;
+    private long _busyPeriods;
     private TaskCompletionSource _idle = Idle();
 
     public string Name => "inmemory";
@@ -129,6 +130,18 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         lock (_gate)
         {
             return _idle.Task.WaitAsync(ct);
+        }
+    }
+
+    // How often the transport went from idle to busy: unchanged between two reads that each found it idle, it was idle all along.
+    internal long BusyPeriods
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _busyPeriods;
+            }
         }
     }
 
@@ -262,6 +275,7 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
             _inFlight += change;
             if (before == 0 && _inFlight > 0)
             {
+                _busyPeriods++;
                 _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
             else if (before > 0 && _inFlight == 0)
