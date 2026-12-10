@@ -142,3 +142,20 @@ YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ExpiredI
 YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.RevokedWithinTheCacheWindowIsRefusedAfterIt() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ValidKeyActsAsOwner() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.DisabledSchemeHeaderGrantsNothing() -> System.Threading.Tasks.Task!
+abstract YAF.Testing.Integration.TransportConformance.Capabilities.get -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
+abstract YAF.Testing.Integration.TransportConformance.CreateTransportAsync(string! app, string! service, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Messaging.Transports.IMessageTransport!>
+abstract YAF.Testing.Integration.TransportConformance.MaxDeliveries.get -> int
+virtual YAF.Testing.Integration.TransportConformance.ReadDeadLetteredIdsAsync(YAF.Infrastructure.Messaging.Transports.IMessageTransport! transport, string! queue, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<string!>!>
+virtual YAF.Testing.Integration.TransportConformance.Timeout.get -> System.TimeSpan
+YAF.Testing.Integration.TransportConformance
+YAF.Testing.Integration.TransportConformance.AfterTheDeliveryLimitTheMessageIsDeadLetteredAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.CapabilitiesAreTheDeclaredOnesAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.HandlerFailureDeliversTheMessageAgainAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.HealthCheckIsHealthyAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.MessagesOfOneKeyAreHandledInOrderOneAtATimeAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.NotBeforeIsHonouredAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.PoisonMessageIsDeadLetteredAtOnceAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.RoundTripDeliversEachMessageAsPublishedAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.ShutdownFinishesTheMessageInFlightAndReturnsTheRestAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.TopologyValidateReportsWhatIsMissingProvisionCreatesItAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.TransportConformance() -> void
