@@ -11,6 +11,7 @@ using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Core.Messaging;
 using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Messaging.Health;
 using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Infrastructure.Messaging.Outbox;
@@ -82,6 +83,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                     .Select(entry => entry.WireName).ToHashSet(StringComparer.Ordinal),
             },
             new MessagingTelemetry(scope.GetRequiredService<IMeterFactory>(), time, messaging.Service!),
+            scope.GetRequiredService<OutboxBacklogMonitor>(),
             $"{messaging.App}.{messaging.Service}.events",
             logger);
         Log.Started(logger, options.PollInterval);
@@ -107,7 +109,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
 
     private sealed class Cycle(
         IOutboxStore store, IMessageTransport transport, PayloadProtection protection, ISecurityEventRecorder recorder, TimeProvider time,
-        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, MessagingTelemetry telemetry, string topic, ILogger logger)
+        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, MessagingTelemetry telemetry, OutboxBacklogMonitor monitor, string topic,
+        ILogger logger)
     {
         // Claims, publishes and marks one batch; true when the batch was full, so that another claim follows at once.
         public async Task<bool> RunAsync(CancellationToken ct)
@@ -161,12 +164,15 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
         }
 
-        // Measures the backlog for the gauges yaf.outbox.pending and yaf.outbox.lag; they keep the last measurement when this one fails.
+        // Measures the backlog for the gauges yaf.outbox.pending and yaf.outbox.lag and for readiness (OutboxHealthCheck); they keep the last
+        // measurement when this one fails.
         public async Task MeasureAsync(CancellationToken ct)
         {
             try
             {
-                telemetry.Measured(await store.MeasureAsync(ct).ConfigureAwait(false));
+                var backlog = await store.MeasureAsync(ct).ConfigureAwait(false);
+                telemetry.Measured(backlog);
+                monitor.Record(backlog);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
