@@ -17,6 +17,11 @@ internal static class OutboxEngineRegistration
         services.TryAddSingleton<EnvelopeSerializer>();
         services.TryAddScoped<PayloadProtection>();
         services.TryAddScoped<IIntegrationEventPublisher, OutboxPublisher>();
+        services.TryAddSingleton<OutboxSignal>();
+        services.TryAddSingleton<IOutboxSignal>(provider => provider.GetRequiredService<OutboxSignal>());
+
+        // The descriptors are read when the container is built, so a migrator worker added after AddYafMessaging is seen.
+        services.AddHostedService(provider => new OutboxRelay(provider, MigratorHost.IsMigrator(services)));
     }
 
     // The ring of purpose messaging is required once a registered event type is classified, so a host without one needs no such key (T17).
