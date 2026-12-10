@@ -27,7 +27,7 @@ internal sealed class HandlerRuns
     public void Add(string consumer, IExecutionContextAccessor scope) => _runs.Enqueue(new HandlerRun(consumer, scope.Current, scope));
 }
 
-// Fails on the room "fail" and throws on the room "throw".
+// Fails on the room "fail", throws on the room "throw" and gives the message up on the room "poison".
 [Consumer("tests.seat-watch")]
 internal sealed class WatchSeat(HandlerRuns runs, IExecutionContextAccessor scope) : IIntegrationEventHandler<SeatReleasedV1>
 {
@@ -38,6 +38,7 @@ internal sealed class WatchSeat(HandlerRuns runs, IExecutionContextAccessor scop
         {
             "fail" => ValueTask.FromResult(Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError())),
             "throw" => throw new InvalidOperationException("The test handler failed."),
+            "poison" => ValueTask.FromResult(Result.Failure(MessagingErrors.Poison.ToError())),
             _ => ValueTask.FromResult(Result.Success()),
         };
     }
