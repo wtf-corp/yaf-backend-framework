@@ -159,3 +159,11 @@ YAF.Testing.Integration.TransportConformance.RoundTripDeliversEachMessageAsPubli
 YAF.Testing.Integration.TransportConformance.ShutdownFinishesTheMessageInFlightAndReturnsTheRestAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.TransportConformance.TopologyValidateReportsWhatIsMissingProvisionCreatesItAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.TransportConformance.TransportConformance() -> void
+static YAF.Testing.Integration.MessagingOperations.For(System.IServiceProvider! hostServices) -> YAF.Testing.Integration.MessagingOperations!
+YAF.Testing.Integration.MessagingOperations
+YAF.Testing.Integration.MessagingOperations.DeadLetters.get -> System.Collections.Generic.IReadOnlyList<YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage!>!
+YAF.Testing.Integration.MessagingOperations.DeliverAsync<T>(T integrationEvent, YAF.Core.Ids.TenantId tenant, YAF.Application.Context.PrincipalRef? initiator = null, string? partitionKey = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.MessagingOperations.Published<T>() -> System.Collections.Generic.IReadOnlyList<T>!
+YAF.Testing.Integration.MessagingOperations.RedeliverAsync(YAF.Core.Ids.MessageId messageId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.MessagingOperations.WaitForIdleAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Messaging.get -> YAF.Testing.Integration.MessagingOperations!

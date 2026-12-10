@@ -25,6 +25,7 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
     private readonly List<(DeadLetteredMessage Letter, OutgoingMessage Message)> _deadLetters = [];
     private readonly HashSet<string> _deduplicationIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<InMemorySubscription.Delivery>> _held = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (OutgoingMessage Message, HashSet<string> Queues)> _routed = new(StringComparer.Ordinal);
     private int _inFlight;
     private TaskCompletionSource _idle = Idle();
 
@@ -157,21 +158,28 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         return ValueTask.CompletedTask;
     }
 
-    // Takes a dead letter out of the list and hands it to its queue again, with its delivery count started anew.
+    // Takes a dead letter out of the list and hands it to its queue again, with its delivery count started anew. A message that is no dead
+    // letter but was handed to subscriptions before goes to their queues again with the same id, as a broker's duplicate delivery.
     internal ValueTask RedeliverAsync(Guid messageId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         lock (_gate)
         {
             var index = _deadLetters.FindIndex(entry => entry.Letter.MessageId?.Value == messageId);
-            if (index < 0)
+            if (index >= 0)
             {
-                throw new InvalidOperationException($"No dead letter has message id {messageId}.");
+                var (letter, message) = _deadLetters[index];
+                _deadLetters.RemoveAt(index);
+                Route(message, _subscriptions.Where(subscription => subscription.Spec.Queue == letter.Consumer));
             }
-
-            var (letter, message) = _deadLetters[index];
-            _deadLetters.RemoveAt(index);
-            Route(message, _subscriptions.Where(subscription => subscription.Spec.Queue == letter.Consumer));
+            else if (_routed.TryGetValue(messageId.ToString(), out var routed))
+            {
+                Route(routed.Message, _subscriptions.Where(subscription => routed.Queues.Contains(subscription.Spec.Queue)));
+            }
+            else
+            {
+                throw new InvalidOperationException($"No message the transport delivered has message id {messageId}.");
+            }
         }
 
         return ValueTask.CompletedTask;
@@ -233,8 +241,14 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
     private void Route(OutgoingMessage message, IEnumerable<InMemorySubscription> subscriptions)
     {
         var now = time.GetUtcNow();
+        if (!_routed.TryGetValue(message.Id, out var routed))
+        {
+            _routed.Add(message.Id, routed = (message, new HashSet<string>(StringComparer.Ordinal)));
+        }
+
         foreach (var subscription in subscriptions)
         {
+            routed.Queues.Add(subscription.Spec.Queue);
             Track(1);
             subscription.Enqueue(message, now);
         }
