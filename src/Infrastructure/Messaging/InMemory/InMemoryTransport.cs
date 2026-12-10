@@ -23,12 +23,15 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
     private readonly List<InMemorySubscription> _subscriptions = [];
     private readonly List<OutgoingMessage> _published = [];
     private readonly List<(DeadLetteredMessage Letter, OutgoingMessage Message)> _deadLetters = [];
+    private readonly HashSet<string> _deduplicationIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<InMemorySubscription.Delivery>> _held = new(StringComparer.Ordinal);
     private int _inFlight;
     private TaskCompletionSource _idle = Idle();
 
     public string Name => "inmemory";
 
-    public TransportCapabilities Capabilities => TransportCapabilities.Batching | TransportCapabilities.DeadLetter;
+    public TransportCapabilities Capabilities => TransportCapabilities.Ordering | TransportCapabilities.Deduplication | TransportCapabilities.NativeDelay
+        | TransportCapabilities.LongDelay | TransportCapabilities.Batching | TransportCapabilities.DeadLetter;
 
     // What the host published, in order.
     internal IReadOnlyList<OutgoingMessage> Published
@@ -64,6 +67,12 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
             var topic = _topics.GetValueOrDefault(Topic)
                 ?? throw new InvalidOperationException($"Topic {Topic} does not exist: provision it (Messaging:Topology) before publishing.");
             _published.Add(message);
+            if (message.DeduplicationId is { } deduplicationId && !_deduplicationIds.Add(deduplicationId))
+            {
+                // Seen before: dropped, as a broker with deduplication does.
+                return ValueTask.CompletedTask;
+            }
+
             Route(message, topic.Takers(message, _subscriptions));
         }
 
@@ -83,13 +92,15 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(onMessage);
-        var subscription = new InMemorySubscription(this, spec, onMessage, options.Value.InMemory.MaxDeliveries);
         lock (_gate)
         {
+            // The messages a disposed subscription of this queue handed back are in flight again.
+            var held = _held.Remove(spec.Queue, out var left) ? left : [];
+            Track(held.Count);
+            var subscription = new InMemorySubscription(this, spec, onMessage, time, options.Value.InMemory.MaxDeliveries, held);
             _subscriptions.Add(subscription);
+            return subscription;
         }
-
-        return subscription;
     }
 
     // The host needs its own topic and the topics its subscriptions are bound to; queues are created by subscribing.
@@ -188,15 +199,26 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         }
     }
 
-    // A message a subscription acknowledged, dead-lettered or dropped is no longer in flight.
-    internal void Settled()
+    // A message a subscription acknowledged or dead-lettered is no longer in flight.
+    internal void Settled() => Track(-1);
+
+    // Keeps what a disposed subscription had not settled for the next subscription of its queue; a held message is not in flight.
+    internal void Hold(string queue, IReadOnlyList<InMemorySubscription.Delivery> deliveries)
     {
         lock (_gate)
         {
-            if (--_inFlight == 0)
+            if (deliveries.Count == 0)
             {
-                _idle.TrySetResult();
+                return;
             }
+
+            if (!_held.TryGetValue(queue, out var held))
+            {
+                _held.Add(queue, held = []);
+            }
+
+            held.AddRange(deliveries);
+            Track(-deliveries.Count);
         }
     }
 
@@ -213,12 +235,25 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         var now = time.GetUtcNow();
         foreach (var subscription in subscriptions)
         {
-            if (_inFlight++ == 0)
+            Track(1);
+            subscription.Enqueue(message, now);
+        }
+    }
+
+    private void Track(int change)
+    {
+        lock (_gate)
+        {
+            var before = _inFlight;
+            _inFlight += change;
+            if (before == 0 && _inFlight > 0)
             {
                 _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
-
-            subscription.Enqueue(message, now);
+            else if (before > 0 && _inFlight == 0)
+            {
+                _idle.TrySetResult();
+            }
         }
     }
 }

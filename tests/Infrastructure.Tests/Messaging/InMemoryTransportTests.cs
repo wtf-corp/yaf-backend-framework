@@ -144,7 +144,7 @@ public sealed class InMemoryTransportTests
     {
         var transport = Transport();
 
-        (transport.Name, transport.Capabilities).Should().Be(("inmemory", TransportCapabilities.Batching | TransportCapabilities.DeadLetter));
+        (transport.Name, transport.Capabilities).Should().Be(("inmemory", TransportCapabilities.Ordering | TransportCapabilities.Deduplication | TransportCapabilities.NativeDelay | TransportCapabilities.LongDelay | TransportCapabilities.Batching | TransportCapabilities.DeadLetter));
     }
 
     [Fact]
