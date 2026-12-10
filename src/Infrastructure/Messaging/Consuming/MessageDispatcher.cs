@@ -1,27 +1,45 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Messaging;
 using YAF.Application.Registration;
+using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Infrastructure.Messaging.Envelopes;
 using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Infrastructure.Messaging.Consuming;
 
-// Handles one delivered message (06 §4): reads the envelope, runs each handler of its type through ConsumerContext, each in a scope and unit
-// of work of its own, and settles: Ack when every handler succeeded, otherwise Retry, until the transport's delivery limit dead-letters it.
-// A handler's exception is logged here once, by type (log 5011; 04 §3, amendment of 2026-11-28), and asks for retry. Until T63 adds the
-// policy, a message that cannot be read asks for retry too.
+// Handles one delivered message (06 §4): MessageGate reads and checks it first. A type without a handler is acknowledged (log 5009); a
+// refused message is dead-lettered with the gate's reason (log 5010), and a missing, malformed or empty yaftenant also records
+// tenant.violation (09 §5). A message that passes runs each handler of its type through ConsumerContext, each in a scope and unit of work of
+// its own, and settles: Ack when every handler succeeded, otherwise Retry, until the transport's delivery limit dead-letters it. A
+// handler's exception is logged here once, by type (log 5011; 04 §3, amendment of 2026-11-28), and asks for retry.
 internal sealed partial class MessageDispatcher(IServiceProvider services, IntegrationEventRegistry registry, ILoggerFactory loggerFactory)
 {
-    private readonly EnvelopeSerializer _serializer = new(registry);
+    private const string NoHandler = "The type has no handler in this service.";
+
+    private readonly MessageGate _gate = new(registry);
     private readonly ILogger _logger = loggerFactory.CreateLogger(TelemetryCatalog.InfrastructureMessagingSource);
 
     public async ValueTask<Settlement> HandleAsync(IncomingMessage message, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (!_serializer.TryRead(message.Body.Span, out var envelope, out _))
+        var verdict = _gate.Check(message.Body.Span);
+        if (verdict.Reason is { } reason)
         {
-            return Settlement.Retry;
+            if (verdict.IsTenantViolation)
+            {
+                RecordTenantViolation();
+            }
+
+            Log.DeadLettered(_logger, reason);
+            return Settlement.DeadLetter(reason);
+        }
+
+        if (verdict.Envelope is not { } envelope)
+        {
+            Log.Ignored(_logger, NoHandler);
+            return Settlement.Ack;
         }
 
         var settlement = Settlement.Ack;
@@ -53,8 +71,30 @@ internal sealed partial class MessageDispatcher(IServiceProvider services, Integ
         }
     }
 
+    // No handler runs for the message under any tenant; the event carries no value of the message.
+    private void RecordTenantViolation()
+    {
+        using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ISecurityEventRecorder>().Record(new SecurityEvent
+        {
+            Type = SecurityEventTypes.TenantViolation,
+            Severity = SecurityEventSeverity.Critical,
+            Outcome = SecurityEventOutcome.Denied,
+            Origin = ConsumerContext.Origin,
+            Reason = "message",
+        });
+    }
+
     private static partial class Log
     {
+        [LoggerMessage(EventId = TelemetryCatalog.MessageIgnored, EventName = nameof(TelemetryCatalog.MessageIgnored), Level = LogLevel.Information,
+            Message = "A message was acknowledged without a handler: {Reason}")]
+        public static partial void Ignored(ILogger logger, string reason);
+
+        [LoggerMessage(EventId = TelemetryCatalog.MessageDeadLettered, EventName = nameof(TelemetryCatalog.MessageDeadLettered), Level = LogLevel.Warning,
+            Message = "A message was dead-lettered: {Reason}")]
+        public static partial void DeadLettered(ILogger logger, string reason);
+
         [LoggerMessage(EventId = TelemetryCatalog.MessageHandlerFailed, EventName = nameof(TelemetryCatalog.MessageHandlerFailed), Level = LogLevel.Error,
             Message = "Integration event handler {Consumer} failed on {MessageType} with {ExceptionType}; the message is retried")]
         public static partial void HandlerFailed(ILogger logger, string consumer, string messageType, string exceptionType, Exception exception);
