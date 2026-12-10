@@ -1,0 +1,298 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using Infrastructure.Tests.Messaging.ConsumerFixtures;
+using Microsoft.Extensions.Compliance.Classification;
+using Microsoft.Extensions.Compliance.Redaction;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using YAF.Application;
+using YAF.Application.Context;
+using YAF.Application.Messaging;
+using YAF.Application.Telemetry;
+using YAF.Application.UnitOfWork;
+using YAF.Core.Classification;
+using YAF.Core.Ids;
+using YAF.Infrastructure.Messaging;
+using YAF.Infrastructure.Messaging.Consuming;
+using YAF.Infrastructure.Messaging.Envelopes;
+using YAF.Infrastructure.Messaging.Transports;
+using YAF.Testing;
+
+namespace Infrastructure.Tests.Messaging;
+
+// 12 §4 (row "Message processing": span process {queue}, consumer, linked to the producer's context from the envelope, with the delivery
+// count), §5 (yaf.messaging.process.duration by consumer and outcome; yaf.inbox.duplicates by consumer; yaf.messaging.ignored and
+// yaf.messaging.dead_lettered by type and reason), §2 rule 6 and §9 items 1 and 3 (the consumer's log scope: the system principal and the
+// pseudonymised initiator, no clear user id in any record); 06 §4 step 3, §8 envelope 2; research §2; plan 0027, T23.
+public sealed class ConsumerTelemetryTests : IDisposable
+{
+    private const string Queue = "conference.registrations";
+    private const string SeatReleased = "conference.catalog.seat-released.v1";
+    private const string ProducerTrace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+    private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000c1"));
+    private static readonly UserId s_user = UserId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000c2"));
+    private static readonly CorrelationId s_correlation = CorrelationId.From(Guid.Parse("0193b2c4-2323-7000-8000-000000000001"));
+
+    private readonly SpanCapture _spans = new();
+    private IHost? _host;
+
+    public void Dispose()
+    {
+        _host?.Dispose();
+        _spans.Dispose();
+    }
+
+    [Fact]
+    public async Task Process_IsAConsumerSpanLinkedToTheProducersContext()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(1, "Hall A", ProducerTrace).ConfigureAwait(true);
+
+        var span = _spans.Of(Id(1)).Should().ContainSingle().Subject;
+        var producer = ActivityContext.Parse(ProducerTrace, null);
+        span.Kind.Should().Be(ActivityKind.Consumer);
+        span.Links.Select(link => (link.Context.TraceId, link.Context.SpanId)).Should().Equal((producer.TraceId, producer.SpanId));
+        span.TraceId.Should().NotBe(producer.TraceId);
+    }
+
+    [Fact]
+    public async Task Span_IsNamedProcessAndTheQueue_WithDeliveryCount()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(2, "Hall A", ProducerTrace, deliveryCount: 3).ConfigureAwait(true);
+
+        var span = _spans.Of(Id(2)).Should().ContainSingle().Subject;
+        span.DisplayName.Should().Be($"process {Queue}");
+        span.TagObjects.Should().BeEquivalentTo(new Dictionary<string, object?>
+        {
+            ["messaging.system"] = "capturing",
+            ["messaging.operation.name"] = "process",
+            ["messaging.operation.type"] = "process",
+            ["messaging.destination.subscription.name"] = Queue,
+            ["messaging.message.id"] = Id(2).ToString(),
+            ["yaf.messaging.delivery_count"] = 3,
+        });
+    }
+
+    [Fact]
+    public async Task Duration_IsRecordedByConsumerAndOutcome()
+    {
+        await StartAsync().ConfigureAwait(true);
+        using var duration = Collect<double>(TelemetryCatalog.MessagingProcessDurationMetric);
+
+        await DeliverAsync(3, "Hall A").ConfigureAwait(true);
+        await DeliverAsync(4, "fail").ConfigureAwait(true);
+
+        duration.GetMeasurementSnapshot().Select(m => ((string)m.Tags["consumer"]!, (string)m.Tags["outcome"]!)).Should().BeEquivalentTo(
+        [
+            ("tests.seat-watch", "handled"), ("tests.seat-count", "handled"),
+            ("tests.seat-watch", "failed"), ("tests.seat-count", "handled"),
+        ]);
+        duration.GetMeasurementSnapshot().Should().OnlyContain(m => m.Value >= 0 && m.Tags.Count == 2);
+    }
+
+    // The second delivery of a message is a duplicate for each handler; a type without a handler is ignored; poison and an unreadable body
+    // are dead-lettered, each with its reason.
+    [Fact]
+    public async Task Duplicates_Ignored_DeadLettered_AreCounted()
+    {
+        await StartAsync().ConfigureAwait(true);
+        using var duplicates = Collect<long>(TelemetryCatalog.InboxDuplicatesMetric);
+        using var ignored = Collect<long>(TelemetryCatalog.MessagingIgnoredMetric);
+        using var deadLettered = Collect<long>(TelemetryCatalog.MessagingDeadLetteredMetric);
+
+        await DeliverAsync(5, "Hall A").ConfigureAwait(true);
+        await DeliverAsync(5, "Hall A", deliveryCount: 2).ConfigureAwait(true);
+        await Transport.DeliverAsync(Raw(6, "conference.catalog.room-closed.v1", """{"type":"conference.catalog.room-closed.v1"}"""), Ct).ConfigureAwait(true);
+        await DeliverAsync(7, "poison").ConfigureAwait(true);
+        await Transport.DeliverAsync(Raw(8, SeatReleased, "not json"), Ct).ConfigureAwait(true);
+
+        duplicates.GetMeasurementSnapshot().Select(m => ((string)m.Tags["consumer"]!, m.Value)).Should()
+            .BeEquivalentTo([("tests.seat-watch", 1L), ("tests.seat-count", 1L)]);
+        ignored.GetMeasurementSnapshot().Should().ContainSingle().Which.Tags.Should().BeEquivalentTo(new Dictionary<string, object?>
+        {
+            ["type"] = "conference.catalog.room-closed.v1",
+            ["reason"] = "The type has no handler in this service.",
+        });
+        deadLettered.GetMeasurementSnapshot().Select(m => ((string)m.Tags["type"]!, (string)m.Tags["reason"]!, m.Value)).Should().BeEquivalentTo(
+        [
+            (SeatReleased, MessagingErrors.Poison.Code, 1L),
+            (SeatReleased, "The envelope is not a JSON object with a type.", 1L),
+        ]);
+    }
+
+    // The runtime's own record of a handler's exception (log 5011) is written in the handler's context, as a handler's records are.
+    [Fact]
+    public async Task LogScope_HasTheSystemPrincipalAndThePseudonymisedInitiator()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(9, "throw").ConfigureAwait(true);
+
+        var record = Logs.GetSnapshot().Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.MessageHandlerFailed).Subject;
+        var scope = record.Scopes.OfType<IReadOnlyList<KeyValuePair<string, object?>>>().Should().ContainSingle().Subject.ToDictionary();
+        scope["yaf.principal"].Should().Be("system:consumer:tests.seat-watch");
+        scope["yaf.initiator"].Should().Be($"user:{PseudonymisingRedactor.Pseudonym(s_user.ToString())}");
+        scope["yaf.tenant_id"].Should().Be(s_tenant.ToString());
+        scope["yaf.correlation_id"].Should().Be(s_correlation.ToString());
+        scope["yaf.origin"].Should().Be("integration-event");
+    }
+
+    [Fact]
+    public async Task ClearUserId_IsInNoLogRecord()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(10, "throw", ProducerTrace).ConfigureAwait(true);
+        await DeliverAsync(11, "poison").ConfigureAwait(true);
+
+        Logs.GetSnapshot().Should().Contain(record => record.Scopes.OfType<IReadOnlyList<KeyValuePair<string, object?>>>()
+            .Any(scope => scope.Any(pair => pair.Key == "yaf.initiator")));
+        LogAssert.ContainsNo(Logs, s_user.ToString());
+        _spans.Of(Id(10)).Concat(_spans.Of(Id(11))).SelectMany(span => span.TagObjects).Select(tag => tag.Value?.ToString()).Should()
+            .NotContain(value => value!.Contains(s_user.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task EnvelopeWithoutTraceparent_HasNoLink()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(12, "Hall A").ConfigureAwait(true);
+
+        _spans.Of(Id(12)).Should().ContainSingle().Which.Links.Should().BeEmpty();
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private CapturingTransport Transport => _host!.Services.GetRequiredKeyedService<CapturingTransport>(CapturingTransport.Key);
+
+    private FakeLogCollector Logs => _host!.Services.GetFakeLogCollector();
+
+    private static MessageId Id(int n) => MessageId.From(Guid.Parse($"0193b2c4-2323-7000-8000-0000000001{n:D2}"));
+
+    private MetricCollector<T> Collect<T>(string instrument)
+        where T : struct => new(_host!.Services.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>(), TelemetryCatalog.InfrastructureSource, instrument);
+
+    // Hands the runtime the envelope of a seat release from the initiating user, as a broker would deliver it.
+    private ValueTask<Settlement> DeliverAsync(int n, string room, string? traceParent = null, int deliveryCount = 1)
+    {
+        var envelope = new Envelope(Id(n), "urn:yaf:conference:catalog", SeatReleased, new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+            s_tenant, s_correlation, new SeatReleasedV1(room))
+        { Initiator = new PrincipalRef(PrincipalKind.User, s_user), TraceParent = traceParent };
+        var body = new EnvelopeSerializer(_host!.Services.GetRequiredService<IntegrationEventRegistry>()).Write(envelope);
+        _spans.Watch(envelope.Id);
+        return Transport.DeliverAsync(new IncomingMessage(envelope.Id.ToString(), envelope.Type, body, deliveryCount, envelope.Time), Ct);
+    }
+
+    private IncomingMessage Raw(int n, string type, string body)
+    {
+        _spans.Watch(Id(n));
+        return new IncomingMessage(Id(n).ToString(), type, Encoding.UTF8.GetBytes(body), 1, DateTimeOffset.UnixEpoch);
+    }
+
+    // A host of the service conference.registrations with the handlers of this assembly on the capturing transport, the in-memory inbox and
+    // a redactor that pseudonymises personal values, as the HMAC redactor does.
+    private async Task StartAsync()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Configuration.AddInMemoryCollection([
+            KeyValuePair.Create("Messaging:App", (string?)"conference"),
+            KeyValuePair.Create("Messaging:Service", (string?)"registrations"),
+            KeyValuePair.Create("Messaging:Transport", (string?)CapturingTransport.Key),
+        ]);
+        builder.Logging.AddFakeLogging();
+        builder.Services.AddSingleton<IRedactorProvider>(new PseudonymisingRedactorProvider());
+        builder.Services.AddYafApplication(_ => { });
+        builder.Services.AddSingleton(new HandlerRuns()).AddSingleton<FakeUnitOfWork>()
+            .AddSingleton(provider => new InMemoryInboxStore(provider.GetRequiredService<FakeUnitOfWork>()))
+            .AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<InMemoryInboxStore>())
+            .AddSingleton<IInboxStore>(provider => provider.GetRequiredService<InMemoryInboxStore>())
+            .AddScoped(provider => provider.GetRequiredService<InMemoryInboxStore>().DeadLettersOf(provider));
+        builder.Services.AddScoped(provider => new WatchSeat(provider.GetRequiredService<HandlerRuns>(), provider.GetRequiredService<IExecutionContextAccessor>()))
+            .AddScoped(provider => new CountSeat(provider.GetRequiredService<HandlerRuns>(), provider.GetRequiredService<IExecutionContextAccessor>()));
+        builder.Services.AddKeyedSingleton(CapturingTransport.Key, new CapturingTransport())
+            .AddKeyedSingleton<IMessageTransport>(CapturingTransport.Key, (provider, key) => provider.GetRequiredKeyedService<CapturingTransport>(key));
+        builder.AddYafMessaging(messaging => messaging.AddHandlersFrom<ConsumerHost>().UseTransportFromConfiguration());
+        _host = builder.Build();
+        await _host.StartAsync(Ct).ConfigureAwait(false);
+    }
+
+    // Collects the stopped spans of source YAF.Infrastructure.Messaging whose message id is one of this test's messages; the source is static,
+    // so other tests' runtimes and relays use it at the same time.
+    private sealed class SpanCapture : IDisposable
+    {
+        private readonly HashSet<string> _ids = [];
+        private readonly List<Activity> _stopped = [];
+        private readonly ActivityListener _listener;
+
+        public SpanCapture()
+        {
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == TelemetryCatalog.InfrastructureMessagingSource,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity =>
+                {
+                    lock (_stopped)
+                    {
+                        if (_ids.Contains(activity.GetTagItem("messaging.message.id") as string ?? string.Empty))
+                        {
+                            _stopped.Add(activity);
+                        }
+                    }
+                },
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        public void Watch(MessageId id)
+        {
+            lock (_stopped)
+            {
+                _ids.Add(id.ToString());
+            }
+        }
+
+        public List<Activity> Of(MessageId id)
+        {
+            lock (_stopped)
+            {
+                return [.. _stopped.Where(span => (string?)span.GetTagItem("messaging.message.id") == id.ToString())];
+            }
+        }
+
+        public void Dispose() => _listener.Dispose();
+    }
+
+    private sealed class PseudonymisingRedactorProvider : IRedactorProvider
+    {
+        private static readonly DataClassificationSet s_personal = new(YafTaxonomy.Personal);
+
+        public Redactor GetRedactor(DataClassificationSet classifications) =>
+            s_personal.Equals(classifications) ? new PseudonymisingRedactor() : NullRedactor.Instance;
+    }
+
+    private sealed class PseudonymisingRedactor : Redactor
+    {
+        public static string Pseudonym(string value) =>
+            $"k1:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("test-key:" + value)))[..16]}";
+
+        public override int GetRedactedLength(ReadOnlySpan<char> input) => Pseudonym(input.ToString()).Length;
+
+        public override int Redact(ReadOnlySpan<char> source, Span<char> destination)
+        {
+            var pseudonym = Pseudonym(source.ToString());
+            pseudonym.AsSpan().CopyTo(destination);
+            return pseudonym.Length;
+        }
+    }
+}

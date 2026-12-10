@@ -1,6 +1,10 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using YAF.Application.Context;
 using YAF.Application.Messaging;
 using YAF.Application.Registration;
 using YAF.Application.Security;
@@ -19,23 +23,32 @@ namespace YAF.Infrastructure.Messaging.Consuming;
 // succeeded or was a duplicate; otherwise Retry, until the transport's delivery limit dead-letters it. A handler's exception is logged here
 // once, by type (log 5011; 04 §3, amendment of 2026-11-28), and asks for retry. DeadLetterFallback keeps the dead letters of a transport
 // without DeadLetter, there also at Inbox:MaxDeliveries (06 §6).
+// Each message is a span process {queue} linked to the producer's context (12 §4); each handler's run is timed by consumer and outcome, and
+// duplicates, ignored and dead-lettered messages are counted (12 §5). Log 5011 is written in the handler's log scope: the system principal
+// and the initiator, whose user id the redactor pseudonymises (12 §2 rule 6).
 internal sealed partial class MessageDispatcher(
     IServiceProvider services,
     IntegrationEventRegistry registry,
     DeadLetterFallback fallback,
     IOptions<MessagingOptions> messaging,
     IOptions<InboxOptions> inbox,
-    ILoggerFactory loggerFactory)
+    ILoggerFactory loggerFactory,
+    IMeterFactory meterFactory,
+    IMessageTransport transport,
+    IRedactorProvider redactors)
 {
     private const string NoHandler = "The type has no handler in this service.";
     private const string MaxDeliveries = "Inbox:MaxDeliveries";
 
     private readonly MessageGate _gate = new(registry);
     private readonly ILogger _logger = loggerFactory.CreateLogger(TelemetryCatalog.InfrastructureMessagingSource);
+    private readonly MessagingTelemetry _telemetry = new(meterFactory);
+    private readonly string _queue = $"{messaging.Value.App}.{messaging.Value.Service}";
 
     public async ValueTask<Settlement> HandleAsync(IncomingMessage message, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(message);
+        using var activity = MessagingTelemetry.StartProcess(message, _queue, transport.Name);
         var verdict = _gate.Check(message.Body.Span);
         if (verdict.Reason is { } reason)
         {
@@ -45,12 +58,14 @@ internal sealed partial class MessageDispatcher(
             }
 
             Log.DeadLettered(_logger, reason);
-            return await fallback.DeadLetterAsync(message, $"{messaging.Value.App}.{messaging.Value.Service}", reason, ct).ConfigureAwait(false);
+            _telemetry.DeadLettered(message.Type, reason);
+            return await fallback.DeadLetterAsync(message, _queue, reason, ct).ConfigureAwait(false);
         }
 
         if (verdict.Envelope is not { } envelope)
         {
             Log.Ignored(_logger, NoHandler);
+            _telemetry.Ignored(message.Type, NoHandler);
             return Settlement.Ack;
         }
 
@@ -59,7 +74,7 @@ internal sealed partial class MessageDispatcher(
         foreach (var handler in registry.Handlers.Where(handler => handler.EventType == envelope.Data.GetType()))
         {
             var context = new MessageContext(envelope.Id, envelope.Type, handler.Consumer, message.DeliveryCount, message.EnqueuedAt, envelope.PartitionKey);
-            var outcome = await RunAsync(handler, envelope, context, ct).ConfigureAwait(false);
+            var outcome = await RunAsync(handler, envelope, context, activity, ct).ConfigureAwait(false);
             if (outcome == Outcome.Poison)
             {
                 poisoned ??= handler.Consumer;
@@ -73,6 +88,7 @@ internal sealed partial class MessageDispatcher(
         if (poisoned is not null)
         {
             Log.DeadLettered(_logger, MessagingErrors.Poison.Code);
+            _telemetry.DeadLettered(message.Type, MessagingErrors.Poison.Code);
             return await fallback.DeadLetterAsync(message, poisoned, MessagingErrors.Poison.Code, ct).ConfigureAwait(false);
         }
 
@@ -84,6 +100,7 @@ internal sealed partial class MessageDispatcher(
         if (fallback.KeepsDeadLetters && message.DeliveryCount >= inbox.Value.MaxDeliveries)
         {
             Log.DeadLettered(_logger, MaxDeliveries);
+            _telemetry.DeadLettered(message.Type, MaxDeliveries);
             return await fallback.DeadLetterAsync(message, failed, MaxDeliveries, ct).ConfigureAwait(false);
         }
 
@@ -91,26 +108,55 @@ internal sealed partial class MessageDispatcher(
     }
 
     // How the handler ended; a duplicate in the inbox counts as handled. A cancellation of the transport's token is not a failure of the
-    // handler: it reaches the transport.
-    private async ValueTask<Outcome> RunAsync(IntegrationEventHandlerRegistration handler, Envelope envelope, MessageContext context, CancellationToken ct)
+    // handler: it reaches the transport, and the run is not timed.
+    private async ValueTask<Outcome> RunAsync(
+        IntegrationEventHandlerRegistration handler, Envelope envelope, MessageContext context, Activity? activity, CancellationToken ct)
     {
+        var started = Stopwatch.GetTimestamp();
+        Outcome outcome;
         try
         {
             var result = await ConsumerContext.RunAsync(services, envelope, handler.Consumer, handler.HandlerType,
-                async (scope, token) => await scope.GetRequiredService<IInboxStore>().TryRecordAsync(handler.Consumer, envelope.Id, token).ConfigureAwait(false)
-                    ? await handler.InvokeAsync(scope, envelope.Data, context, token).ConfigureAwait(false)
-                    : Result.Success(),
+                async (scope, token) =>
+                {
+                    if (await scope.GetRequiredService<IInboxStore>().TryRecordAsync(handler.Consumer, envelope.Id, token).ConfigureAwait(false))
+                    {
+                        return await handler.InvokeAsync(scope, envelope.Data, context, token).ConfigureAwait(false);
+                    }
+
+                    _telemetry.Duplicate(handler.Consumer);
+                    return Result.Success();
+                },
                 ct).ConfigureAwait(false);
-            return result.IsSuccess ? Outcome.Handled
+            outcome = result.IsSuccess ? Outcome.Handled
                 : result.Errors.Any(error => error.Code == MessagingErrors.Poison.Code) ? Outcome.Poison
                 : Outcome.Failed;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException && !(exception is OperationCanceledException && ct.IsCancellationRequested))
         {
-            Log.HandlerFailed(_logger, handler.Consumer, envelope.Type, exception.GetType().ToString(), exception);
-            return Outcome.Failed;
+            MessagingTelemetry.Failed(activity, exception);
+            using (_logger.BeginScope(LogScope(envelope, handler.Consumer)))
+            {
+                Log.HandlerFailed(_logger, handler.Consumer, envelope.Type, exception.GetType().ToString(), exception);
+            }
+
+            outcome = Outcome.Failed;
         }
+
+        _telemetry.Processed(handler.Consumer, outcome switch
+        {
+            Outcome.Handled => "handled",
+            Outcome.Poison => "poison",
+            _ => "failed",
+        }, Stopwatch.GetElapsedTime(started));
+        return outcome;
     }
+
+    // The values of the log scope ConsumerContext opens for the handler, which has ended by the time its exception is logged.
+    private ExecutionContextLogValues LogScope(Envelope envelope, string consumer) => new(
+        new SeededExecutionContext(new ExecutionContextSeed(
+            envelope.TenantId, Principal.System($"consumer:{consumer}"), envelope.Initiator, envelope.CorrelationId, ConsumerContext.Origin)),
+        redactors);
 
     private enum Outcome
     {
