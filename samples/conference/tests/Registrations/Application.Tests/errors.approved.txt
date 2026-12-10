@@ -1,0 +1,29 @@
+core.authorization.forbidden | Forbidden | You are not allowed to do this.
+core.authorization.step_up_required | Unauthenticated | Sign in again with a stronger method to do this.
+core.authorization.system_actor | Forbidden | The service cannot send a request on a user's behalf.
+core.authorization.system_only | Forbidden | This request can only be sent by the service itself.
+core.authorization.tenant_required | Validation | This request needs a tenant.
+core.authorization.unauthenticated | Unauthenticated | Sign in to do this.
+core.authorization.undeclared | Forbidden | This request declares no access rule and is refused.
+core.concurrency.conflict | Conflict | The resource was changed by someone else. Reload it and try again.
+core.currency.unknown | Validation | '{Code}' is not an ISO 4217 currency code.
+core.date_range.end_before_start | Validation | A date range cannot end before it starts.
+core.dependency.unavailable | Unavailable | A service this request needs is not available. Try again later.
+core.email_address.invalid | Validation | The email address is not valid.
+core.enumeration.unknown_code | Validation | '{Code}' is not a code of {Enumeration}.
+core.input.invalid_characters | Validation | The text contains characters that are not allowed.
+core.messaging.poison | Failure | The message cannot be handled and was set aside.
+core.money.currency_mismatch | Validation | Amounts in {Left} and {Right} cannot be combined.
+core.outbox.not_found | NotFound | The outbox message was not found.
+core.outbox.not_parked | Conflict | The outbox message is not parked.
+core.percentage.out_of_range | Validation | A percentage is between 0 and 100.
+core.period.end_before_start | Validation | A period cannot end before it starts.
+core.request.timeout | Unavailable | The request took too long and was stopped. Try again later.
+core.uninitialised | Failure | The result was not initialised.
+core.unit_of_work.event_depth_exceeded | Failure | Domain events kept raising further events beyond the limit of {Limit} rounds.
+registrations.attendee.family_name_required | Validation | An attendee needs a family name.
+registrations.attendee.given_name_required | Validation | An attendee needs a given name.
+registrations.attendee.not_found | NotFound | The attendee was not found.
+registrations.register_attendee_validator.dietary_note_too_long | Validation | An attendee's dietary note has at most {MaxLength} characters.
+registrations.register_attendee_validator.family_name_too_long | Validation | An attendee's family name has at most {MaxLength} characters.
+registrations.register_attendee_validator.given_name_too_long | Validation | An attendee's given name has at most {MaxLength} characters.
