@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Registrations service's storage on PostgreSQL (specs/0000-framework/05-persistence.md §1, 16-reference-sample.md §2). Never packed:
+       dotnet pack YAF.slnx produces only the framework's packages (specs/0013-thin-slice/plan.md, decision log 2026-11-26). -->
+  <PropertyGroup>
+    <RootNamespace>YAF.Samples.Conference.Registrations.Infrastructure</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <YafServiceCode>registrations</YafServiceCode>
+    <!-- dotnet ef runs here for the service's migrations: Roslyn is then the version EF Core Design needs (Directory.Packages.props). -->
+    <YafEfDesignTools>true</YafEfDesignTools>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The generic host that the design-time factory builds the context with, as the API registers it. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the sample gets both here as an app gets them from the
+       YAF.Core package (specs/0009-domain/research.md §6). -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../../../../src/Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
+    <ProjectReference Include="../Application/Registrations.Application.csproj" />
+  </ItemGroup>
+
+  <!-- The tests check the data class and the model, which are internal (05 §1, §3). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Registrations.Api.IntegrationTests" />
+  </ItemGroup>
+
+  <Import Project="../../../../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
