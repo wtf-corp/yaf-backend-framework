@@ -1,0 +1,6 @@
+GET /api/v1/attendees permission attendees.view YAF.Samples.Conference.Registrations.Application.Attendees.ListAttendees.ListAttendeesQuery
+POST /api/v1/attendees permission attendees.manage YAF.Samples.Conference.Registrations.Application.Attendees.RegisterAttendee.RegisterAttendeeCommand
+GET /api/v1/attendees/{id} permission attendees.view YAF.Samples.Conference.Registrations.Application.Attendees.GetAttendee.GetAttendeeQuery
+ANY /health/live anonymous - -
+ANY /health/ready anonymous - -
+ANY /health/startup anonymous - -
