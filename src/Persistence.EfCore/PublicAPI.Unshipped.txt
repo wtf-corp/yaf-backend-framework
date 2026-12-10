@@ -190,6 +190,74 @@ YAF.Persistence.EfCore.Events.SecurityEventRow.Type.get -> string!
 YAF.Persistence.EfCore.Events.SecurityEventRow.Type.set -> void
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
+YAF.Persistence.EfCore.Messaging.IInboxDbContext
+YAF.Persistence.EfCore.Messaging.IInboxDbContext.Inbox.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Messaging.InboxRow!>!
+YAF.Persistence.EfCore.Messaging.IInboxDbContext.InboxDead.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Messaging.InboxDeadRow!>!
+YAF.Persistence.EfCore.Messaging.IOutboxClaims
+YAF.Persistence.EfCore.Messaging.IOutboxClaims.ClaimAsync(YAF.Infrastructure.Messaging.Outbox.OutboxClaim! claim, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<YAF.Persistence.EfCore.Messaging.OutboxRow!>!>!
+YAF.Persistence.EfCore.Messaging.IOutboxDbContext
+YAF.Persistence.EfCore.Messaging.IOutboxDbContext.Outbox.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Messaging.OutboxRow!>!
+YAF.Persistence.EfCore.Messaging.InboxDeadRow
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Consumer.get -> string!
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Consumer.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.DeadAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.DeadAt.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.DeliveryCount.get -> int
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.DeliveryCount.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Envelope.get -> string!
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Envelope.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Id.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.InboxDeadRow() -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.MessageId.get -> System.Guid?
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.MessageId.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Reason.get -> string!
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Reason.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.TenantId.set -> void
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Type.get -> string?
+YAF.Persistence.EfCore.Messaging.InboxDeadRow.Type.set -> void
+YAF.Persistence.EfCore.Messaging.InboxRow
+YAF.Persistence.EfCore.Messaging.InboxRow.Consumer.get -> string!
+YAF.Persistence.EfCore.Messaging.InboxRow.Consumer.set -> void
+YAF.Persistence.EfCore.Messaging.InboxRow.HandledAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Messaging.InboxRow.HandledAt.set -> void
+YAF.Persistence.EfCore.Messaging.InboxRow.InboxRow() -> void
+YAF.Persistence.EfCore.Messaging.InboxRow.MessageId.get -> System.Guid
+YAF.Persistence.EfCore.Messaging.InboxRow.MessageId.set -> void
+YAF.Persistence.EfCore.Messaging.InboxRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Messaging.InboxRow.TenantId.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow
+YAF.Persistence.EfCore.Messaging.OutboxRow.Attempts.get -> int
+YAF.Persistence.EfCore.Messaging.OutboxRow.Attempts.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.ClaimedBy.get -> string?
+YAF.Persistence.EfCore.Messaging.OutboxRow.ClaimedBy.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.ClaimedUntil.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Messaging.OutboxRow.ClaimedUntil.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Messaging.OutboxRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.DiscardedAt.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Messaging.OutboxRow.DiscardedAt.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.Envelope.get -> string!
+YAF.Persistence.EfCore.Messaging.OutboxRow.Envelope.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Messaging.OutboxRow.Id.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.LastError.get -> string?
+YAF.Persistence.EfCore.Messaging.OutboxRow.LastError.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.NotBefore.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Messaging.OutboxRow.NotBefore.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.OutboxRow() -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.ParkedAt.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Messaging.OutboxRow.ParkedAt.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.PartitionKey.get -> string?
+YAF.Persistence.EfCore.Messaging.OutboxRow.PartitionKey.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.PublishedAt.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Messaging.OutboxRow.PublishedAt.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Messaging.OutboxRow.TenantId.set -> void
+YAF.Persistence.EfCore.Messaging.OutboxRow.Type.get -> string!
+YAF.Persistence.EfCore.Messaging.OutboxRow.Type.set -> void
+YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions
 YAF.Persistence.EfCore.Migrator.IDatabaseMigrator<TContext>
 YAF.Persistence.EfCore.Migrator.IDatabaseMigrator<TContext>.MigrateAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 YAF.Persistence.EfCore.Migrator.MigratorWorker<TDbContext>
@@ -284,6 +352,8 @@ override YAF.Persistence.EfCore.Paging.PagedList<T>.GetHashCode() -> int
 override YAF.Persistence.EfCore.Paging.PagedList<T>.ToString() -> string!
 override YAF.Persistence.EfCore.YafDbContext.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder! configurationBuilder) -> void
 static YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions.AddYafDesignTimeContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseInbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
+static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseOutbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
 static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
