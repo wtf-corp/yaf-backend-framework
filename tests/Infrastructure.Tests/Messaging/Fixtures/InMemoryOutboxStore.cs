@@ -1,0 +1,112 @@
+using YAF.Core.Ids;
+using YAF.Infrastructure.Messaging.Outbox;
+
+namespace Infrastructure.Tests.Messaging.Fixtures;
+
+// The outbox store of the relay tests (plan 0027, T18): claims due rows by id, as the persistence package's store does, holds them until the
+// claim expires, and lets a test await what the relay has done so far.
+internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
+{
+    private readonly Lock _gate = new();
+    private readonly List<OutboxMessage> _rows = [];
+    private readonly Dictionary<MessageId, DateTimeOffset> _claimedUntil = [];
+    private readonly List<MessageId> _published = [];
+    private readonly List<(Func<bool> Done, TaskCompletionSource Reached)> _waiters = [];
+    private int _claims;
+
+    public Exception? FailNextClaim { get; set; }
+
+    public int Claims
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _claims;
+            }
+        }
+    }
+
+    public IReadOnlyList<MessageId> Published
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _published];
+            }
+        }
+    }
+
+    public void Add(OutboxMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        lock (_gate)
+        {
+            _rows.Add(message);
+        }
+    }
+
+    public ValueTask<IReadOnlyList<OutboxMessage>> ClaimAsync(OutboxClaim claim, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        lock (_gate)
+        {
+            _claims++;
+            Changed();
+            if (FailNextClaim is { } failure)
+            {
+                FailNextClaim = null;
+                throw failure;
+            }
+
+            var now = time.GetUtcNow();
+            var due = _rows.Where(row => !_published.Contains(row.Id) && row.NotBefore <= now
+                    && (!_claimedUntil.TryGetValue(row.Id, out var until) || until < now))
+                .OrderBy(row => row.Id.Value).Take(claim.BatchSize).ToList();
+            due.ForEach(row => _claimedUntil[row.Id] = now + claim.Duration);
+            return ValueTask.FromResult<IReadOnlyList<OutboxMessage>>(due);
+        }
+    }
+
+    public ValueTask MarkPublishedAsync(MessageId id, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            _published.Add(id);
+            _claimedUntil.Remove(id);
+            Changed();
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask RecordFailureAsync(MessageId id, int attempts, DateTimeOffset notBefore, string lastError, bool park, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public ValueTask ReleaseClaimsAsync(string holder, CancellationToken ct) => throw new NotSupportedException();
+
+    public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    // Completes once the condition holds; it is checked now and after each claim and mark.
+    public Task UntilAsync(Func<InMemoryOutboxStore, bool> condition, CancellationToken ct)
+    {
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            _waiters.Add((() => condition(this), reached));
+            Changed();
+        }
+
+        return reached.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    private void Changed()
+    {
+        foreach (var waiter in _waiters.Where(waiter => waiter.Done()).ToList())
+        {
+            _waiters.Remove(waiter);
+            waiter.Reached.SetResult();
+        }
+    }
+}
