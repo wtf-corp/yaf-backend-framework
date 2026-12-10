@@ -29,6 +29,7 @@
     <Project Path="tests/Benchmarks/Benchmarks.csproj" />
     <Project Path="tests/Benchmarks/Cases/Benchmarks.Cases.csproj" />
     <Project Path="tests/Compliance.Tests/Compliance.Tests.csproj" />
+    <Project Path="tests/Conformance.InMemory.Tests/Conformance.InMemory.Tests.csproj" />
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/Domain.Tests/Domain.Tests.csproj" />
     <Project Path="tests/Fixtures/ErrorsAlpha/ErrorsAlpha.csproj" />
