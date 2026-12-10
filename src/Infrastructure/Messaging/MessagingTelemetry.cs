@@ -114,6 +114,13 @@ internal sealed class MessagingTelemetry
         activity?.SetTag(MessagingSemantics.ErrorType, exception.GetType().ToString());
     }
 
+    // Marks the span failed with the code of a Failure or Unavailable result (12 §4).
+    public static void Failed(Activity? activity, string errorCode)
+    {
+        activity?.SetStatus(ActivityStatusCode.Error);
+        activity?.SetTag(MessagingSemantics.ErrorType, errorCode);
+    }
+
     public void Published(string type) => _published.Add(1, new KeyValuePair<string, object?>("type", type));
 
     public void Failed(string type) => _failed.Add(1, new KeyValuePair<string, object?>("type", type));

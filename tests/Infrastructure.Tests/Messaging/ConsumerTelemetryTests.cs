@@ -100,7 +100,8 @@ public sealed class ConsumerTelemetryTests : IDisposable
     }
 
     // The second delivery of a message is a duplicate for each handler; a type without a handler is ignored; poison and an unreadable body
-    // are dead-lettered, each with its reason.
+    // are dead-lettered, each with its reason. A reason is one of a fixed set: the text of a body that does not bind, which names a path in
+    // the body, is no dimension.
     [Fact]
     public async Task Duplicates_Ignored_DeadLettered_AreCounted()
     {
@@ -108,12 +109,16 @@ public sealed class ConsumerTelemetryTests : IDisposable
         using var duplicates = Collect<long>(TelemetryCatalog.InboxDuplicatesMetric);
         using var ignored = Collect<long>(TelemetryCatalog.MessagingIgnoredMetric);
         using var deadLettered = Collect<long>(TelemetryCatalog.MessagingDeadLetteredMetric);
+        var unbound = Encoding.UTF8.GetString(Body(13, "Hall Z"));
+        unbound.Should().Contain("\"Hall Z\"");
 
         await DeliverAsync(5, "Hall A").ConfigureAwait(true);
         await DeliverAsync(5, "Hall A", deliveryCount: 2).ConfigureAwait(true);
         await Transport.DeliverAsync(Raw(6, "conference.catalog.room-closed.v1", """{"type":"conference.catalog.room-closed.v1"}"""), Ct).ConfigureAwait(true);
         await DeliverAsync(7, "poison").ConfigureAwait(true);
         await Transport.DeliverAsync(Raw(8, SeatReleased, "not json"), Ct).ConfigureAwait(true);
+        await Transport.DeliverAsync(Raw(13, SeatReleased, unbound.Replace("\"Hall Z\"", "{\"secret-key\":[1,2]}", StringComparison.Ordinal)), Ct)
+            .ConfigureAwait(true);
 
         duplicates.GetMeasurementSnapshot().Select(m => ((string)m.Tags["consumer"]!, m.Value)).Should()
             .BeEquivalentTo([("tests.seat-watch", 1L), ("tests.seat-count", 1L)]);
@@ -125,8 +130,24 @@ public sealed class ConsumerTelemetryTests : IDisposable
         deadLettered.GetMeasurementSnapshot().Select(m => ((string)m.Tags["type"]!, (string)m.Tags["reason"]!, m.Value)).Should().BeEquivalentTo(
         [
             (SeatReleased, MessagingErrors.Poison.Code, 1L),
-            (SeatReleased, "The envelope is not a JSON object with a type.", 1L),
+            (SeatReleased, "malformed", 1L),
+            (SeatReleased, "malformed", 1L),
         ]);
+    }
+
+    // 12 §4: a Failure or Unavailable result marks the span failed with the error's code; a conflict leaves the status unset.
+    [Fact]
+    public async Task FailureResult_MarksTheSpanFailedWithItsCode()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(14, "poison").ConfigureAwait(true);
+        await DeliverAsync(15, "fail").ConfigureAwait(true);
+
+        var poisoned = _spans.Of(Id(14)).Should().ContainSingle().Subject;
+        (poisoned.Status, poisoned.GetTagItem("error.type")).Should().Be((ActivityStatusCode.Error, MessagingErrors.Poison.Code));
+        var conflict = _spans.Of(Id(15)).Should().ContainSingle().Subject;
+        (conflict.Status, conflict.GetTagItem("error.type")).Should().Be((ActivityStatusCode.Unset, (object?)null));
     }
 
     // The runtime's own record of a handler's exception (log 5011) is written in the handler's context, as a handler's records are.
@@ -185,12 +206,16 @@ public sealed class ConsumerTelemetryTests : IDisposable
     // Hands the runtime the envelope of a seat release from the initiating user, as a broker would deliver it.
     private ValueTask<Settlement> DeliverAsync(int n, string room, string? traceParent = null, int deliveryCount = 1)
     {
+        _spans.Watch(Id(n));
+        return Transport.DeliverAsync(new IncomingMessage(Id(n).ToString(), SeatReleased, Body(n, room, traceParent), deliveryCount, DateTimeOffset.UnixEpoch), Ct);
+    }
+
+    private byte[] Body(int n, string room, string? traceParent = null)
+    {
         var envelope = new Envelope(Id(n), "urn:yaf:conference:catalog", SeatReleased, new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
             s_tenant, s_correlation, new SeatReleasedV1(room))
         { Initiator = new PrincipalRef(PrincipalKind.User, s_user), TraceParent = traceParent };
-        var body = new EnvelopeSerializer(_host!.Services.GetRequiredService<IntegrationEventRegistry>()).Write(envelope);
-        _spans.Watch(envelope.Id);
-        return Transport.DeliverAsync(new IncomingMessage(envelope.Id.ToString(), envelope.Type, body, deliveryCount, envelope.Time), Ct);
+        return new EnvelopeSerializer(_host!.Services.GetRequiredService<IntegrationEventRegistry>()).Write(envelope);
     }
 
     private IncomingMessage Raw(int n, string type, string body)

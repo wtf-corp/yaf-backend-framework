@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using YAF.Application.Context;
+using YAF.Application.Input;
 using YAF.Application.Messaging;
 using YAF.Application.Registration;
 using YAF.Application.Security;
@@ -58,7 +59,7 @@ internal sealed partial class MessageDispatcher(
             }
 
             Log.DeadLettered(_logger, reason);
-            _telemetry.DeadLettered(message.Type, reason);
+            _telemetry.DeadLettered(message.Type, Category(verdict));
             return await fallback.DeadLetterAsync(message, _queue, reason, ct).ConfigureAwait(false);
         }
 
@@ -131,6 +132,10 @@ internal sealed partial class MessageDispatcher(
             outcome = result.IsSuccess ? Outcome.Handled
                 : result.Errors.Any(error => error.Code == MessagingErrors.Poison.Code) ? Outcome.Poison
                 : Outcome.Failed;
+            if (result.Errors.FirstOrDefault(error => error.Kind is ErrorKind.Failure or ErrorKind.Unavailable) is { } failure)
+            {
+                MessagingTelemetry.Failed(activity, failure.Code);
+            }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException && !(exception is OperationCanceledException && ct.IsCancellationRequested))
         {
@@ -151,6 +156,13 @@ internal sealed partial class MessageDispatcher(
         }, Stopwatch.GetElapsedTime(started));
         return outcome;
     }
+
+    // The reason dimension of a refused message, one of a fixed set (12 §5): the gate's text for a body that does not bind names a path in
+    // the body, so it stays in the log and the dead letter.
+    private static string Category(MessageGate.Verdict verdict) =>
+        verdict.IsTenantViolation ? "tenant_violation"
+        : verdict.Reason == InputErrors.InvalidCharacters.Code ? InputErrors.InvalidCharacters.Code
+        : "malformed";
 
     // The values of the log scope ConsumerContext opens for the handler, which has ended by the time its exception is logged.
     private ExecutionContextLogValues LogScope(Envelope envelope, string consumer) => new(
