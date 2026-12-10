@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using YAF.Persistence.EfCore.Messaging;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel;
@@ -40,6 +41,19 @@ public sealed class CatalogModelTests
             .Should().Contain(MembersOf<Speaker.IMemento>().Except(s_protectedOrUnmapped))
             .And.Contain(["EmailProtected", "EmailHash", "GivenNameProtected"])
             .And.NotContain(s_protectedOrUnmapped);
+    }
+
+    // The context keeps the outbox that AddCatalogInfrastructure names in UseOutbox (06 §3, §6).
+    [Fact]
+    public void Model_HasTheOutbox()
+    {
+        using var context = new CatalogDbContextFactory().CreateDbContext([]);
+
+        var outbox = context.Model.FindEntityType(typeof(OutboxRow));
+
+        context.Should().BeAssignableTo<IOutboxDbContext>();
+        outbox.Should().NotBeNull();
+        outbox!.GetTableName().Should().Be("yaf_outbox");
     }
 
     [Fact]

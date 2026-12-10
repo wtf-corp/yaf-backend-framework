@@ -50,6 +50,26 @@ public sealed class TenantIsolationTests(CatalogApiHost app)
         app.SeedAsync(_tenant, Principal.User(_organiser), services =>
             RowLevelSecurityAssert.AllTenantTablesProtectedAsync(services.GetRequiredService<CatalogDbContext>(), _ct));
 
+    // The outbox holds the tenant's integration messages, so its table is under the same policy as the catalog's own (06 §3; 05 §4).
+    [Fact]
+    [Control("S4")]
+    public async Task Outbox_IsUnderTheTenantPolicyAsync()
+    {
+        var connection = new NpgsqlConnection(app.Services.GetRequiredService<IConfiguration>().GetConnectionString("catalog"));
+        await using (connection.ConfigureAwait(true))
+        {
+            await connection.OpenAsync(_ct).ConfigureAwait(true);
+            var command = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_class c JOIN pg_policies p ON p.tablename = c.relname AND p.policyname = 'yaf_tenant' "
+                + "WHERE c.relname = 'yaf_outbox' AND c.relrowsecurity AND c.relforcerowsecurity",
+                connection);
+            await using (command.ConfigureAwait(true))
+            {
+                (await command.ExecuteScalarAsync(_ct).ConfigureAwait(true)).Should().Be(1L);
+            }
+        }
+    }
+
     [Fact]
     [Control("S2")]
     [Control("S4")]
