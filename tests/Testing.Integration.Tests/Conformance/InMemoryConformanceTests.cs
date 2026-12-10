@@ -5,6 +5,8 @@ using YAF.Infrastructure;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Transports;
 using YAF.Testing.Integration;
+using YAF.Testing.Integration.Conformance;
+using Xunit.v3;
 
 namespace Testing.Integration.Tests.Conformance;
 
@@ -22,6 +24,23 @@ public sealed class InMemoryConformanceTests : TransportConformance, IDisposable
     protected override int MaxDeliveries => Deliveries;
 
     public void Dispose() => _hosts.ForEach(host => host.Dispose());
+
+    // A case whose capability is not declared is reported as skipped, never as passed: the check throws xUnit's dynamic skip.
+    [Fact]
+    public void Capable_MissingCapability_SkipsTheCase()
+    {
+        var check = () => Check.Capable(TransportCapabilities.DeadLetter, TransportCapabilities.Ordering);
+
+        check.Should().Throw<InvalidOperationException>().Which.Message.Should().StartWith(DynamicSkipToken.Value).And.Contain("Ordering");
+    }
+
+    [Fact]
+    public void Capable_DeclaredCapability_RunsTheCase()
+    {
+        var check = () => Check.Capable(TransportCapabilities.Ordering | TransportCapabilities.DeadLetter, TransportCapabilities.Ordering);
+
+        check.Should().NotThrow();
+    }
 
     protected override ValueTask<IMessageTransport> CreateTransportAsync(string app, string service, CancellationToken ct)
     {
