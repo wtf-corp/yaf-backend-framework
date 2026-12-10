@@ -1,0 +1,21 @@
+{
+  "specversion": "1.0",
+  "id": "0193b2c4-1111-7000-8000-000000000003",
+  "source": "urn:yaf:conference:catalog",
+  "type": "tests.room-booked.v1",
+  "time": "2026-11-18T10:15:30.123Z",
+  "datacontenttype": "application/json",
+  "subject": "hall-a",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "tracestate": "yaf=1",
+  "yaftenant": "0193b2c4-0000-7000-8000-000000000001",
+  "yafinitiator": "user:0192aa00-0000-7000-8000-000000000002",
+  "yafcorrelation": "0193b2c4-2222-7000-8000-000000000004",
+  "yafpartition": "hall-a",
+  "data": {
+    "room": "Hall A",
+    "seats": 120,
+    "kind": "Workshop",
+    "startsAt": "2026-12-11T09:00:00.000Z"
+  }
+}
