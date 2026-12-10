@@ -59,5 +59,16 @@ public sealed class ConsumerSettlementTests
         spec.Topics.Should().Contain("conference.catalog.events").And.OnlyHaveUniqueItems().And.NotContain(topic => !topic.EndsWith(".events", StringComparison.Ordinal));
     }
 
+    // 06 §6, plan 0027 (Approach): a migrator host shares the service's module, handlers included, and does not consume.
+    [Fact]
+    public async Task MigratorHost_WithHandlers_DoesNotSubscribe()
+    {
+        using var host = await ConsumerHost.StartAsync(Ct, migrator: true).ConfigureAwait(true);
+
+        var specs = host.Transport.Specs;
+
+        specs.Should().BeEmpty();
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 }

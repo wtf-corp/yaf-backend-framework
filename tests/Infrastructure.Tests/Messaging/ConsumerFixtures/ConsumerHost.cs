@@ -29,7 +29,8 @@ internal sealed class ConsumerHost : IDisposable
 
     public IServiceProvider Services => _host.Services;
 
-    public static async Task<ConsumerHost> StartAsync(CancellationToken ct)
+    // A migrator host adds its worker after the module that calls AddYafMessaging.
+    public static async Task<ConsumerHost> StartAsync(CancellationToken ct, bool migrator = false)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection([
@@ -48,6 +49,11 @@ internal sealed class ConsumerHost : IDisposable
         builder.Services.AddKeyedSingleton(CapturingTransport.Key, new CapturingTransport())
             .AddKeyedSingleton<IMessageTransport>(CapturingTransport.Key, (provider, key) => provider.GetRequiredKeyedService<CapturingTransport>(key));
         builder.AddYafMessaging(messaging => messaging.AddHandlersFrom<ConsumerHost>().UseTransportFromConfiguration());
+        if (migrator)
+        {
+            builder.Services.Add(ServiceDescriptor.Singleton(typeof(IHostedService), MigratorWorker.StandIn()));
+        }
+
         var host = builder.Build();
         await host.StartAsync(ct).ConfigureAwait(false);
         return new ConsumerHost(host);
