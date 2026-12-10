@@ -86,7 +86,15 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
 
     public ValueTask ReleaseClaimsAsync(string holder, CancellationToken ct) => throw new NotSupportedException();
 
-    public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct) => throw new NotSupportedException();
+    // The rows not yet published and when the oldest was created; this store parks nothing.
+    public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            var open = _rows.Where(row => !_published.Contains(row.Id)).ToList();
+            return ValueTask.FromResult(new OutboxBacklog(open.Count, 0, open.Count == 0 ? null : open.Min(row => row.CreatedAt)));
+        }
+    }
 
     // Completes once the condition holds; it is checked now and after each claim and mark.
     public Task UntilAsync(Func<InMemoryOutboxStore, bool> condition, CancellationToken ct)
