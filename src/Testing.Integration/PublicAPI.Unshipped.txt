@@ -167,3 +167,14 @@ YAF.Testing.Integration.MessagingOperations.Published<T>() -> System.Collections
 YAF.Testing.Integration.MessagingOperations.RedeliverAsync(YAF.Core.Ids.MessageId messageId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.MessagingOperations.WaitForIdleAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Messaging.get -> YAF.Testing.Integration.MessagingOperations!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.AsyncIdentity(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.EventIsHandledAsTheSystemPrincipalAndStampedWithTheInitiatorAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestAsAConsumerIsRefusedAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.SystemOnlyRequestOfTheConsumerRunsAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequestAsAConsumerIsRefusedAsync() -> System.Threading.Tasks.Task!
+abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.CreateEvent() -> YAF.Core.Messaging.IIntegrationEvent!
+abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.EffectOf(TDbContext! db, YAF.Core.Messaging.IIntegrationEvent! integrationEvent) -> System.Linq.IQueryable<YAF.Persistence.EfCore.AggregateData!>!
+abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequest.get -> object!
+abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestPermission.get -> YAF.Application.Authorization.Permission!
+virtual YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequest.get -> object?
