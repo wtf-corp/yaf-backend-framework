@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +23,8 @@ namespace YAF.Infrastructure.Messaging.Outbox;
 // A row whose payload does not open or whose publish fails is a failed attempt, claimed again after its backoff (step 3; the one layer of
 // retries, 12 §7) and parked with outbox.parked at Outbox:MaxAttempts (step 4). Logs hold an exception's type only, since its message may hold a value of a
 // row. It does not run in a migrator host nor in a host without an outbox store. A cycle whose store fails is logged and the next claims again.
+// Each publish is a span send {topic} linked to the trace that wrote the row; the rows published, failed and parked are counted by type, and
+// the backlog is measured for the gauges once the cycles of a wake-up are done (12 §4, §5; 06 §3.1, metrics).
 internal sealed partial class OutboxRelay(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "outbox-relay";
@@ -64,6 +67,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
         var signal = scope.GetRequiredService<OutboxSignal>();
         var logger = scope.GetRequiredService<ILogger<OutboxRelay>>();
         var registry = scope.GetRequiredService<IntegrationEventRegistry>();
+        var messaging = scope.GetRequiredService<IOptions<MessagingOptions>>().Value;
         var cycle = new Cycle(
             scope.GetRequiredService<IOutboxStore>(),
             scope.GetRequiredService<IMessageTransport>(),
@@ -77,6 +81,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 SkipAndContinueTypes = registry.EventTypes.Where(entry => entry.OnParkedWith(options) == OnParked.SkipAndContinue)
                     .Select(entry => entry.WireName).ToHashSet(StringComparer.Ordinal),
             },
+            new MessagingTelemetry(scope.GetRequiredService<IMeterFactory>(), time, messaging.Service!),
+            $"{messaging.App}.{messaging.Service}.events",
             logger);
         Log.Started(logger, options.PollInterval);
         while (true)
@@ -92,6 +98,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
             while (full);
 
+            await cycle.MeasureAsync(stoppingToken).ConfigureAwait(false);
             await Task.WhenAny(poll, signalled).ConfigureAwait(false);
             stoppingToken.ThrowIfCancellationRequested();
             await wait.CancelAsync().ConfigureAwait(false);
@@ -100,7 +107,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
 
     private sealed class Cycle(
         IOutboxStore store, IMessageTransport transport, PayloadProtection protection, ISecurityEventRecorder recorder, TimeProvider time,
-        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, ILogger logger)
+        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, MessagingTelemetry telemetry, string topic, ILogger logger)
     {
         // Claims, publishes and marks one batch; true when the batch was full, so that another claim follows at once.
         public async Task<bool> RunAsync(CancellationToken ct)
@@ -112,24 +119,36 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 foreach (var row in batch)
                 {
                     byte[]? body = null;
-                    try
+                    Exception? failure = null;
+                    using (var activity = MessagingTelemetry.StartSend(row, topic, transport.Name))
                     {
-                        body = protection.Restore(row);
-                        var message = new OutgoingMessage(row.Id.ToString(), row.Type, body)
+                        try
                         {
-                            PartitionKey = row.PartitionKey,
-                            DeduplicationId = row.DeduplicationId,
-                        };
-                        await transport.PublishAsync(message, ct).ConfigureAwait(false);
-                    }
-                    catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
-                    {
-                        await RecordFailureAsync(row, body, exception, ct).ConfigureAwait(false);
-                        heartbeat.Beat();
-                        continue;
+                            body = protection.Restore(row);
+                            var message = new OutgoingMessage(row.Id.ToString(), row.Type, body)
+                            {
+                                PartitionKey = row.PartitionKey,
+                                DeduplicationId = row.DeduplicationId,
+                            };
+                            await transport.PublishAsync(message, ct).ConfigureAwait(false);
+                        }
+                        catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
+                        {
+                            MessagingTelemetry.Failed(activity, exception);
+                            failure = exception;
+                        }
                     }
 
-                    await store.MarkPublishedAsync(row.Id, ct).ConfigureAwait(false);
+                    if (failure is not null)
+                    {
+                        await RecordFailureAsync(row, body, failure, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        telemetry.Published(row.Type);
+                        await store.MarkPublishedAsync(row.Id, ct).ConfigureAwait(false);
+                    }
+
                     heartbeat.Beat();
                 }
 
@@ -142,6 +161,19 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
         }
 
+        // Measures the backlog for the gauges yaf.outbox.pending and yaf.outbox.lag; they keep the last measurement when this one fails.
+        public async Task MeasureAsync(CancellationToken ct)
+        {
+            try
+            {
+                telemetry.Measured(await store.MeasureAsync(ct).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
+            {
+                Log.Failed(logger, exception.GetType().ToString());
+            }
+        }
+
         // 06 §3.1 steps 3–4: attempts + 1, not_before after the backoff, last_error; parked at the attempt limit.
         private async Task RecordFailureAsync(OutboxMessage row, byte[]? body, Exception exception, CancellationToken ct)
         {
@@ -151,12 +183,14 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             var type = exception.GetType().ToString();
             await store.RecordFailureAsync(row.Id, attempts, notBefore, LastError(type, exception.Message, row.Envelope, body), park, ct)
                 .ConfigureAwait(false);
+            telemetry.Failed(row.Type);
             if (!park)
             {
                 Log.PublishFailed(logger, row.Id.ToString(), row.Type, attempts, type);
                 return;
             }
 
+            telemetry.Parked(row.Type);
             recorder.Record(new SecurityEvent
             {
                 Type = SecurityEventTypes.OutboxParked,
