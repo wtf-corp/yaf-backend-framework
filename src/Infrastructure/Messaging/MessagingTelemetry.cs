@@ -1,14 +1,18 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Text;
 using System.Text.Json;
 using YAF.Application.Telemetry;
 using YAF.Infrastructure.Messaging.Outbox;
+using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Infrastructure.Messaging;
 
 // The spans and instruments of integration messaging (12 §4, §5; 06 §3.1, metrics), with the names of TelemetryCatalog. The relay's span
 // send {topic} is a producer span linked to the trace that wrote the row, never its child (12 §4, async work). The counters are by event type
-// and the gauges by context, the producing service: no tenant id, user id or other value of a row is a dimension or an attribute.
+// and the gauges by context, the producing service: no tenant id, user id or other value of a row is a dimension or an attribute. The
+// consumer runtime's span process {queue} is a consumer span linked to the producer's context from the envelope; its instruments are by
+// consumer, outcome, type and reason, and only the relay's instance observes the backlog.
 internal sealed class MessagingTelemetry
 {
     private static readonly string? s_version = typeof(MessagingTelemetry).Assembly.GetName().Version?.ToString();
@@ -19,28 +23,40 @@ internal sealed class MessagingTelemetry
         TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl,
     });
 
-    private readonly TimeProvider _time;
+    private readonly TimeProvider? _time;
     private readonly KeyValuePair<string, object?> _context;
     private readonly Counter<long> _published;
     private readonly Counter<long> _failed;
     private readonly Counter<long> _parked;
+    private readonly Counter<long> _duplicates;
+    private readonly Histogram<double> _duration;
+    private readonly Counter<long> _ignored;
+    private readonly Counter<long> _deadLettered;
     private OutboxBacklog? _backlog;
 
-    // The meter is the factory's, which owns it and disposes it with the host; context is the service whose topic the relay publishes to.
+    // The relay's, with the backlog gauges; context is the service whose topic the relay publishes to.
     public MessagingTelemetry(IMeterFactory meterFactory, TimeProvider time, string context)
+        : this(meterFactory)
     {
         _time = time;
         _context = new("context", context);
-        var meter = meterFactory.Create(new MeterOptions(TelemetryCatalog.InfrastructureSource)
-        {
-            Version = s_version,
-            TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl,
-        });
+        var meter = Meter(meterFactory);
+        meter.CreateObservableGauge(TelemetryCatalog.OutboxPendingMetric, Pending, description: "Outbox rows not yet published.");
+        meter.CreateObservableGauge(TelemetryCatalog.OutboxLagMetric, Lag, unit: "s", description: "Age of the oldest unpublished outbox row.");
+    }
+
+    // The consumer runtime's. The meter is the factory's, which owns it, gives every instance the same one and disposes it with the host.
+    public MessagingTelemetry(IMeterFactory meterFactory)
+    {
+        var meter = Meter(meterFactory);
         _published = meter.CreateCounter<long>(TelemetryCatalog.OutboxPublishedMetric, description: "Integration events published from the outbox.");
         _failed = meter.CreateCounter<long>(TelemetryCatalog.OutboxFailedMetric, description: "Failed attempts to publish an outbox row.");
         _parked = meter.CreateCounter<long>(TelemetryCatalog.OutboxParkedMetric, description: "Outbox rows parked after their last attempt.");
-        meter.CreateObservableGauge(TelemetryCatalog.OutboxPendingMetric, Pending, description: "Outbox rows not yet published.");
-        meter.CreateObservableGauge(TelemetryCatalog.OutboxLagMetric, Lag, unit: "s", description: "Age of the oldest unpublished outbox row.");
+        _duplicates = meter.CreateCounter<long>(TelemetryCatalog.InboxDuplicatesMetric, description: "Deliveries a handler had handled already.");
+        _duration = meter.CreateHistogram<double>(
+            TelemetryCatalog.MessagingProcessDurationMetric, unit: "s", description: "Time a handler took with a delivered message.");
+        _ignored = meter.CreateCounter<long>(TelemetryCatalog.MessagingIgnoredMetric, description: "Messages acknowledged without a handler.");
+        _deadLettered = meter.CreateCounter<long>(TelemetryCatalog.MessagingDeadLetteredMetric, description: "Messages the consumer dead-lettered.");
     }
 
     // Starts send {topic} for one row; null when nobody listens. The link is the envelope's traceparent, when it has a valid one.
@@ -66,11 +82,43 @@ internal sealed class MessagingTelemetry
             name: $"{TelemetryCatalog.SendSpan} {topic}");
     }
 
+    // Starts process {queue} for one delivered message; null when nobody listens. The link is the envelope's traceparent, when it has a
+    // valid one; the body is read for it here, so a message the runtime ignores or refuses is linked too.
+    public static Activity? StartProcess(IncomingMessage message, string queue, string system)
+    {
+        if (!s_source.HasListeners())
+        {
+            return null;
+        }
+
+        ActivityLink[] links = WritingContext(message.Body) is { } producer ? [new ActivityLink(producer)] : [];
+        return s_source.StartActivity(
+            ActivityKind.Consumer,
+            tags:
+            [
+                new(MessagingSemantics.System, system),
+                new(MessagingSemantics.OperationName, MessagingSemantics.Process),
+                new(MessagingSemantics.OperationType, MessagingSemantics.Process),
+                new(MessagingSemantics.SubscriptionName, queue),
+                new(MessagingSemantics.MessageId, message.Id),
+                new(MessagingSemantics.DeliveryCount, message.DeliveryCount),
+            ],
+            links: links,
+            name: $"{TelemetryCatalog.ProcessSpan} {queue}");
+    }
+
     // Marks the span failed with the exception's type only: its message may quote the envelope.
     public static void Failed(Activity? activity, Exception exception)
     {
         activity?.SetStatus(ActivityStatusCode.Error);
         activity?.SetTag(MessagingSemantics.ErrorType, exception.GetType().ToString());
+    }
+
+    // Marks the span failed with the code of a Failure or Unavailable result (12 §4).
+    public static void Failed(Activity? activity, string errorCode)
+    {
+        activity?.SetStatus(ActivityStatusCode.Error);
+        activity?.SetTag(MessagingSemantics.ErrorType, errorCode);
     }
 
     public void Published(string type) => _published.Add(1, new KeyValuePair<string, object?>("type", type));
@@ -79,11 +127,24 @@ internal sealed class MessagingTelemetry
 
     public void Parked(string type) => _parked.Add(1, new KeyValuePair<string, object?>("type", type));
 
+    public void Duplicate(string consumer) => _duplicates.Add(1, new KeyValuePair<string, object?>("consumer", consumer));
+
+    public void Processed(string consumer, string outcome, TimeSpan elapsed) => _duration.Record(
+        elapsed.TotalSeconds, new KeyValuePair<string, object?>("consumer", consumer), new KeyValuePair<string, object?>("outcome", outcome));
+
+    public void Ignored(string type, string reason) =>
+        _ignored.Add(1, new KeyValuePair<string, object?>("type", type), new KeyValuePair<string, object?>("reason", reason));
+
+    public void DeadLettered(string type, string reason) =>
+        _deadLettered.Add(1, new KeyValuePair<string, object?>("type", type), new KeyValuePair<string, object?>("reason", reason));
+
     // What the store measured after a cycle; the gauges report nothing before the first measurement.
     public void Measured(OutboxBacklog backlog) => Volatile.Write(ref _backlog, backlog);
 
     // The trace context the publisher wrote into the envelope; null without a valid traceparent.
-    private static ActivityContext? WritingContext(string envelope)
+    private static ActivityContext? WritingContext(string envelope) => WritingContext(Encoding.UTF8.GetBytes(envelope));
+
+    private static ActivityContext? WritingContext(ReadOnlyMemory<byte> envelope)
     {
         try
         {
@@ -100,12 +161,19 @@ internal sealed class MessagingTelemetry
         }
     }
 
+    private static Meter Meter(IMeterFactory meterFactory) => meterFactory.Create(new MeterOptions(TelemetryCatalog.InfrastructureSource)
+    {
+        Version = s_version,
+        TelemetrySchemaUrl = TelemetryCatalog.SchemaUrl,
+    });
+
     private static string? Text(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private IEnumerable<Measurement<long>> Pending() =>
         Volatile.Read(ref _backlog) is { } backlog ? [new Measurement<long>(backlog.Pending, _context)] : [];
 
-    private IEnumerable<Measurement<double>> Lag() =>
-        Volatile.Read(ref _backlog) is { } backlog ? [new Measurement<double>(backlog.Lag(_time.GetUtcNow()).TotalSeconds, _context)] : [];
+    private IEnumerable<Measurement<double>> Lag() => Volatile.Read(ref _backlog) is { } backlog && _time is not null
+        ? [new Measurement<double>(backlog.Lag(_time.GetUtcNow()).TotalSeconds, _context)]
+        : [];
 }
