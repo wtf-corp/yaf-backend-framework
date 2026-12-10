@@ -105,6 +105,20 @@ public sealed class EnvelopeSerializerTests
         error.Should().Contain("tests.room-booked.v1");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Read_MissingOrNullRequiredStringMember_Fails(bool asNull)
+    {
+        var json = Write(FakeExecutionContext.ForUser(s_user, s_tenant));
+        var data = json["data"]!.AsObject();
+        _ = asNull ? data.Remove("room") && data.TryAdd("room", null) : data.Remove("room");
+
+        Read(json, out _, out var error).Should().BeFalse();
+
+        error.Should().Contain("tests.room-booked.v1");
+    }
+
     [Fact]
     public void Read_NotJson_Fails()
     {

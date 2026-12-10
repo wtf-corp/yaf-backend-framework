@@ -12,7 +12,8 @@ namespace YAF.Infrastructure.Messaging.Envelopes;
 
 // Writes and reads the envelope in CloudEvents structured JSON mode (06 §5; research §1). The event is the data, written with the
 // source-generated JsonSerializerContext of its contracts assembly and the options of 06 §5: camelCase, enums as strings, UTC ISO 8601 with
-// milliseconds, unknown members ignored, every member of a type that is not nullable required. No reflection-based metadata is used.
+// milliseconds, unknown members ignored, every member of a type that is not nullable required and never null. No
+// reflection-based metadata is used.
 internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
 {
     private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
@@ -129,6 +130,9 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
         var options = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+
+            // A member whose type is not nullable, a reference type included, refuses an explicit null as well as a missing value.
+            RespectNullableAnnotations = true,
             TypeInfoResolver = JsonTypeInfoResolver.Combine(contexts).WithAddedModifier(RequireNonNullable),
             Converters = { new JsonStringEnumConverter(), new UtcMillisecondsConverter() },
         };
