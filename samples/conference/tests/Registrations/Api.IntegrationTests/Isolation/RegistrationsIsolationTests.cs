@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
 using YAF.Core.Ids;
@@ -29,6 +30,25 @@ public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
     public Task AllTenantTables_HaveThePolicyAsync() =>
         app.SeedAsync(_tenant, Principal.User(_organiser), services =>
             RowLevelSecurityAssert.AllTenantTablesProtectedAsync(services.GetRequiredService<RegistrationsDbContext>(), _ct));
+
+    // The check above covers the tables the model has; this one names the projection's, so that a model without it fails too.
+    [Fact]
+    [Control("S4")]
+    public async Task SessionSummaries_HaveThePolicyAsync()
+    {
+        IReadOnlyList<bool> protectedTables = [];
+
+        await app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
+            protectedTables = await services.GetRequiredService<RegistrationsDbContext>().Database.SqlQuery<bool>(
+                $"""
+                SELECT c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
+                    SELECT 1 FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname AND p.policyname = 'yaf_tenant') AS "Value"
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = current_schema() AND c.relname = 'session_summaries'
+                """).ToListAsync(_ct).ConfigureAwait(true)).ConfigureAwait(true);
+
+        protectedTables.Should().Equal(true);
+    }
 
     [Fact]
     [Control("S4")]
