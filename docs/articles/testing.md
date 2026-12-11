@@ -196,7 +196,7 @@ The in-memory transport derives it with a host of its own per case, built as an 
 
 [!code-csharp[](../../tests/Conformance.InMemory.Tests/InMemoryTransportConformance.cs)]
 
-The analyzer `YAF6001` reports a use of `IMessageTransport` outside `YAF.Infrastructure` and the transport packages. A use inside a class that derives from `TransportConformance` is not reported (its rule 3), so an app's own conformance class may resolve and call its transport; the app's other code may not (see [Analyzers](analyzers.md)).
+The analyzer `YAF6001` reports a use of `IMessageTransport` outside `YAF.Infrastructure` and the transport packages. A use inside a class that derives from `TransportConformance` is not reported (its rule 3), so an app's own conformance class may resolve and call its transport; a helper class next to it may not (see [`YAF6001`](analyzers.md#yaf6001)).
 
 ## Control tags
 
@@ -213,6 +213,7 @@ The analyzer `YAF6001` reports a use of `IMessageTransport` outside `YAF.Infrast
 | <xref:YAF.Testing.Integration.Security.AuthorizationInventory%602> | Every endpoint declares its access, as its request's marker says, and the list matches `authorization.approved.txt` | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.PrivilegeRevocation%602> | A revoked permission is refused at once when privileged, and once the cache's lifetime has passed when not | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.CrossTenantRequests%602> | A request that names the wrong tenant is refused and changes no row | [Tenancy](tenancy.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.AsyncIdentity%602> | A message that carries a user as initiator is handled as the system principal and its changes are stamped with that user; the consumer's `[SystemOnly]` request runs, and a `[RequiresPermission]` or `[UserScoped]` request sent as a consumer is refused with `core.authorization.system_actor`, whatever the user may do. Without a `[UserScoped]` request that case is skipped | [Actor and initiator](authorization.md#actor-and-initiator) |
 | <xref:YAF.Testing.Integration.Security.InputGuard%602> | A command with a control character or an unpaired surrogate is refused with `core.input.invalid_characters`, and `<`, `>` and `&` come back unchanged | [The pipeline](application-pipeline.md#the-pipeline) |
 | <xref:YAF.Testing.Integration.Security.LogLeaks%602> | Personal data and a secret sent to the app appear in no log record, span or metric tag, and no bearer token in a log record | [Log leaks](#log-leaks) |
 | <xref:YAF.Testing.Integration.Security.StartupGuards%602> | In Production the app refuses to start with an unsafe option on and not acknowledged, or without a privilege source, and names it | [Startup guards](#startup-guards) |
