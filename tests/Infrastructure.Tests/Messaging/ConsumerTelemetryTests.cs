@@ -100,8 +100,8 @@ public sealed class ConsumerTelemetryTests : IDisposable
     }
 
     // The second delivery of a message is a duplicate for each handler; a type without a handler is ignored; poison and an unreadable body
-    // are dead-lettered, each with its reason. A reason is one of a fixed set: the text of a body that does not bind, which names a path in
-    // the body, is no dimension.
+    // are dead-lettered, each with its reason. A reason is one of a fixed set: the text of a body that does not bind is no dimension. A type
+    // the registry does not know is counted as unknown.
     [Fact]
     public async Task Duplicates_Ignored_DeadLettered_AreCounted()
     {
@@ -124,8 +124,8 @@ public sealed class ConsumerTelemetryTests : IDisposable
             .BeEquivalentTo([("tests.seat-watch", 1L), ("tests.seat-count", 1L)]);
         ignored.GetMeasurementSnapshot().Should().ContainSingle().Which.Tags.Should().BeEquivalentTo(new Dictionary<string, object?>
         {
-            ["type"] = "conference.catalog.room-closed.v1",
-            ["reason"] = "The type has no handler in this service.",
+            ["type"] = "unknown",
+            ["reason"] = "no_handler",
         });
         deadLettered.GetMeasurementSnapshot().Select(m => ((string)m.Tags["type"]!, (string)m.Tags["reason"]!, m.Value)).Should().BeEquivalentTo(
         [
@@ -133,6 +133,32 @@ public sealed class ConsumerTelemetryTests : IDisposable
             (SeatReleased, "malformed", 1L),
             (SeatReleased, "malformed", 1L),
         ]);
+    }
+
+    // 12 §2, §5 (plan 0029, T4): the type a message names is the sender's text; a type the registry does not know is counted as unknown,
+    // ignored or dead-lettered.
+    [Fact]
+    public async Task TypeTheServiceDoesNotKnow_IsCountedAsUnknown()
+    {
+        await StartAsync().ConfigureAwait(true);
+        using var ignored = Collect<long>(TelemetryCatalog.MessagingIgnoredMetric);
+        using var deadLettered = Collect<long>(TelemetryCatalog.MessagingDeadLetteredMetric);
+        const string Secret = "attendee-0001@example.test";
+
+        await Transport.DeliverAsync(Raw(16, Secret, $$"""{"type":"{{Secret}}"}"""), Ct).ConfigureAwait(true);
+        await Transport.DeliverAsync(Raw(17, Secret, "not json"), Ct).ConfigureAwait(true);
+
+        ignored.GetMeasurementSnapshot().Should().ContainSingle().Which.Tags.Should().BeEquivalentTo(new Dictionary<string, object?>
+        {
+            ["type"] = "unknown",
+            ["reason"] = "no_handler",
+        });
+        deadLettered.GetMeasurementSnapshot().Should().ContainSingle().Which.Tags.Should().BeEquivalentTo(new Dictionary<string, object?>
+        {
+            ["type"] = "unknown",
+            ["reason"] = "malformed",
+        });
+        Logs.GetSnapshot().Should().NotContain(record => record.Message.Contains(Secret, StringComparison.Ordinal));
     }
 
     // 12 §4: a Failure or Unavailable result marks the span failed with the error's code; a conflict leaves the status unset.

@@ -50,7 +50,7 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
     }
 
     // False with the reason when the bytes are not an envelope of a registered event type; the reason names attributes and the type, never
-    // a value.
+    // a value or a JSON path, whose segments are keys of the body (12 §2).
     public bool TryRead(ReadOnlySpan<byte> json, [NotNullWhen(true)] out Envelope? envelope, [NotNullWhen(false)] out string? error)
     {
         envelope = null;
@@ -94,10 +94,10 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
             error = null;
             return true;
         }
-        catch (JsonException exception)
+        catch (JsonException)
         {
             // Once the type is known, only binding the data throws.
-            error = type is null ? "The envelope is not JSON." : $"The data of {type} does not bind at {exception.Path ?? "$"}.";
+            error = type is null ? "The envelope is not JSON." : $"The data of {type} does not bind.";
             return false;
         }
     }

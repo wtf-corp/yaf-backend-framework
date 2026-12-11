@@ -125,7 +125,7 @@ A span that fails has the status `Error` and `error.type`: the type of the excep
 | `yaf.messaging.ignored` | counter | `type`, `reason` | Messages no handler of the service takes |
 | `yaf.messaging.dead_lettered` | counter | `type`, `reason` | Messages the consumer gave up |
 
-`context` is the service's `Messaging:Service`, and `type` the event's name on the wire. The two gauges are measured by the relay: a host without an outbox reports none. Alert on `yaf.outbox.parked`, on a growing `yaf.outbox.lag` and on `yaf.messaging.dead_lettered`. A dead letter by the transport's own delivery limit is not counted there: each failed delivery shows as outcome `failed`.
+`context` is the service's `Messaging:Service`, and `type` the event's name on the wire. On `yaf.messaging.ignored` and `yaf.messaging.dead_lettered` a name the service does not know counts as `unknown`, so that no text of a sender becomes a dimension; `reason` is `no_handler` on the first. The two gauges are measured by the relay: a host without an outbox reports none. Alert on `yaf.outbox.parked`, on a growing `yaf.outbox.lag` and on `yaf.messaging.dead_lettered`. A dead letter by the transport's own delivery limit is not counted there: each failed delivery shows as outcome `failed`.
 
 ## Health
 

@@ -4,6 +4,7 @@ using Infrastructure.Tests.Messaging.ConsumerFixtures;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Testing;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Envelopes;
@@ -52,6 +53,20 @@ public sealed class ConsumerPolicyTests
         settlement.Kind.Should().Be(SettlementKind.DeadLetter);
         host.Runs.All.Should().BeEmpty();
         TenantViolations(host).Should().BeEmpty();
+    }
+
+    // A JSON path holds the body's dictionary keys (plan 0029, T4): the settlement's reason and log 5010 name the type only.
+    [Fact]
+    public async Task PayloadThatDoesNotBind_ReasonNamesNoPath()
+    {
+        using var host = await ConsumerHost.StartAsync(Ct).ConfigureAwait(true);
+        const string Expected = "The data of conference.catalog.seat-released.v1 does not bind.";
+
+        var settlement = await DeliverAsync(host, Envelope(host, json => json["data"]!["room"] = 42)).ConfigureAwait(true);
+
+        settlement.Reason.Should().Be(Expected);
+        host.Services.GetFakeLogCollector().GetSnapshot().Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.MessageDeadLettered)
+            .Which.GetStructuredStateValue("Reason").Should().Be(Expected);
     }
 
     [Fact]

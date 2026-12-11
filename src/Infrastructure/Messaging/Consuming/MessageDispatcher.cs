@@ -59,14 +59,14 @@ internal sealed partial class MessageDispatcher(
             }
 
             Log.DeadLettered(_logger, reason);
-            _telemetry.DeadLettered(message.Type, Category(verdict));
+            _telemetry.DeadLettered(TypeDimension(message), Category(verdict));
             return await fallback.DeadLetterAsync(message, _queue, reason, ct).ConfigureAwait(false);
         }
 
         if (verdict.Envelope is not { } envelope)
         {
             Log.Ignored(_logger, NoHandler);
-            _telemetry.Ignored(message.Type, NoHandler);
+            _telemetry.Ignored(TypeDimension(message), "no_handler");
             return Settlement.Ack;
         }
 
@@ -89,7 +89,7 @@ internal sealed partial class MessageDispatcher(
         if (poisoned is not null)
         {
             Log.DeadLettered(_logger, MessagingErrors.Poison.Code);
-            _telemetry.DeadLettered(message.Type, MessagingErrors.Poison.Code);
+            _telemetry.DeadLettered(TypeDimension(message), MessagingErrors.Poison.Code);
             return await fallback.DeadLetterAsync(message, poisoned, MessagingErrors.Poison.Code, ct).ConfigureAwait(false);
         }
 
@@ -101,7 +101,7 @@ internal sealed partial class MessageDispatcher(
         if (fallback.KeepsDeadLetters && message.DeliveryCount >= inbox.Value.MaxDeliveries)
         {
             Log.DeadLettered(_logger, MaxDeliveries);
-            _telemetry.DeadLettered(message.Type, MaxDeliveries);
+            _telemetry.DeadLettered(TypeDimension(message), MaxDeliveries);
             return await fallback.DeadLetterAsync(message, failed, MaxDeliveries, ct).ConfigureAwait(false);
         }
 
@@ -157,8 +157,11 @@ internal sealed partial class MessageDispatcher(
         return outcome;
     }
 
-    // The reason dimension of a refused message, one of a fixed set (12 §5): the gate's text for a body that does not bind names a path in
-    // the body, so it stays in the log and the dead letter.
+    // The type dimension (12 §5): the wire name of a type the registry knows; any other text the message names is the sender's, so unknown.
+    private string TypeDimension(IncomingMessage message) => registry.TryFind(message.Type, out _) ? message.Type : "unknown";
+
+    // The reason dimension of a refused message, one of a fixed set (12 §5): the gate's text names the type and the check that failed, so it
+    // stays in the log and the dead letter.
     private static string Category(MessageGate.Verdict verdict) =>
         verdict.IsTenantViolation ? "tenant_violation"
         : verdict.Reason == InputErrors.InvalidCharacters.Code ? InputErrors.InvalidCharacters.Code

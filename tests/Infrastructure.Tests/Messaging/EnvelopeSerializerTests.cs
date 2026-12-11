@@ -106,7 +106,7 @@ public sealed class EnvelopeSerializerTests
 
         Read(json, out _, out var error).Should().BeFalse();
 
-        error.Should().Contain("tests.room-booked.v1");
+        error.Should().Be("The data of tests.room-booked.v1 does not bind.", "a JSON path holds keys of the body (plan 0029, T4)");
     }
 
     [Theory]
