@@ -118,6 +118,17 @@ A query runs in one <xref:YAF.Application.UnitOfWork.IQueryTransaction>, a `READ
 
 `YAF.Application` declares both contracts and implements neither. `AddYafDbContext` in `YAF.Persistence.EfCore` registers the implementations for an EF Core context (see the persistence article).
 
+## Entry points that are not requests
+
+A consumed integration event does not come through the dispatcher. Its handler runs inside a shorter pipeline that the service cannot change:
+
+1. **Exception boundary.** A concurrency conflict and an unavailable dependency become the same errors as in the pipeline above. Any other exception goes to the consumer runtime, which logs it once and has the message delivered again.
+2. **Timeout.** `[Timeout]` on the handler class, or `Yaf:Pipeline:DefaultTimeout`.
+3. **Input guard.** The same check of every string of the event.
+4. **Unit of work.** The handler's changes, the inbox row and the events it publishes commit together or not at all.
+
+There is no authorization step, because the handler runs as the service's system principal, and no validation step. A request the handler sends through `IDispatcher` runs the whole pipeline: it must be `[SystemOnly]`, and it joins the handler's transaction, which the handler's result decides. See [Consuming](messaging.md#consuming) for the handler itself. Jobs, which come later, run the same way.
+
 ## Rules
 
 1. Every use case is a command or a query, an immutable record whose result is `Result` or `Result<T>` (`YAF4001`). It carries exactly one authorization marker (see [Markers](authorization.md#markers)).

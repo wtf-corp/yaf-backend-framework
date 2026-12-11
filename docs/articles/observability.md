@@ -6,7 +6,7 @@ Three things hold for every signal. It carries names, ids, error codes, counts a
 
 The types live in `YAF.Application` (`YAF.Application.Telemetry`), `YAF.Infrastructure` (`YAF.Infrastructure.Telemetry`, `YAF.Infrastructure.Redaction`, `YAF.Infrastructure.Health`), `YAF.Http` (`YAF.Http.Logging`), `YAF.Testing` and `YAF.Testing.Integration`.
 
-This release emits the signals of the request pipeline, the unit of work, domain events, authorization, security events and startup. The spans and metrics of the outbox, inbox, messaging, jobs, cron, audit, crypto, retention and idempotency, the propagation of the correlation id to outgoing work, and the service defaults of the solution template are in the specification and not built yet.
+This release emits the signals of the request pipeline, the unit of work, domain events, authorization, security events, startup and messaging. The spans and metrics of jobs, cron, audit, crypto, retention and idempotency, the propagation of the correlation id to outgoing HTTP calls, and the service defaults of the solution template are in the specification and not built yet.
 
 ## Identity of a signal
 
@@ -83,7 +83,7 @@ Outside Development a host without `Redaction:Hmac:Key` does not start. In Devel
 
 ## Spans and metrics
 
-One `ActivitySource` and one `Meter` per package, named as the package, created with the package's version and the schema URL `TelemetryCatalog.SchemaUrl`. Meters are created through `IMeterFactory`. Subscribe with `AddSource("YAF.*")` and `AddMeter("YAF.*")`.
+One `ActivitySource` and one `Meter` per package, named as the package (the spans of messaging have a source of their own, `YAF.Infrastructure.Messaging`), created with the package's version and the schema URL `TelemetryCatalog.SchemaUrl`. Meters are created through `IMeterFactory`. Subscribe with `AddSource("YAF.*")` and `AddMeter("YAF.*")`.
 
 | Span | Source | Display name | Attributes |
 |---|---|---|---|
@@ -91,7 +91,7 @@ One `ActivitySource` and one `Meter` per package, named as the package, created 
 | `yaf.uow` | `YAF.Persistence.EfCore` | `yaf.uow` | `yaf.uow.retries`, `yaf.uow.domain_events`, `yaf.correlation_id`, `yaf.tenant_id` |
 | `yaf.domain_event` | `YAF.Application` | `yaf.domain_event {EventName}` | `yaf.correlation_id`, `yaf.tenant_id` |
 
-All three are `Internal`. Over HTTP the unit of work is a child of the request and the domain event a child of the unit of work. The outcome is `success`, the kind of the first error (`validation`, `not_found`, …) or `exception`. The status is `Error` only for an exception and for a `Failure` or `Unavailable` error; a business failure such as `Validation`, `NotFound` or `Conflict` leaves it unset and is read from `yaf.request.outcome`. HTTP server spans are ASP.NET Core's own.
+All three are `Internal`; those of [messaging](#messaging) are not. Over HTTP the unit of work is a child of the request and the domain event a child of the unit of work. The outcome is `success`, the kind of the first error (`validation`, `not_found`, …) or `exception`. The status is `Error` only for an exception and for a `Failure` or `Unavailable` error; a business failure such as `Validation`, `NotFound` or `Conflict` leaves it unset and is read from `yaf.request.outcome`. HTTP server spans are ASP.NET Core's own.
 
 | Metric | Instrument | Dimensions |
 |---|---|---|
@@ -102,6 +102,31 @@ All three are `Internal`. Over HTTP the unit of work is a child of the request a
 
 Names are lower-case and dotted, units UCUM. A tenant id, a user id or any other high-cardinality value is never a dimension. The [telemetry reference](../reference/telemetry-reference.md) lists each span and metric with its owner.
 
+### Messaging
+
+A message is handled after the operation that published it has ended, so its spans start traces of their own and *link* to that operation through the envelope's `traceparent`. [Messaging](messaging.md) describes the outbox and the consumers. Both spans come from the source `YAF.Infrastructure.Messaging`:
+
+| Span | Kind | When | Attributes |
+|---|---|---|---|
+| `send {topic}` | `Producer` | The relay publishes one outbox row | `messaging.system`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id` |
+| `process {queue}` | `Consumer` | The consumer handles one delivered message | `messaging.system`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.subscription.name`, `messaging.message.id`, `yaf.messaging.delivery_count` |
+
+A span that fails has the status `Error` and `error.type`: the type of the exception, or the error code of a `Failure` or `Unavailable` result. The exception's message is left out, since it may quote the event. The attribute names follow version 1.37.0 of OpenTelemetry's messaging conventions, which are not stable yet.
+
+| Metric | Instrument | Dimensions | Says |
+|---|---|---|---|
+| `yaf.outbox.pending` | gauge | `context` | Rows neither published nor discarded, parked ones included |
+| `yaf.outbox.lag` | gauge (s) | `context` | The age of the oldest of them |
+| `yaf.outbox.published` | counter | `type` | Rows sent |
+| `yaf.outbox.failed` | counter | `type` | Failed attempts to send a row |
+| `yaf.outbox.parked` | counter | `type` | Rows parked after their last attempt |
+| `yaf.inbox.duplicates` | counter | `consumer` | Deliveries a handler had handled already |
+| `yaf.messaging.process.duration` | histogram (s) | `consumer`, `outcome` (`handled`, `failed`, `poison`) | How long a handler took |
+| `yaf.messaging.ignored` | counter | `type`, `reason` | Messages no handler of the service takes |
+| `yaf.messaging.dead_lettered` | counter | `type`, `reason` | Messages the consumer gave up |
+
+`context` is the service's `Messaging:Service`, and `type` the event's name on the wire. The two gauges are measured by the relay: a host without an outbox reports none. Alert on `yaf.outbox.parked`, on a growing `yaf.outbox.lag` and on `yaf.messaging.dead_lettered`. A dead letter by the transport's own delivery limit is not counted there: each failed delivery shows as outcome `failed`.
+
 ## Health
 
 YAF contributes health checks with tags; the app maps one endpoint per tag, <xref:YAF.Infrastructure.Health.YafHealthTags>:
@@ -109,10 +134,10 @@ YAF contributes health checks with tags; the app maps one endpoint per tag, <xre
 | Endpoint | Tag | Healthy when | Checks |
 |---|---|---|---|
 | `/health/live` | `live` | The process runs and every registered heartbeat is fresh. No dependency is checked | The liveness check of `AddYafInfrastructure` |
-| `/health/startup` | `startup` | No migration of the context is pending | The pending-migrations check of `AddYafDbContext` |
-| `/health/ready` | `ready` | The database answers `SELECT 1`, no migration is pending and the host is not stopping | The database and pending-migrations checks of `AddYafDbContext`, the shutdown check of `AddYafInfrastructure` |
+| `/health/startup` | `startup` | No migration of the context is pending, and the broker's topics and queues were checked at the start | The pending-migrations check of `AddYafDbContext`, the topology check of `AddYafMessaging` |
+| `/health/ready` | `ready` | The database answers `SELECT 1`, no migration is pending, the host is not stopping and the broker is healthy. Degraded while an outbox row is parked or the oldest open row is older than `Outbox:LagThreshold` | The database and pending-migrations checks of `AddYafDbContext`, the shutdown check of `AddYafInfrastructure`, the transport and outbox checks of `AddYafMessaging` |
 
-A failed startup check stops the host, so a host that answers has passed them. Each check has a timeout of 2 s, reads the database as the role the service runs as, and writes no description, exception or data: a provider's message may name a host, a port or a user. The degraded states of readiness (parked items, lag, unsealed audit rows) come with the components that have them.
+A failed startup check stops the host, so a host that answers has passed them. Each check has a timeout of 2 s, reads the database as the role the service runs as, and writes no description, exception or data: a provider's message may name a host, a port or a user. In Development the checks of messaging add a description. Old unsealed audit rows degrade readiness too (see [The unsealed window](persistence.md#the-unsealed-window)).
 
 A hosted loop registers a heartbeat with <xref:YAF.Infrastructure.Health.IHeartbeatRegistry> and calls `Beat()` on each tick. When it has not beaten for three intervals, liveness is unhealthy, so the platform restarts the stuck instance.
 
