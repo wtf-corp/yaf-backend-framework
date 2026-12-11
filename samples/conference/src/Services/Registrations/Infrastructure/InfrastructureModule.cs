@@ -7,6 +7,7 @@ using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Samples.Conference.Registrations.Application.Attendees;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
 using YAF.Samples.Conference.Registrations.Infrastructure.Authorization;
+using YAF.Samples.Conference.Registrations.Infrastructure.Messaging;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 using YAF.Samples.Conference.Registrations.Infrastructure.ReadModels;
 using YAF.Samples.Conference.Registrations.Infrastructure.Repositories;
@@ -20,6 +21,10 @@ public static class InfrastructureModule
     /// <summary>
     /// Adds <see cref="RegistrationsDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:registrations</c> and the
     /// attendee repository, the attendee read model and the store of session summaries. Calling it again registers nothing.
+    /// <para>
+    /// It adds integration messaging with the inbox in <see cref="RegistrationsDbContext"/>. The API does not start without
+    /// <c>Messaging:App</c>, <c>Messaging:Service</c> and <c>Messaging:Transport</c>; the migrator needs none of them.
+    /// </para>
     /// <para>
     /// In the Development environment only, it registers <see cref="DevelopmentPrivilegeSource"/>, which grants what the section
     /// <c>DevelopmentPrivileges</c> says and validates it at startup, unless the host registered an <see cref="IPrivilegeSource"/> first. Elsewhere the host must register its own.
@@ -35,6 +40,7 @@ public static class InfrastructureModule
         builder.Services.TryAddScoped<IAttendeeRepository, AttendeeRepository>();
         builder.Services.TryAddScoped<IAttendeeReadModel, AttendeeReadModel>();
         builder.Services.TryAddScoped<ISessionSummaries, SessionSummaries>();
+        builder.AddRegistrationsMessaging();
 
         // A Development-only stand-in (ADR-0015): the Registrations service keeps no grants of its own.
         if (builder.Environment.IsDevelopment())
