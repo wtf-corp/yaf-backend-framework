@@ -136,6 +136,22 @@ public sealed class OutboxRelayParkingTests : IDisposable
         (_transport.Attempts, _store.Failures.Count).Should().Be((MaxAttempts, MaxAttempts));
     }
 
+    // A batch whose row failed and was not parked took nothing out of the backlog, so the relay measures and waits for the poll interval rather
+    // than claim again at once (plan 0029, T2).
+    [Fact]
+    public async Task BatchThatSettlesNothing_IsNotClaimedAgainAtOnce()
+    {
+        _store.Add(Row());
+
+        await StartAsync().ConfigureAwait(true);
+        await _store.UntilAsync(store => store.Measures == 1, Ct).ConfigureAwait(true);
+        var beforeTheTick = (_store.Claims, _store.Failures.Count);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        await _store.UntilAsync(store => store.Claims == 2, Ct).ConfigureAwait(true);
+
+        beforeTheTick.Should().Be((1, 1));
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private IReadOnlyList<FakeLogRecord> Logs() => _host!.Services.GetFakeLogCollector().GetSnapshot();
@@ -190,8 +206,11 @@ public sealed class OutboxRelayParkingTests : IDisposable
         private readonly List<RecordedFailure> _failures = [];
         private readonly List<(Func<bool> Done, TaskCompletionSource Reached)> _waiters = [];
         private int _claims;
+        private int _measures;
 
         public int Claims => Locked(() => _claims);
+
+        public int Measures => Locked(() => _measures);
 
         public IReadOnlyList<RecordedFailure> Failures => Locked(() => (IReadOnlyList<RecordedFailure>)[.. _failures]);
 
@@ -226,7 +245,13 @@ public sealed class OutboxRelayParkingTests : IDisposable
 
         public ValueTask ReleaseClaimsAsync(string holder, CancellationToken ct) => throw new NotSupportedException();
 
-        public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct) => throw new NotSupportedException();
+        // Counts the relay's measurements; what they find plays no part here.
+        public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct) => ValueTask.FromResult(Locked(() =>
+        {
+            _measures++;
+            Changed();
+            return new OutboxBacklog(0, 0, null);
+        }));
 
         public Task UntilAsync(Func<FailureStore, bool> condition, CancellationToken ct)
         {

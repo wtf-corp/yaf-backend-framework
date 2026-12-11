@@ -168,7 +168,7 @@ A message is a CloudEvents 1.0 event in JSON. The outbox stores it whole, built 
 Events are in order only within one partition key, and only on a transport that keeps order, as the in-memory one does. Use the aggregate's id as the key, as Catalog does. The relay compares keys within the whole outbox, across event types and tenants, so a key such as `"default"` would make everyone wait for everyone.
 
 - The relay sends an event only when every earlier event of its key is published or discarded. A failing event holds back the rest of its key.
-- It claims at most one event of a key at a time, so a burst of events under one key leaves slowly: after a batch that was not full, the next one waits for the poll interval or the next commit.
+- It claims at most one event of a key at a time, and claims again at once after a batch that was full or sent or parked an event, so a burst under one key leaves without waiting for the poll interval. A batch that settled nothing, because its events failed, waits for the poll interval or the next commit.
 
 **The limit.** "Earlier" goes by the message id, which is made from the clock of the host when `Publish` is called, not when the transaction commits. If two transactions publish to one key at the same time, the one with the later id may commit first, and its event is sent first. An aggregate's id avoids this: the [aggregate's version](persistence.md#the-unit-of-work-and-the-query-transaction) lets only one of two concurrent changes commit. With another key, or with instances whose clocks differ, order can break. A handler that must not go backwards compares a version or a time carried in the event.
 
