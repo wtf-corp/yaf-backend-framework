@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -134,7 +135,7 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
             // A member whose type is not nullable, a reference type included, refuses an explicit null as well as a missing value.
             RespectNullableAnnotations = true,
             TypeInfoResolver = JsonTypeInfoResolver.Combine(contexts).WithAddedModifier(RequireNonNullable),
-            Converters = { new JsonStringEnumConverter(), new UtcMillisecondsConverter() },
+            Converters = { new JsonStringEnumConverter(), new UtcMillisecondsConverter(), new TypedIdConverterFactory() },
         };
         return options.TryGetTypeInfo(type, out var info)
             ? info
@@ -150,6 +151,18 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
         {
             property.IsRequired |= !property.IsSetNullable && (property.Set is not null || property.AssociatedParameter is not null);
         }
+    }
+
+    // Gives a typed id the converter its generated part declares. The System.Text.Json generator does not see what another generator adds to
+    // a type of the same assembly, so for an id declared beside its context the metadata is that of an object without members.
+    private sealed class TypedIdConverterFactory : JsonConverterFactory
+    {
+        public override bool CanConvert(Type typeToConvert) => typeToConvert.IsAssignableTo(typeof(ITypedId)) && ConverterType(typeToConvert) is not null;
+
+        public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(ConverterType(typeToConvert)!)!;
+
+        private static Type? ConverterType(Type type) => type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType;
     }
 
     private sealed class UtcMillisecondsConverter : JsonConverter<DateTimeOffset>

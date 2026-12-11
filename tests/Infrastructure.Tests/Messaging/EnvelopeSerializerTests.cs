@@ -24,7 +24,11 @@ public sealed class EnvelopeSerializerTests
     private readonly IntegrationEventRegistry _registry = new();
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 11, 18, 11, 15, 30, 123, TimeSpan.FromHours(1)).AddTicks(4567));
 
-    public EnvelopeSerializerTests() => _registry.Register(typeof(RoomBookedV1));
+    public EnvelopeSerializerTests()
+    {
+        _registry.Register(typeof(RoomBookedV1));
+        _registry.Register(typeof(SeatTakenV1));
+    }
 
     [Fact]
     public void Write_MatchesTheGoldenFile()
@@ -157,6 +161,50 @@ public sealed class EnvelopeSerializerTests
         json["data"]!["kind"]!.GetValue<string>().Should().Be("Workshop");
     }
 
+    [Fact]
+    public void TypedId_IsTheGuidAsAString()
+    {
+        var (seat, previous, neighbour) = (SeatId.New(), SeatId.New(), SeatId.New());
+
+        var data = WriteSeat(new SeatTakenV1(seat, previous, [neighbour]))["data"]!;
+
+        data.ToJsonString().Should().Be($$"""{"seat":"{{seat.Value}}","previous":"{{previous.Value}}","neighbours":["{{neighbour.Value}}"]}""");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TypedId_RoundTrips(bool withPrevious)
+    {
+        var original = new SeatTakenV1(SeatId.New(), withPrevious ? SeatId.New() : null, [SeatId.New(), SeatId.New()]);
+
+        Read(WriteSeat(original), out var envelope, out _).Should().BeTrue();
+
+        var read = envelope!.Data.Should().BeOfType<SeatTakenV1>().Subject;
+        (read.Seat, read.Previous).Should().Be((original.Seat, original.Previous));
+        read.Neighbours.Should().Equal(original.Neighbours);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"not a guid\"")]
+    [InlineData("{}")]
+    [InlineData("missing")]
+    public void Read_InvalidOrMissingTypedId_Fails(string seat)
+    {
+        var json = WriteSeat(new SeatTakenV1(SeatId.New(), null, []));
+        var data = json["data"]!.AsObject();
+        data.Remove("seat");
+        if (seat != "missing")
+        {
+            data.Add("seat", JsonNode.Parse(seat));
+        }
+
+        Read(json, out _, out var error).Should().BeFalse();
+
+        error.Should().Contain("tests.seat-taken.v1");
+    }
+
     private EnvelopeSerializer Serializer() => new(_registry);
 
     private EnvelopeFactory Factory() =>
@@ -164,6 +212,9 @@ public sealed class EnvelopeSerializerTests
 
     private JsonObject Write(IExecutionContext context, string? partitionKey = null) =>
         JsonNode.Parse(Serializer().Write(Factory().Create(s_event, s_id, context, partitionKey)))!.AsObject();
+
+    private JsonObject WriteSeat(SeatTakenV1 seatTaken) =>
+        JsonNode.Parse(Serializer().Write(Factory().Create(seatTaken, s_id, FakeExecutionContext.ForUser(s_user, s_tenant), null)))!.AsObject();
 
     private bool Read(JsonObject json, out Envelope? envelope, out string? error) =>
         Serializer().TryRead(Encoding.UTF8.GetBytes(json.ToJsonString()), out envelope, out error);
