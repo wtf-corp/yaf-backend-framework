@@ -2,11 +2,11 @@
 
 `YAF.Testing` holds the helpers of tests that need no host: assertions on results, approval files, memento round trips, raised events, aggregate invariants and state machines, a clock the test moves by hand, fakes of the application ports, deterministic ids, synthetic personal data, the approval of an error catalogue and the architecture rules. A domain or application test project references `YAF.Testing` and, through it, `YAF.Application`, `YAF.Domain` and `YAF.Core`. It needs no host, no container and no database.
 
-`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container, a web application factory that runs the app in memory over a database of its own, a test issuer whose tokens the app validates, and the security test pack. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
+`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container, a web application factory that runs the app in memory over a database of its own, a test issuer whose tokens the app validates, the operations on the app's messages, the security test pack and the transport conformance suite. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
-The fakes of the other ports (publishers, key and field protection) come with the milestone of the port they fake.
+The fakes of the other ports (key and field protection) come with the milestone of the port they fake.
 
 The snippets come from the tests of `YAF.Testing` itself, which use a small booking model: the aggregate `Booking` with the child entity `BookingLine`, and the data classes `BookingData` and `BookingLineData` that implement their memento interfaces.
 
@@ -87,6 +87,7 @@ An application test runs a handler or a middleware with fakes of the ports it de
 - <xref:YAF.Testing.FakeUnitOfWork> runs the work and counts what a real unit of work would do: `Commits` for a success, `Rollbacks` for a failed result of the work or of a domain event handler. It has no transaction, so a rollback undoes nothing. An exception propagates and counts neither.
 - Given an `IAggregateTracker` and an `IDomainEventPublisher`, `FakeUnitOfWork` also runs the rounds of domain events before it counts the commit, and `Rounds` lists how many events each round published. Events still raised after the tenth round fail the work with `ApplicationErrors.DomainEventDepthExceeded`. The parameterless constructor publishes nothing.
 - <xref:YAF.Testing.InMemoryRepository%602> keeps aggregates in memory by id. Derive one per aggregate that also implements the application's repository interface. It tracks every aggregate it adds, finds, updates or removes, so a `FakeUnitOfWork` given the same tracker publishes their events. It keeps the instances themselves and checks no version; `Stored` lists them.
+- <xref:YAF.Testing.RecordingIntegrationEventPublisher> is an `IIntegrationEventPublisher` that records each event with its `PublishOptions`, in order, and sends nothing; there is no outbox behind it. `Published()` lists the events with their options, `Published<T>()` the events of a type. Created with a host environment of Production, it throws.
 - <xref:YAF.Testing.TestIds> gives version 7 UUIDs that are the same on every run: `NextGuid()`, or `Next<TId>()` for a typed id. Two instances with the same seed give the same sequence.
 - <xref:YAF.Testing.SyntheticData> gives personal data that is obviously fake: `Email(1)` is `attendee-0001@example.test` and `Name(2, "Speaker")` is `Speaker 0002`.
 
@@ -101,6 +102,21 @@ Clients match on error codes, so a changed code is a breaking change. <xref:YAF.
 - Two errors with one code fail before any file is compared, naming the code and the type and field of each declaration.
 - The optional `name` replaces `errors` in the file name.
 - The test project sets `DeterministicSourcePaths` to `false`, as for every approval test.
+
+## Integration event contracts
+
+A consumer in another service reads the JSON of an integration event, so a changed member breaks it. <xref:YAF.Testing.ContractAssert>`.MatchesApproved(assemblies)` compares the contracts the given assemblies declare, the types marked `[IntegrationEvent]`, with the approved file `contracts.approved.txt` next to the calling test. Each public property is one line `<wire name> | <json name> | <json type> | required or optional | classification`, ordered by wire name and then by JSON name, and the comparison is the one of [approval files](#approval-files), received file included.
+
+- The JSON name is the one of `[JsonPropertyName]`, or the camelCase name; a property marked `[JsonIgnore]` is left out.
+- The JSON type is `string`, `integer`, `number`, `boolean`, `array<…>` or `object`, with a format where one is known: `string(uuid)` for a `Guid` or a typed id, `string(date-time)`, `integer(int32)`, `string(enum)`.
+- A member of a nullable type is optional, every other one required.
+- The classification is the member's YAF classification, such as `Public` or `Personal(<category>)`, or `unclassified`.
+- An added line is an additive change to approve. A changed or removed line breaks consumers: add a new version of the contract (`…V2`) beside the old one instead.
+- The optional `name` replaces `contracts` in the file name. The test project sets `DeterministicSourcePaths` to `false`.
+
+The sample's Catalog approves the contracts it publishes:
+
+[!code-csharp[](../../samples/conference/tests/Catalog/Application.Tests/ContractApprovalTests.cs)]
 
 ## Architecture rules
 
@@ -137,6 +153,7 @@ Use it with a value the test sent, such as `SyntheticData.Email(1)` or a generat
 - `SecurityEvents` lists the security events the app recorded, in order.
 - `Audit`, an <xref:YAF.Testing.Integration.AuditOperations>, runs the app's audit sealer and chain verifier once, so that a test need not wait for the sealer's interval: `await factory.Audit.SealAsync()` seals the rows committed so far, then `await factory.Audit.VerifyAsync()` returns whether every tenant's chain verified. Both run as the system principal inside a cross-tenant elevation, and throw when the app's context does not implement `IAuditDbContext`.
 - `Logs`, `Spans` and `Metrics` hold the app's telemetry (see [The app's telemetry](#the-apps-telemetry)).
+- `Messaging`, a <xref:YAF.Testing.Integration.MessagingOperations>, reads and drives the app's messages (see [Messages](#messages)).
 - A derived factory that overrides `ConfigureWebHost` calls the base method.
 
 ### The app's telemetry
@@ -147,9 +164,39 @@ The factory collects what the app writes, from its start until it stops. Reading
 - `Spans` lists the finished spans of the `YAF.*` activity sources that ended in one of the app's requests or in `SeedAsync`, in the order they ended; a copy, taken at each read. Activity sources are shared by the whole process, so a span the app starts outside a request or `SeedAsync` is not listed, and neither is a span of another source, such as ASP.NET Core's or Npgsql's. Two factories in one process do not share spans.
 - `Metrics`, a <xref:YAF.Testing.Integration.Telemetry.MetricsCollector>, holds the measurements of the `YAF.*` meters that the app created through its `IMeterFactory`. `GetMeasurements<T>(instrumentName)` returns a copy of those recorded so far, with their tags: `Metrics.GetMeasurements<double>("yaf.request.duration")`. A meter created with `new Meter(…)` belongs to no host and is not collected; observable instruments are not polled.
 
+### Messages
+
+The factory runs the app on the [in-memory transport](transport-in-memory.md): it sets `Messaging:Transport` to `InMemory` and `Messaging:Topology` to `Provision`. The app calls `AddYafMessaging` with `UseTransportFromConfiguration()`. `factory.Messaging` gives the operations on that transport; reading it starts the app, and it throws when the app has no transport or its own configuration names another one.
+
+- `WaitForIdleAsync(ct)` waits until the app is idle: its outbox relay has published every row that is due and not parked, and no message is queued or in a handler, including what a handler published in turn. The relay is woken instead of awaited for its poll interval, so the test clock need not move. The wait does not end while a row waits for its backoff after a failed publish, or while a message waits for its not-before time, both on the app's clock; pass a `ct` with a timeout where a test may leave one.
+- `Published<T>()` returns the events of type `T` the app published, in order. Call `WaitForIdleAsync` first, so that the relay has published what the app committed.
+- `DeliverAsync(event, tenant, initiator, partitionKey, ct)` hands an event to the app's consumers that take its type, as a broker would deliver it from another service, in an envelope with a new message id. The handlers run under `tenant`; `initiator` is whom their changes are stamped with and grants them no permission. The app registers the event type with `PublishEventsFrom`.
+- `RedeliverAsync(messageId, ct)` delivers a message again with its id: a dead letter to its consumer, which takes it out of `DeadLetters`, or a message delivered before to the consumers that took it, as a broker's duplicate. The inbox then skips it. An unknown id throws.
+- `DeadLetters` lists the messages the app's consumers dead-lettered and that were not delivered again, as <xref:YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage>: consumer, reason, delivery count, message id, type and tenant.
+
+The transport is per host, so a test proves each side of an exchange on its own host: the producer's test reads `Published<T>()`, the consumer's test hands the same contract to its host with `DeliverAsync`. A host a test builds without the factory gets the same operations from `MessagingOperations.For(host.Services)`; it throws unless the host's `Messaging:Transport` is `InMemory`.
+
 ### Waiting for background work
 
-<xref:YAF.Testing.Integration.Eventually>`.Async(assert, timeout, ct)` runs an assertion about work that completes in the background, such as a relayed message or a projection, until it passes. The assertion runs at least once and then every 50 milliseconds; once the timeout has passed, the failure of the last attempt is thrown as it was. A zero timeout runs it once, and a negative one throws. The wait is real time, not the factory's `Clock`: moving the test clock does not shorten it. Cancelling `ct` stops the polling with an `OperationCanceledException`.
+<xref:YAF.Testing.Integration.Eventually>`.Async(assert, timeout, ct)` runs an assertion about work that completes in the background, such as a projection, until it passes. For messages on the in-memory transport, `factory.Messaging.WaitForIdleAsync()` is the wait. The assertion runs at least once and then every 50 milliseconds; once the timeout has passed, the failure of the last attempt is thrown as it was. A zero timeout runs it once, and a negative one throws. The wait is real time, not the factory's `Clock`: moving the test clock does not shorten it. Cancelling `ct` stops the polling with an `OperationCanceledException`.
+
+## The transport conformance suite
+
+<xref:YAF.Testing.Integration.TransportConformance> is an abstract xUnit suite that every transport's test project derives from, and so can an app's own transport. Its cases are the publish and receive round trip, redelivery after a handler's failure, dead-lettering after the delivery limit, the poison message, order per partition key, delay, topology validation and provisioning, the health check, graceful shutdown, and that the transport has exactly the capabilities the class declares. The suite carries `[Control("C-RS-1")]`.
+
+The suite starts no container and references no broker package. The deriving class gives:
+
+- `Capabilities`: the transport's own capabilities. A case that needs one that is not declared is reported as skipped, never as passed.
+- `MaxDeliveries`: how often the transport delivers a message whose handler asks for it again before it dead-letters it.
+- `CreateTransportAsync(app, service, ct)`: a new transport for each case, configured with that app and service name, its topology not provisioned, reaching its broker however the class decides. Each case uses names of its own, so cases that share a broker do not meet.
+- `ReadDeadLetteredIdsAsync(transport, queue, ct)`: the ids the transport dead-lettered from a queue. The suite reads them from the in-memory transport itself; another transport with `DeadLetter` overrides it.
+- `Timeout`, optionally: how long a case waits for a message, 10 seconds by default.
+
+The in-memory transport derives it with a host of its own per case, built as an app builds one, and resolves the transport by its key:
+
+[!code-csharp[](../../tests/Conformance.InMemory.Tests/InMemoryTransportConformance.cs)]
+
+The analyzer `YAF6001` reports a use of `IMessageTransport` outside `YAF.Infrastructure` and the transport packages. A use inside a class that derives from `TransportConformance` is not reported (its rule 3), so an app's own conformance class may resolve and call its transport; a helper class next to it may not (see [`YAF6001`](analyzers.md#yaf6001)).
 
 ## Control tags
 
@@ -166,6 +213,7 @@ The factory collects what the app writes, from its start until it stops. Reading
 | <xref:YAF.Testing.Integration.Security.AuthorizationInventory%602> | Every endpoint declares its access, as its request's marker says, and the list matches `authorization.approved.txt` | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.PrivilegeRevocation%602> | A revoked permission is refused at once when privileged, and once the cache's lifetime has passed when not | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.CrossTenantRequests%602> | A request that names the wrong tenant is refused and changes no row | [Tenancy](tenancy.md#testing-it) |
+| <xref:YAF.Testing.Integration.Security.AsyncIdentity%602> | A message that carries a user as initiator is handled as the system principal and its changes are stamped with that user; the consumer's `[SystemOnly]` request runs, and a `[RequiresPermission]` or `[UserScoped]` request sent as a consumer is refused with `core.authorization.system_actor`, whatever the user may do. Without a `[UserScoped]` request that case is skipped | [Actor and initiator](authorization.md#actor-and-initiator) |
 | <xref:YAF.Testing.Integration.Security.InputGuard%602> | A command with a control character or an unpaired surrogate is refused with `core.input.invalid_characters`, and `<`, `>` and `&` come back unchanged | [The pipeline](application-pipeline.md#the-pipeline) |
 | <xref:YAF.Testing.Integration.Security.LogLeaks%602> | Personal data and a secret sent to the app appear in no log record, span or metric tag, and no bearer token in a log record | [Log leaks](#log-leaks) |
 | <xref:YAF.Testing.Integration.Security.StartupGuards%602> | In Production the app refuses to start with an unsafe option on and not acknowledged, or without a privilege source, and names it | [Startup guards](#startup-guards) |
@@ -206,7 +254,10 @@ Other failures of an unconfigured Production host, such as a missing connection 
 12. An integration test uses a tenant of its own from `NewTenant()`, and sends its requests as a user with `client.As`.
 13. Every service runs the security test pack and `RowLevelSecurityAssert` against its app. A test that proves a control carries `[Control]`.
 14. A test that sends personal data or a secret asserts with `LogAssert.ContainsNo` that no log record holds it.
-15. A test of background work waits with `Eventually.Async`, never with a fixed delay.
+15. A test of background work waits with `Eventually.Async`, never with a fixed delay; a test of messages waits with `factory.Messaging.WaitForIdleAsync()`.
+16. Every contracts project has a `ContractAssert` test. A changed or removed line of `contracts.approved.txt` is a new version of the contract, not an edit.
+17. A consumer is tested on its own host with `factory.Messaging.DeliverAsync`, and once more with `RedeliverAsync` to show the second delivery changes nothing.
+18. Every transport, an app's own too, has a test class that derives from `TransportConformance` and declares the transport's real capabilities.
 
 ## Configuration
 
@@ -214,6 +265,6 @@ Other failures of an unconfigured Production host, such as a missing connection 
 
 ## Testing it
 
-Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval and the architecture rules are tested there too. `LogAssert` is tested there with a failing case for each place a value can hide and a passing one. The container fixture, the web application factory with its telemetry, `Eventually` and the log leak and startup guard suites are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
+Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval, `RecordingIntegrationEventPublisher`, `ContractAssert` and the architecture rules are tested there too. `LogAssert` is tested there with a failing case for each place a value can hide and a passing one. The container fixture, the web application factory with its telemetry and `factory.Messaging` (`FactoryMessagingTests`), `Eventually` and the log leak and startup guard suites are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The conformance suite runs over the in-memory transport in `tests/Conformance.InMemory.Tests`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
 
 [!code-csharp[](../../tests/Domain.Tests/Mementos/OrderMementoTests.cs#round-trip-test)]
