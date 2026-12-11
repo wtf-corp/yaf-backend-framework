@@ -9,10 +9,10 @@ namespace YAF.Persistence.EfCore.PostgreSql.Messaging;
 /// <summary>
 /// Claims due rows of <c>yaf_outbox</c> with one <c>UPDATE</c> whose candidate rows are locked with <c>FOR UPDATE SKIP LOCKED</c> in the
 /// order of their ids (<c>06</c> §3.1 step 1; research §3), so that two relays never claim the same row. A candidate is neither published,
-/// parked nor discarded, is due, and its claim is absent or expired. A candidate with a partition key is left out while an earlier row of that
-/// key is neither published nor discarded, also one another relay holds locked, unless that row is parked and its type continues past a
-/// parked row (<c>06</c> §3.1, "Parked rows and order"). So a batch holds at most the first open row of each key. The statement runs in a
-/// transaction of its own, under the settings of the scope: the relay's standing elevation lets it claim the rows of every tenant, and
+/// parked nor discarded, is due, and its claim is absent or expired. A candidate with a partition key is left out while an earlier row of its
+/// tenant and key is neither published nor discarded, also one another relay holds locked, unless that row is parked and its type continues
+/// past a parked row (<c>06</c> §3.1, "Parked rows and order"). So a batch holds at most the first open row of each tenant and key, and no
+/// tenant's open or parked row holds back another's. The statement runs in a transaction of its own, under the settings of the scope: the relay's standing elevation lets it claim the rows of every tenant, and
 /// without it row-level security leaves it none. Registered by <c>AddYafPostgres</c> for a context that implements
 /// <see cref="IOutboxDbContext"/>.
 /// </summary>
@@ -32,7 +32,7 @@ internal sealed class SkipLockedOutboxClaims(YafDbContext db, TimeProvider timeP
             + " WHERE candidate.published_at IS NULL AND candidate.parked_at IS NULL AND candidate.discarded_at IS NULL"
             + " AND candidate.not_before <= {2} AND (candidate.claimed_until IS NULL OR candidate.claimed_until < {2})"
             + " AND (candidate.partition_key IS NULL OR NOT EXISTS (SELECT 1 FROM " + table + " AS earlier"
-            + " WHERE earlier.partition_key = candidate.partition_key AND earlier.id < candidate.id"
+            + " WHERE earlier.tenant_id = candidate.tenant_id AND earlier.partition_key = candidate.partition_key AND earlier.id < candidate.id"
             + " AND earlier.published_at IS NULL AND earlier.discarded_at IS NULL"
             + " AND NOT (earlier.parked_at IS NOT NULL AND earlier.type = ANY ({3}))))"
             + " ORDER BY candidate.id LIMIT {4} FOR UPDATE SKIP LOCKED)"

@@ -148,7 +148,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                             body = protection.Restore(row);
                             var message = new OutgoingMessage(row.Id.ToString(), row.Type, body)
                             {
-                                PartitionKey = row.PartitionKey,
+                                // A key orders the events of one tenant (06 §3.1): the transport gets "<tenant id>:<key>".
+                                PartitionKey = row.PartitionKey is null ? null : row.TenantId + ":" + row.PartitionKey,
                                 DeduplicationId = row.DeduplicationId,
                             };
                             await transport.PublishAsync(message, ct).ConfigureAwait(false);

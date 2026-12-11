@@ -2,7 +2,8 @@ namespace YAF.Application.Messaging;
 
 /// <summary>How an integration event is published (<see cref="IIntegrationEventPublisher.Publish{T}"/>). Every value is optional.</summary>
 /// <param name="PartitionKey">
-/// The key that orders events: events of one key are sent, and on a transport that keeps order handled, in the order they were published.
+/// The key that orders events per tenant and key: events of one tenant and key are sent, and on a transport that keeps order handled, in the
+/// order they were published; another tenant's events of the same key are not held back by them.
 /// </param>
 /// <param name="NotBefore">The earliest time the event is sent.</param>
 /// <param name="DeduplicationId">The id by which a transport that removes duplicates recognises the same event published twice.</param>

@@ -165,7 +165,7 @@ A message is a CloudEvents 1.0 event in JSON. The outbox stores it whole, built 
 
 ## Order
 
-Events are in order only within one partition key, and only on a transport that keeps order, as the in-memory one does. Use the aggregate's id as the key, as Catalog does. The relay compares keys within the whole outbox, across event types and tenants, so a key such as `"default"` would make everyone wait for everyone.
+Events are in order only within one tenant and partition key, and only on a transport that keeps order, as the in-memory one does. Use the aggregate's id as the key, as Catalog does. The relay compares the keys of one tenant, across event types, so one tenant's open or parked event does not hold back another tenant's, but a key such as `"default"` would make all of one tenant's events wait for each other. The transport gets `<tenant id>:<key>` as the message's partition key; the envelope's `yafpartition` and `MessageContext.PartitionKey` keep the key you gave.
 
 - The relay sends an event only when every earlier event of its key is published or discarded. A failing event holds back the rest of its key.
 - It claims at most one event of a key at a time, and claims again at once after a batch that was full or sent or parked an event, so a burst under one key leaves without waiting for the poll interval. A batch that settled nothing, because its events failed, waits for the poll interval or the next commit.

@@ -170,7 +170,10 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
             TraceParent = activity is { IdFormat: ActivityIdFormat.W3C } ? activity.Id : null,
             TraceState = activity is { IdFormat: ActivityIdFormat.W3C } ? activity.TraceStateString : null,
         };
-        var message = new OutgoingMessage(envelope.Id.ToString(), entry.WireName, _serializer.Write(envelope)) { PartitionKey = partitionKey };
+        var message = new OutgoingMessage(envelope.Id.ToString(), entry.WireName, _serializer.Write(envelope))
+        {
+            PartitionKey = partitionKey is null ? null : tenant + ":" + partitionKey,
+        };
         lock (_gate)
         {
             Route(message, _subscriptions.Where(subscription => subscription.Takes(entry.WireName)));
