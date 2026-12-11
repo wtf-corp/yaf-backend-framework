@@ -39,6 +39,7 @@ public static class YafMessagingExtensions
         ArgumentNullException.ThrowIfNull(configure);
         var registry = MessagingRegistration.Add(builder.Services);
         configure(new YafMessagingBuilder(builder.Services, registry));
+        OutboxEngineRegistration.AddPublisher(builder.Services);
         OutboxEngineRegistration.RequireKeyRing(builder.Services, registry);
         return builder;
     }

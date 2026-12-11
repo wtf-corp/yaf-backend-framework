@@ -150,6 +150,7 @@ public sealed class PayloadProtectionTests : IDisposable
         services.Configure<MessagingOptions>(options => (options.App, options.Service, options.Transport) = ("conference", "catalog", "InMemory"));
         services.AddSingleton(_clock.TimeProvider);
         services.AddSingleton<IOutboxStore>(_store);
+        OutboxEngineRegistration.AddPublisher(services);
         services.AddScoped<IExecutionContextAccessor>(_ => FakeExecutionContext.ForUser(s_user, s_tenant));
         if (withKeyRing)
         {

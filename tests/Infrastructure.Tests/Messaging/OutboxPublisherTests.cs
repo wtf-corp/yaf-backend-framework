@@ -114,6 +114,7 @@ public sealed class OutboxPublisherTests : IDisposable
         services.Configure<MessagingOptions>(options => (options.App, options.Service, options.Transport) = ("conference", "catalog", "InMemory"));
         services.AddSingleton(_clock.TimeProvider);
         services.AddSingleton<IOutboxStore>(_store);
+        OutboxEngineRegistration.AddPublisher(services);
         if (accessor is null)
         {
             services.AddYafApplication(_ => { });
