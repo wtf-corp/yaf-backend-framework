@@ -59,6 +59,8 @@ public sealed class TelemetryTests
     [Fact]
     public async Task CreateSession_EverySpanAndRecordCarriesTheCorrelationIdAsync()
     {
+        // The count takes every span of the host, so that no send span of an earlier test's event may end inside it.
+        await _app.Messaging.WaitForIdleAsync(_ct).ConfigureAwait(true);
         var spansBefore = _app.Spans.Count;
         var recordsBefore = _app.Logs.Count;
 
@@ -100,14 +102,13 @@ public sealed class TelemetryTests
     [Fact]
     public async Task RefusedToken_CountsASecurityEventAsync()
     {
-        // The host's audit sealer records elevation.started (reason audit-sealer), as the system principal, once when it starts (05 §7):
-        // the collector is created after it, so that it counts the refusal alone.
+        // The host's audit sealer and outbox relay each record elevation.started (reasons audit-sealer and outbox-relay), as the system
+        // principal, once when they start (05 §4, §7): the collector is created after both, so that it counts the refusal alone.
         await Eventually.Async(
                 () =>
                 {
-                    _app.SecurityEvents.Should().Contain(e =>
-                        e.Type == SecurityEventTypes.ElevationStarted && e.Actor != null && e.Actor.Kind == PrincipalKind.System
-                        && e.Reason == "audit-sealer");
+                    _app.SecurityEvents.Should().Contain(e => IsElevationStartedBySystem(e, "audit-sealer"));
+                    _app.SecurityEvents.Should().Contain(e => IsElevationStartedBySystem(e, "outbox-relay"));
                     return Task.CompletedTask;
                 },
                 TimeSpan.FromSeconds(10),
@@ -125,6 +126,9 @@ public sealed class TelemetryTests
         counted.Value.Should().Be(1);
         counted.Tags["type"].Should().Be(SecurityEventTypes.AuthnFailed);
     }
+
+    private static bool IsElevationStartedBySystem(SecurityEvent e, string reason) =>
+        e.Type == SecurityEventTypes.ElevationStarted && e.Actor != null && e.Actor.Kind == PrincipalKind.System && e.Reason == reason;
 
     private static CreateSessionCommand Command() => new("Event storming", 12, "workshop", 120m, "EUR");
 

@@ -32,8 +32,10 @@ internal sealed class RelayProbe
         {
             probe.MarkReached.TrySetResult();
             await Task.Delay(probe.Crash ? Timeout.InfiniteTimeSpan : probe.MarkDelay, TimeProvider.System, ct).ConfigureAwait(false);
-            await inner.MarkPublishedAsync(id, ct).ConfigureAwait(false);
+
+            // Logged before the mark commits: once it has, a relay may claim the next row of the key and log its mark first.
             probe.Marked.Enqueue(id.Value);
+            await inner.MarkPublishedAsync(id, ct).ConfigureAwait(false);
         }
 
         public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct) => inner.MeasureAsync(ct);

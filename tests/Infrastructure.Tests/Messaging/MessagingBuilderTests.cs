@@ -59,6 +59,19 @@ public sealed class MessagingBuilderTests
         await host.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
 
+    // The transport check of a migrator host looks for no transport, also when Messaging:Transport names one no package registers.
+    [Fact]
+    public async Task MigratorHost_WithAnUnregisteredTransport_Starts()
+    {
+        var builder = Builder(("Messaging:App", "conference"), ("Messaging:Service", "catalog"), ("Messaging:Transport", "RabbitMq"));
+        builder.AddYafMessaging(messaging => messaging.UseTransportFromConfiguration());
+        builder.Services.Add(ServiceDescriptor.Singleton(typeof(IHostedService), MigratorWorkerStandIn()));
+        using var host = builder.Build();
+
+        await host.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        await host.StopAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+    }
+
     [Fact]
     public async Task ApiHost_WithoutMessagingApp_FailsTheStartNamingTheKey()
     {

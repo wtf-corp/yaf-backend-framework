@@ -131,14 +131,17 @@ public sealed class OutboxAcceptanceTests(YafPostgreSqlFixture postgres) : IClas
     {
         var host = await StartAsync(await CreateDatabaseAsync());
         await using var stop = host.ConfigureAwait(true);
-        await host.SendAsync(_tenant, publisher => publisher.Publish(new CourseAnnouncedV1(1)), _ct);
-        await host.SendAsync(TenantId.New(), publisher => publisher.Publish(new CourseAnnouncedV1(2)), _ct);
+        var ours = await host.SendAsync(_tenant, publisher => publisher.Publish(new CourseAnnouncedV1(1)), _ct);
+        var theirs = await host.SendAsync(TenantId.New(), publisher => publisher.Publish(new CourseAnnouncedV1(2)), _ct);
         await host.Messaging.WaitForIdleAsync(_ct);
 
         var (filtered, raw) = await host.ReadAsync(_tenant, async db => (
             await db.Outbox.Select(row => row.TenantId).ToListAsync(_ct).ConfigureAwait(true),
             await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM yaf_outbox").SingleAsync(_ct).ConfigureAwait(true)));
 
+        // Both commands wrote a row, so that one row is hidden from tenant A.
+        ours.ShouldSucceed();
+        theirs.ShouldSucceed();
         filtered.Should().Equal(_tenant.Value);
         raw.Should().Be(1);
     }
