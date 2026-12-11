@@ -5,7 +5,10 @@ using YAF.Samples.Conference.Registrations.Domain.Attendees;
 
 namespace YAF.Samples.Conference.Registrations.Application.Tests.Attendees;
 
-/// <summary>The attendee read model of the application tests: responses in memory, by id (15 §3.1).</summary>
+/// <summary>
+/// The attendee read model of the application tests: responses in memory, by id (15 §3.1). It refuses a page the port does not allow, a
+/// negative offset or a limit below one, so that a handler that passes one fails its test.
+/// </summary>
 internal sealed class InMemoryAttendeeReadModel : IAttendeeReadModel
 {
     private readonly Dictionary<AttendeeId, GetAttendeeResponse> _attendees = [];
@@ -15,8 +18,11 @@ internal sealed class InMemoryAttendeeReadModel : IAttendeeReadModel
     public ValueTask<GetAttendeeResponse?> GetAsync(AttendeeId id, CancellationToken ct) =>
         ValueTask.FromResult(_attendees.GetValueOrDefault(id));
 
-    public ValueTask<IReadOnlyList<AttendeeResponse>> ListAsync(int offset, int limit, CancellationToken ct) =>
-        ValueTask.FromResult<IReadOnlyList<AttendeeResponse>>(
+    public ValueTask<IReadOnlyList<AttendeeResponse>> ListAsync(int offset, int limit, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        return ValueTask.FromResult<IReadOnlyList<AttendeeResponse>>(
         [
             .. _attendees.Values
                 .OrderBy(attendee => attendee.FamilyName, StringComparer.Ordinal)
@@ -25,4 +31,5 @@ internal sealed class InMemoryAttendeeReadModel : IAttendeeReadModel
                 .Take(limit)
                 .Select(attendee => new AttendeeResponse(attendee.Id, attendee.Email, attendee.GivenName, attendee.FamilyName)),
         ]);
+    }
 }

@@ -56,9 +56,9 @@ public sealed class MessagingHealthTests : IDisposable
         (await EntryAsync(OutboxCheck).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Degraded);
     }
 
-    // A discarded row counts in no measurement (OutboxBacklog), so readiness is healthy again once the relay measures after the discard.
+    // Readiness is healthy again once the relay measures a backlog without a parked row, as after the row is discarded (OutboxBacklog).
     [Fact]
-    public async Task DiscardedRow_DoesNot()
+    public async Task BacklogWithoutAParkedRow_IsHealthyAgain()
     {
         _store.Backlog = new OutboxBacklog(1, 1, _clock.Now);
         await StartAsync().ConfigureAwait(true);
