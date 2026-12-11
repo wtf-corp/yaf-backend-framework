@@ -117,6 +117,12 @@ This file orders the work for the software factory (ADR-0029) building the frame
 > - **M12:** `[AuditRead]` on `GetAttendee`; export and erasure of attendees. **M13:** the `yaf` CLI's outbox commands, the AppHost and the end-to-end tests.
 > - `Telemetry:CaptureMessagePayloads` (`10` §2) is left out: no section says what it does, and no span or log captures a payload.
 
+> **Amended 2026-12-11**, by the owner's triage of 2026-12-11 on #1551 (`specs/0029-messaging-followups/plan.md`, "Where each item goes"; T1). No scope changes. Beyond what the amendment above lists for it, plan 0028 also settles:
+>
+> - (i) that the producer's topic comes from `Messaging:App` and `Messaging:Service` and the consumer's from the event's wire name, and that a mismatch between them is silent today (`06-messaging.md` §6);
+> - (ii) whether "finished or returned" on stop (`06-messaging.md` §6.2, §7) lets a transport abandon a handler that ignores cancellation, and that a subscription's `DisposeAsync` returns only after the last settlement is recorded;
+> - (iii) that a partition key reaches a transport as `<tenant id>:<key>`, with up to 237 characters (`06-messaging.md` §3.1, amendment of 2026-12-11), within the broker's limits.
+
 > **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q8 (`specs/0027-messaging-core/plan.md`, decision log; deviation 2; ADR-0043): row M7 no longer delivers the AWS SNS/SQS adapter, `YAF.Storage.AwsS3` or `YAF.Cryptography.AwsKms`, nor the SNS/SQS part of its exit criterion; row M13 no longer delivers the opt-in LocalStack. They join §6. The KMS wrap of subject keys, which the amendment of 2026-12-07 hands from M6 to M7, goes with `YAF.Cryptography.AwsKms`: in 1.0 subject keys stay wrapped by the key ring and keys come from configuration, as M6 built them.
 
 Dependencies: M1 → M2 → M3 → {M4, M5} → M6 → M7 → M8; M9 after M4; M10 after M6–M8; M11 after M9; M12 after M10; M13 after M9 and M12; M14 can start after M3 (CI parts and alpha prereleases) and finish last.
