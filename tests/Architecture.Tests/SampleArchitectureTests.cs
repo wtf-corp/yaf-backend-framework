@@ -1,10 +1,11 @@
+using System.Text.Json;
 using YAF.Testing;
 using ReflectionAssembly = System.Reflection.Assembly;
 
 namespace Architecture.Tests;
 
 // The rules of 15 §4 applied to the reference sample, and 15 §8 item 3: its domain and application tests reference only YAF.Testing
-// (specs/0013-thin-slice/plan.md#T83).
+// (specs/0013-thin-slice/plan.md#T83). A contracts project references only YAF.Core (06 §2, specs/0027-messaging-core/plan.md#T55).
 public sealed class SampleArchitectureTests
 {
     // The Catalog service's layers and its test assemblies.
@@ -14,12 +15,45 @@ public sealed class SampleArchitectureTests
         "Catalog.Api.IntegrationTests",
     ];
 
+    // The Registrations service's layers and its test assemblies.
+    private static readonly string[] s_registrations =
+    [
+        "Registrations.Domain", "Registrations.Application", "Registrations.Infrastructure", "Registrations.Api", "Registrations.Domain.Tests",
+        "Registrations.Application.Tests", "Registrations.Api.IntegrationTests",
+    ];
+
     [Fact]
     public void Catalog_FollowsTheYafRules()
     {
         var rules = YafArchitectureRules.For([.. s_catalog.Select(ReflectionAssembly.Load)]);
 
         rules.Check();
+    }
+
+    [Fact]
+    public void Registrations_FollowsTheLayerRules()
+    {
+        var rules = YafArchitectureRules.For([.. s_registrations.Select(ReflectionAssembly.Load)]);
+
+        rules.Check();
+    }
+
+    // Read from the declared dependencies: the compiled assembly names another one only once it uses one of its types.
+    [Fact]
+    public void Contracts_ReferenceOnlyYafCore()
+    {
+        var dependencies = DeclaredDependencies("Conference.Contracts.Catalog");
+
+        dependencies.Should().Equal("YAF.Core");
+    }
+
+    // A framework reference, such as ASP.NET Core's, is no declared dependency, so the assemblies the compiled contracts use are read too.
+    [Fact]
+    public void Contracts_UseOnlyYafCoreAndSystemAssemblies()
+    {
+        var references = ReflectionAssembly.Load("Conference.Contracts.Catalog").GetReferencedAssemblies().Select(name => name.Name!);
+
+        references.Should().Contain("YAF.Core").And.OnlyContain(name => name == "YAF.Core" || name.StartsWith("System.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -36,6 +70,33 @@ public sealed class SampleArchitectureTests
         var references = ReflectionAssembly.Load("Catalog.Application.Tests").GetReferencedAssemblies().Select(name => name.Name!);
 
         references.Should().Contain("YAF.Testing").And.NotContain(name => IsBannedFromUnitTests(name));
+    }
+
+    [Fact]
+    public void RegistrationsDomainTests_ReferenceOnlyYafTesting()
+    {
+        var references = ReflectionAssembly.Load("Registrations.Domain.Tests").GetReferencedAssemblies().Select(name => name.Name!);
+
+        references.Should().Contain("YAF.Testing").And.NotContain(name => IsBannedFromUnitTests(name));
+    }
+
+    [Fact]
+    public void RegistrationsApplicationTests_ReferenceOnlyYafTesting()
+    {
+        var references = ReflectionAssembly.Load("Registrations.Application.Tests").GetReferencedAssemblies().Select(name => name.Name!);
+
+        references.Should().Contain("YAF.Testing").And.NotContain(name => IsBannedFromUnitTests(name));
+    }
+
+    // The project and package dependencies the build declared for a project, from this test application's deps.json.
+    private static List<string> DeclaredDependencies(string project)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Architecture.Tests.deps.json")));
+        // A runtime identifier adds a target named "<framework>/<rid>"; the one without it lists every library.
+        var target = document.RootElement.GetProperty("targets").EnumerateObject().Single(property => !property.Name.Contains('/', StringComparison.Ordinal)).Value;
+        var entry = target.EnumerateObject().Single(property => property.Name.StartsWith(project + "/", StringComparison.Ordinal)).Value;
+
+        return [.. entry.GetProperty("dependencies").EnumerateObject().Select(dependency => dependency.Name)];
     }
 
     // 15 §4 item 9 and §8 item 3: a domain or application test project references no YAF.Testing.Integration, ASP.NET Core or EF Core.
