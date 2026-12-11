@@ -14,6 +14,7 @@ using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Testing;
+using YAF.Testing.Integration;
 using YAF.Testing.Integration.Auth;
 
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Audit;
@@ -47,7 +48,7 @@ public sealed class AuditTrailTests
         using var published = await client.PostAsync(new Uri($"/api/v1/sessions/{session}/publish", UriKind.Relative), null, _ct)
             .ConfigureAwait(true);
 
-        await _app.Audit.SealAsync(_ct).ConfigureAwait(true);
+        await SealUntilSealedAsync(session).ConfigureAwait(true);
 
         published.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await QueryAsync<string>($"SELECT entity || ' ' || operation || ' ' || actor AS \"Value\" FROM yaf_audit WHERE entity_id = {session.Value} ORDER BY xact_id, id")
@@ -86,7 +87,7 @@ public sealed class AuditTrailTests
     {
         using var client = _app.CreateClient().As(_organiser, _tenant);
         var session = await CreateSessionAsync(client).ConfigureAwait(true);
-        await _app.Audit.SealAsync(_ct).ConfigureAwait(true);
+        await SealUntilSealedAsync(session).ConfigureAwait(true);
         var origin = (await QueryAsync<string>($"SELECT origin AS \"Value\" FROM yaf_audit WHERE entity_id = {session.Value}").ConfigureAwait(true))
             .Should().ContainSingle().Which;
 
@@ -139,6 +140,19 @@ public sealed class AuditTrailTests
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await created.Content.ReadFromJsonAsync<CreateSessionResponse>(_ct).ConfigureAwait(true))!.Id;
     }
+
+    // Seals until no row of the session is left unsealed, since one seal may rightly seal nothing (AuditOperations.SealAsync): the app's own
+    // sealer holds its lock while it runs, which a test of the collection that moves the host's clock starts, and a row is sealable only once
+    // every transaction older than it has ended.
+    private Task SealUntilSealedAsync(SessionId session) => Eventually.Async(
+        async () =>
+        {
+            await _app.Audit.SealAsync(_ct).ConfigureAwait(true);
+            (await QueryAsync<int>($"SELECT count(*)::int AS \"Value\" FROM yaf_audit a WHERE a.entity_id = {session.Value} AND NOT EXISTS (SELECT 1 FROM yaf_audit_seals s WHERE s.audit_id = a.id AND s.occurred_at = a.occurred_at)")
+                .ConfigureAwait(true)).Should().Equal(0);
+        },
+        TimeSpan.FromSeconds(30),
+        _ct);
 
     // The values the query returns, as the test's tenant reads them with SQL under row-level security.
     private async Task<IReadOnlyList<T>> QueryAsync<T>(FormattableString sql)
