@@ -1,5 +1,6 @@
 using System.Reflection;
 using YAF.Application;
+using YAF.Application.Messaging;
 using YAF.Application.Pipeline;
 using YAF.Application.Validation;
 using YAF.Testing;
@@ -88,6 +89,7 @@ public sealed class YafArchitectureShapeTests : IDisposable
     [Theory]
     [InlineData("Acme.Application", "ListSessionsHandler", TypeAttributes.Public | TypeAttributes.Sealed, typeof(IStreamQueryHandler<,>), "public sealed")]
     [InlineData("Acme.Application", "SessionPublishedHandler", TypeAttributes.NotPublic, typeof(IDomainEventHandler<>), "internal")]
+    [InlineData("Acme.Application", "ReserveSeatOnRegistration", TypeAttributes.Public | TypeAttributes.Sealed, typeof(IIntegrationEventHandler<>), "public sealed")]
     [InlineData("Acme.Application", "PublishSessionValidator", TypeAttributes.Public | TypeAttributes.Sealed, typeof(IValidator<>), "public sealed")]
     [InlineData("Acme.Application", "AuditMiddleware", TypeAttributes.Public, typeof(IRequestMiddleware<,>), "public")]
     [InlineData("Acme.Infrastructure", "SessionRepository", TypeAttributes.Public | TypeAttributes.Sealed, null, "public sealed")]

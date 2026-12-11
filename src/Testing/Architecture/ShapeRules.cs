@@ -15,11 +15,11 @@ internal static class ShapeRules
     private const string DomainEvent = "YAF.Domain.Events.IDomainEvent";
     private const string Middleware = "YAF.Application.Pipeline.IRequestMiddleware`2";
 
-    // The contracts of the request, stream query and domain event handlers and the validators of rule 4.
+    // The contracts of the request, stream query, domain event and integration event handlers and the validators of rule 4.
     private static readonly string[] s_internalSealedContracts =
     [
         "YAF.Application.IRequestHandler`2", "YAF.Application.IStreamQueryHandler`2", "YAF.Application.IDomainEventHandler`1",
-        "YAF.Application.Validation.IValidator`1",
+        "YAF.Application.Messaging.IIntegrationEventHandler`1", "YAF.Application.Validation.IValidator`1",
     ];
 
     // YAF's own packages, whose middleware rule 4 leaves out. A package added to YAF is added here before it may carry public middleware.
