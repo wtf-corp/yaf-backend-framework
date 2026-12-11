@@ -34,7 +34,7 @@ First match wins.
 | An analyzer or generator | Analyzer | `tests/Analyzers.Tests` | in-memory compilation |
 | A transport or HTTP style adapter | Conformance | derive from the abstract suite in `YAF.Testing.Integration` | Docker for transports |
 
-Two test packages: `YAF.Testing` holds the pure helpers (memento and result assertions, fakes, test clock, approval helper, architecture rules) and is all a Domain or Application test project references. `YAF.Testing.Integration` holds the web factory, the container fixtures, test auth with its signing key, the security test pack and the conformance suites; only component, API integration and end-to-end projects reference it. Assertions are AwesomeAssertions; architecture rules use ArchUnitNET; NSubstitute is for third-party interfaces only.
+Two test packages: `YAF.Testing` holds the pure helpers (memento and result assertions, fakes, test clock, approval helper, `ContractAssert`, architecture rules) and is all a Domain or Application test project references. `YAF.Testing.Integration` holds the web factory, the container fixtures, test auth with its signing key, the security test pack and the conformance suites; only component, API integration and end-to-end projects reference it. Assertions are AwesomeAssertions; architecture rules use ArchUnitNET; NSubstitute is for third-party interfaces only.
 
 ## Rules
 
@@ -46,14 +46,14 @@ Two test packages: `YAF.Testing` holds the pure helpers (memento and result asse
 6. **REQUIRED** One container and one host per xUnit collection. Tests isolate with their own tenant (`factory.NewTenant()`), not by cleaning tables.
 7. **REQUIRED** No `Thread.Sleep` / `Task.Delay` waits. Use `factory.Messaging.WaitForIdleAsync()`, `factory.Jobs.RunDueAsync()`, `factory.Cron.TriggerAsync(name)`, `factory.Time.Advance(...)` or `Eventually.Async(assert, timeout)`.
 8. **REQUIRED** Time comes from the fake `TimeProvider`; ids from `TestIds`; personal data from the obviously fake generators (`attendee-0001@example.test`). Never real data, never an app's real ids. Test callers are authenticated with tokens signed by the test issuer: grant with `factory.Auth.User(user).InTenant(tenant).With(...)` (`TestAuth`), send with `client.As(user, tenant)`; a request without `As` has no token. Seed a test's own data with `factory.SeedAsync(tenant, actor, seed)` and read recorded security events from `factory.SecurityEvents`. No test relies on an unsigned token, on switching validation off or on setting an execution context directly.
-9. **REQUIRED** Approved files (`errors`, `fields`, `pipeline`, authorization inventory, contract schemas, OpenAPI, public API) change only on purpose: read the `received` diff, then replace. Never delete or regenerate blindly.
+9. **REQUIRED** Approved files (`errors`, `fields`, `pipeline`, authorization inventory, `contracts.approved.txt` through `ContractAssert.MatchesApproved`, OpenAPI, public API) change only on purpose: read the `received` diff, then replace. Never delete or regenerate blindly.
 10. **REQUIRED** Every new use case that writes has a rollback test; every new endpoint has a permission test and is covered by the cross-tenant suite; every new personal-data path has a log-leak assertion; every aggregate with children has a test in which two concurrent commands each change only a child and one gets `Conflict`; every read model with a protected column has a test that it returns the clear value.
-11. **REQUIRED** A test for a security or compliance control carries `[Control("…")]` (for example `[Control("C-AC-2")]`, `[Control("S1")]`): a plain attribute of `YAF.Testing` on a method or class, once per control, not an xUnit trait. Every service derives the security pack's suites (`TokenAttacks`, `AuthorizationInventory`, `PrivilegeRevocation`, `CrossTenantRequests`, `InputGuard` in `YAF.Testing.Integration.Security`) and runs `RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` against its app.
+11. **REQUIRED** A test for a security or compliance control carries `[Control("…")]` (for example `[Control("C-AC-2")]`, `[Control("S1")]`): a plain attribute of `YAF.Testing` on a method or class, once per control, not an xUnit trait. Every service derives the security pack's suites (`TokenAttacks`, `AuthorizationInventory`, `PrivilegeRevocation`, `CrossTenantRequests`, `InputGuard` in `YAF.Testing.Integration.Security`; a service with an integration event handler also `AsyncIdentity`, whose `[UserScoped]` case reports itself skipped when the service has no such request) and runs `RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` against its app.
 12. **REQUIRED** Never skip, weaken or delete a failing test to get green. Fix the cause or stop and report.
 13. **REQUIRED** "Done" means you ran the commands in *Verify* and can quote the output.
 14. **RECOMMENDED** Names: `Method_Scenario_Expected` or `Should_Expected_When_Scenario`; one behaviour per test; Arrange / Act / Assert separated by blank lines; no logic (loops, ifs) in tests.
 15. **RECOMMENDED** Test builders ("mothers") per aggregate in the test project; no shared mutable fixtures.
-16. **RECOMMENDED** Put slow suites behind traits (`Docker`, `Broker:<name>`, `Templates`, `E2E`) so the default run needs no Docker. Service tests use the in-memory transport; the RabbitMQ conformance suite runs in a container; the SNS/SQS suite runs only when the LocalStack token is present and reports itself as skipped otherwise.
+16. **RECOMMENDED** Put slow suites behind traits (`Docker`, `Broker:<name>`, `Templates`, `E2E`) so the default run needs no Docker. Service tests use the in-memory transport, which `YafWebApplicationFactory` configures; a host built without the factory gets the same operations from `MessagingOperations.For(host.Services)`. Broker conformance suites come with their adapters (RabbitMQ: plan 0028).
 
 ## How to
 
@@ -89,9 +89,8 @@ public sealed class PublishSessionTests(CatalogApiHost factory)
         await factory.CreateClient().As(manager, tenant).PostAsync($"/api/v1/sessions/{sessionId}/publish", null);
         await factory.Messaging.WaitForIdleAsync();
 
-        var published = factory.Messaging.Published<SessionPublishedV1>().Should().ContainSingle().Subject;
-        published.Context.TenantId.Should().Be(tenant);
-        published.Context.Initiator!.Id.Should().Be(manager);       // the user is carried for audit only
+        factory.Messaging.Published<SessionPublishedV1>().Should().ContainSingle()   // the payloads; the envelope's tenant and
+            .Which.SessionId.Should().Be(sessionId);                                 // initiator are proved by the AsyncIdentity suite
     }
 }
 ```
@@ -117,11 +116,12 @@ Approval flow: run → test fails and writes `x.received.txt` → read the `+`/`
 | To test | Do |
 |---|---|
 | Outbox → consumer | Act, `WaitForIdleAsync()`, assert the effect |
-| Duplicate delivery | `factory.Messaging.Redeliver(message)`; assert state changed once |
+| An event from another service | `await factory.Messaging.DeliverAsync(event, tenant, initiator)`, `WaitForIdleAsync()`, assert the effect |
+| Duplicate delivery | `await factory.Messaging.RedeliverAsync(messageId)` (from the inbox row or a dead letter's `MessageId`); assert state changed once |
 | A job | `factory.Jobs.RunDueAsync()`; or assert the scheduled row before running |
 | A delayed job / timeout | `factory.Time.Advance(TimeSpan)` then `RunDueAsync()` |
 | A cron job | `factory.Cron.TriggerAsync("catalog.close-finished-sessions")` |
-| Dead-lettering | Make the handler fail; assert `factory.Messaging.DeadLetters` |
+| Dead-lettering | Make the handler fail or return `MessagingErrors.Poison`; assert `factory.Messaging.DeadLetters` (`Consumer`, `Reason`, `MessageId`) |
 | Logs / spans / metrics | `factory.Logs`, `factory.Spans`, `factory.Metrics` |
 
 ## Anti-patterns

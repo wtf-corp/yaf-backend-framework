@@ -52,7 +52,7 @@ Tenancy
 7. **REQUIRED** Tenant comes from `IExecutionContext` only. Never accept a tenant id from a body or query and act on it.
 8. **REQUIRED** Cross-tenant access uses `await using (await elevation.CrossTenantAsync("reason", ct))` on `ITenantElevation`, as narrow as possible. Only the system principal or an actor holding `yaf.cross-tenant` in its tenant may open one; any other gets `ElevationDeniedException` (`core.authorization.forbidden`). Elevations do not nest. Never `IgnoreQueryFilters`, never a "system" DB connection.
 9. **REQUIRED** Cache keys, object keys, notification channels and rate-limit partitions are built with `TenantKey.For(context, …)`.
-10. **REQUIRED** Asynchronous work (consumers, jobs, cron, process managers) runs as the service's system principal (`Actor`) and dispatches only `[SystemOnly]` requests. The user who started it is the `Initiator`: recorded for audit, never used for a permission decision, because it arrives through the broker or a stored row and may be stale. Application code never creates or replaces an execution context (YAF4004); `Principal.System("reason")` always has a reason.
+10. **REQUIRED** Asynchronous work (consumers, jobs, cron, process managers) runs as the service's system principal (`Actor`) and dispatches only `[SystemOnly]` requests. The user who started it is the `Initiator`: recorded for audit, never used for a permission decision, because it arrives through the broker or a stored row and may be stale. Application code never creates or replaces an execution context (YAF4004); `Principal.System("reason")` always has a reason. A service with a consumer derives the `AsyncIdentity` suite of the security pack: a `[RequiresPermission]` or `[UserScoped]` request sent as a consumer is refused with `core.authorization.system_actor`.
 11. **REQUIRED** Row-level security guards against application bugs (a missing filter, a wrong context). It does not guard against arbitrary SQL run as the runtime role, which could set the session variables itself: injection stays a critical defect.
 
 Cryptography and secrets
@@ -102,6 +102,7 @@ public sealed record ExportRegistrationsQuery(SessionId SessionId) : IQuery<Resu
 - [ ] No tenant id taken from input; no query-filter bypass; new tenant tables have row-level security.
 - [ ] New members holding personal or secret data are classified; nothing sensitive in logs, events, errors, exception messages.
 - [ ] No secret, key or token in the diff (gitleaks clean), including tests and docs.
+- [ ] No `[SecretData]` member in an integration event (the host refuses it at start until `YAF2004` comes with M10); personal data in an event only where a consumer needs it.
 - [ ] No new `Allow…`/`Disable…` option outside the registry; none enabled in committed non-Development settings.
 - [ ] External calls only from jobs, with timeouts and the resilience handler; user-supplied URLs go through the policy.
 - [ ] New packages reviewed (licence, maintenance, advisories); versions only in `Directory.Packages.props`, from the one mapped source in `nuget.config`; a transitive package whose version matters pinned there (ADR-0032).
@@ -130,7 +131,7 @@ Changes under `src/Http/Authentication`, `src/Infrastructure/Cryptography`, `.gi
 ## Verify
 
 - `dotnet build YAF.slnx` (analyzers, banned APIs).
-- `dotnet test --solution YAF.slnx` including `tests/Architecture.Tests` and the security test pack (in `YAF.Testing.Integration`) against the affected API.
+- `dotnet test --solution YAF.slnx` including `tests/Architecture.Tests` and the security test pack (in `YAF.Testing.Integration`, with `AsyncIdentity` for a service that consumes messages) against the affected API.
 - `dotnet run --project <Api> -- --yaf-check` with the shipped configuration.
 - `gitleaks` clean; `dotnet restore YAF.slnx` succeeds with no NuGet audit finding; dependency review passes on the pull request (ADR-0032).
 - New controls carry `[Control("S<n>")]`-tagged tests so `docs/compliance/controls.md` has no empty row.
