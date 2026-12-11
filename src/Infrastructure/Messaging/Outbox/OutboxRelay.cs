@@ -29,7 +29,8 @@ namespace YAF.Infrastructure.Messaging.Outbox;
 // Each publish is a span send {topic} linked to the trace that wrote the row; the rows published, failed and parked are counted by type, and
 // the backlog is measured for the gauges once the cycles of a wake-up are done, and at the latest each poll interval (12 §4, §5; 06 §3.1,
 // metrics). When the host stops it claims no more and releases the claims it holds, so that another relay takes the rows at once rather
-// than when their claims expire (06 §7).
+// than when their claims expire (06 §7); an exception while it stops is logged by its type, as OutboxRelayFailed, and does not reach the
+// host.
 internal sealed partial class OutboxRelay(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "outbox-relay";
@@ -59,9 +60,14 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 }
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OutOfMemoryException && stoppingToken.IsCancellationRequested)
         {
-            // The host stops; the relay has released its claims.
+            // The host stops; the relay has released its claims. Any other exception is logged here by its type, since the host would log its
+            // message, which may hold a value of a row (12 §2 rule 3).
+            if (exception is not OperationCanceledException)
+            {
+                Log.Failed(services.GetRequiredService<ILogger<OutboxRelay>>(), exception.GetType().ToString());
+            }
         }
     }
 
