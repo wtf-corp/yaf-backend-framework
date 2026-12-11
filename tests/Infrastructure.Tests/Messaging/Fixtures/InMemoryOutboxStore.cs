@@ -3,14 +3,15 @@ using YAF.Infrastructure.Messaging.Outbox;
 
 namespace Infrastructure.Tests.Messaging.Fixtures;
 
-// The outbox store of the relay tests (plan 0027, T18): claims due rows by id, as the persistence package's store does, holds them until the
-// claim expires, and lets a test await what the relay has done so far.
+// The outbox store of the relay tests (plan 0027, T18): claims due rows by id, leaving out a row whose key has an earlier unpublished row, as
+// the persistence package's store does, holds them until the claim expires, and lets a test await what the relay has done so far.
 internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
 {
     private readonly Lock _gate = new();
     private readonly List<OutboxMessage> _rows = [];
     private readonly Dictionary<MessageId, DateTimeOffset> _claimedUntil = [];
     private readonly List<MessageId> _published = [];
+    private readonly List<int> _measured = [];
     private readonly List<(Func<bool> Done, TaskCompletionSource Reached)> _waiters = [];
     private int _claims;
 
@@ -23,6 +24,18 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
             lock (_gate)
             {
                 return _claims;
+            }
+        }
+    }
+
+    // The open rows each measurement of the relay found, in order.
+    public IReadOnlyList<int> Measured
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _measured];
             }
         }
     }
@@ -62,7 +75,9 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
 
             var now = time.GetUtcNow();
             var due = _rows.Where(row => !_published.Contains(row.Id) && row.NotBefore <= now
-                    && (!_claimedUntil.TryGetValue(row.Id, out var until) || until < now))
+                    && (!_claimedUntil.TryGetValue(row.Id, out var until) || until < now)
+                    && (row.PartitionKey is null || !_rows.Any(earlier => earlier.PartitionKey == row.PartitionKey
+                        && earlier.Id.Value < row.Id.Value && !_published.Contains(earlier.Id))))
                 .OrderBy(row => row.Id.Value).Take(claim.BatchSize).ToList();
             due.ForEach(row => _claimedUntil[row.Id] = now + claim.Duration);
             return ValueTask.FromResult<IReadOnlyList<OutboxMessage>>(due);
@@ -92,6 +107,8 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
         lock (_gate)
         {
             var open = _rows.Where(row => !_published.Contains(row.Id)).ToList();
+            _measured.Add(open.Count);
+            Changed();
             return ValueTask.FromResult(new OutboxBacklog(open.Count, 0, open.Count == 0 ? null : open.Min(row => row.CreatedAt)));
         }
     }

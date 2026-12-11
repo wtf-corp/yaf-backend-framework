@@ -108,6 +108,40 @@ public sealed class OutboxRelayTests : IDisposable
         _store.Claims.Should().BeGreaterThanOrEqualTo(2);
     }
 
+    // A claim takes one row of a key at a time; a batch that published a row is followed by another claim at once (06 §3.1; #1473).
+    [Fact]
+    public async Task RowsOfOneKey_GoOutWithoutATick()
+    {
+        _store.Add(Row(1, partitionKey: "session-1"));
+        _store.Add(Row(2, partitionKey: "session-1"));
+        _store.Add(Row(3, partitionKey: "session-1"));
+
+        await StartAsync().ConfigureAwait(true);
+
+        await _store.UntilAsync(store => store.Published.Count == 3, Ct).ConfigureAwait(true);
+        _clock.Now.Should().Be(new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero));
+    }
+
+    // A drain that outlasts the poll interval measures the backlog once it has passed and goes on at once: the first measurement finds the two
+    // rows the drain had not reached, the second none.
+    [Fact]
+    public async Task LongDrain_MeasuresTheBacklogEachPollInterval()
+    {
+        _store.Add(Row(1, partitionKey: "session-1"));
+        _store.Add(Row(2, partitionKey: "session-1"));
+        _store.Add(Row(3, partitionKey: "session-1"));
+        var release = _transport.Hold();
+        await StartAsync().ConfigureAwait(true);
+        await _transport.Entered.WaitAsync(TimeSpan.FromSeconds(10), Ct).ConfigureAwait(true);
+
+        _clock.Advance(s_poll);
+        release.SetResult();
+
+        await _store.UntilAsync(store => store.Measured.Count == 2, Ct).ConfigureAwait(true);
+        _store.Measured.Should().Equal(2, 0);
+        _store.Published.Should().HaveCount(3);
+    }
+
     [Fact]
     public async Task Start_RecordsOneElevationWithReasonOutboxRelay()
     {
@@ -141,6 +175,16 @@ public sealed class OutboxRelayTests : IDisposable
         _store.Add(Row(1));
 
         await StartAsync(migrator: true).ConfigureAwait(true);
+        var relay = _host!.Services.GetServices<IHostedService>().OfType<OutboxRelay>().Single();
+        await relay.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Ct).ConfigureAwait(true);
+
+        (_store.Claims, _recorder.Events.Count).Should().Be((0, 0));
+    }
+
+    [Fact]
+    public async Task HostWithoutAnOutboxStore_DoesNotRelay()
+    {
+        await StartAsync(withStore: false).ConfigureAwait(true);
         var relay = _host!.Services.GetServices<IHostedService>().OfType<OutboxRelay>().Single();
         await relay.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Ct).ConfigureAwait(true);
 
@@ -205,8 +249,8 @@ public sealed class OutboxRelayTests : IDisposable
         return new OutboxMessage(id, s_tenant, Type, envelope, _clock.Now) { PartitionKey = partitionKey, NotBefore = notBefore ?? _clock.Now };
     }
 
-    // A host of the service conference.catalog with the test's store, transport, clock, recorder and heartbeat registry.
-    private async Task StartAsync(bool migrator = false)
+    // A host of the service conference.catalog with the test's store (unless withStore is false), transport, clock, recorder and heartbeat registry.
+    private async Task StartAsync(bool migrator = false, bool withStore = true)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection([
@@ -220,7 +264,12 @@ public sealed class OutboxRelayTests : IDisposable
         builder.Services.AddYafApplication(_ => { });
         builder.Services.AddSingleton(new HeartbeatRegistry(_clock.TimeProvider))
             .AddSingleton<IHeartbeatRegistry>(provider => provider.GetRequiredService<HeartbeatRegistry>());
-        builder.Services.AddScoped<IOutboxStore>(_ => _store).AddKeyedSingleton<IMessageTransport>(GatedTransport.Key, _transport);
+        builder.Services.AddKeyedSingleton<IMessageTransport>(GatedTransport.Key, _transport);
+        if (withStore)
+        {
+            builder.Services.AddScoped<IOutboxStore>(_ => _store);
+        }
+
         builder.AddYafMessaging(messaging => messaging.UseTransportFromConfiguration());
         if (migrator)
         {

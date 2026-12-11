@@ -19,14 +19,17 @@ namespace YAF.Infrastructure.Messaging.Outbox;
 // The host's one outbox relay (06 §3.1 steps 1–3, wake-up; deviation 16 of plan 0027). It opens one scope for its lifetime, as
 // Principal.System("outbox-relay"), and one standing cross-tenant elevation in it (05 §4; elevation.started once, at start), because it reads
 // the rows of every tenant. It claims a batch, restores each payload, publishes it through the host's transport, awaits the broker's
-// confirmation and only then marks the row published. A full batch is followed by another claim at once; otherwise it waits for the poll
-// interval or the local signal, whichever comes first. It beats yaf.outbox-relay (07 §4) on each cycle and after each row.
+// confirmation and only then marks the row published. A batch that was full or published or parked a row is followed by another claim at
+// once, so a burst under one key, of which a claim takes one row at a time, does not wait for polls (plan 0029, T2); a batch that settled
+// nothing waits for the poll interval or the local signal, whichever comes first, so failing rows make no hot loop. It beats
+// yaf.outbox-relay (07 §4) on each cycle and after each row.
 // A row whose payload does not open or whose publish fails is a failed attempt, claimed again after its backoff (step 3; the one layer of
 // retries, 12 §7) and parked with outbox.parked at Outbox:MaxAttempts (step 4). Logs hold an exception's type only, since its message may hold a value of a
 // row. It does not run in a migrator host nor in a host without an outbox store. A cycle whose store fails is logged and the next claims again.
 // Each publish is a span send {topic} linked to the trace that wrote the row; the rows published, failed and parked are counted by type, and
-// the backlog is measured for the gauges once the cycles of a wake-up are done (12 §4, §5; 06 §3.1, metrics). When the host stops it claims
-// no more and releases the claims it holds, so that another relay takes the rows at once rather than when their claims expire (06 §7).
+// the backlog is measured for the gauges once the cycles of a wake-up are done, and at the latest each poll interval (12 §4, §5; 06 §3.1,
+// metrics). When the host stops it claims no more and releases the claims it holds, so that another relay takes the rows at once rather
+// than when their claims expire (06 §7).
 internal sealed partial class OutboxRelay(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "outbox-relay";
@@ -102,16 +105,17 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
     {
         while (true)
         {
-            // The poll starts with the cycle, so a long cycle is followed by the next one at once.
+            // The poll starts with the cycle, so a long cycle is followed by the next one at once. A drain ends when its poll interval has passed,
+            // so that the backlog is measured while a steady flow keeps it going.
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             var poll = Task.Delay(pollInterval, time, wait.Token);
             var signalled = signal.WaitAsync(wait.Token);
-            bool full;
+            bool more;
             do
             {
-                full = await cycle.RunAsync(stoppingToken).ConfigureAwait(false);
+                more = await cycle.RunAsync(stoppingToken).ConfigureAwait(false);
             }
-            while (full);
+            while (more && !poll.IsCompleted);
 
             await cycle.MeasureAsync(stoppingToken).ConfigureAwait(false);
             await Task.WhenAny(poll, signalled).ConfigureAwait(false);
@@ -125,13 +129,14 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
         int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, MessagingTelemetry telemetry, OutboxBacklogMonitor monitor, string topic,
         ILogger logger)
     {
-        // Claims, publishes and marks one batch; true when the batch was full, so that another claim follows at once.
+        // Claims, publishes and marks one batch; true when the batch was full or published or parked a row, so that another claim follows at once.
         public async Task<bool> RunAsync(CancellationToken ct)
         {
             heartbeat.Beat();
             try
             {
                 var batch = await store.ClaimAsync(claim, ct).ConfigureAwait(false);
+                var settled = false;
                 foreach (var row in batch)
                 {
                     byte[]? body = null;
@@ -157,18 +162,19 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
 
                     if (failure is not null)
                     {
-                        await RecordFailureAsync(row, body, failure, ct).ConfigureAwait(false);
+                        settled |= await RecordFailureAsync(row, body, failure, ct).ConfigureAwait(false);
                     }
                     else
                     {
                         telemetry.Published(row.Type);
                         await store.MarkPublishedAsync(row.Id, ct).ConfigureAwait(false);
+                        settled = true;
                     }
 
                     heartbeat.Beat();
                 }
 
-                return batch.Count >= claim.BatchSize;
+                return batch.Count >= claim.BatchSize || settled;
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
@@ -206,8 +212,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
         }
 
-        // 06 §3.1 steps 3–4: attempts + 1, not_before after the backoff, last_error; parked at the attempt limit.
-        private async Task RecordFailureAsync(OutboxMessage row, byte[]? body, Exception exception, CancellationToken ct)
+        // 06 §3.1 steps 3–4: attempts + 1, not_before after the backoff, last_error; parked at the attempt limit. True when the row was parked.
+        private async Task<bool> RecordFailureAsync(OutboxMessage row, byte[]? body, Exception exception, CancellationToken ct)
         {
             var attempts = row.Attempts + 1;
             var park = attempts >= maxAttempts;
@@ -219,7 +225,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             if (!park)
             {
                 Log.PublishFailed(logger, row.Id.ToString(), row.Type, attempts, type);
-                return;
+                return false;
             }
 
             telemetry.Parked(row.Type);
@@ -233,6 +239,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 Reason = type,
             });
             Log.Parked(logger, row.Id.ToString(), row.Type, attempts, type);
+            return true;
         }
 
         // The exception's type and message, with the stored and the published envelope taken out, cut to 1 000 characters.
