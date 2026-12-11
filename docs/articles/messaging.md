@@ -33,7 +33,7 @@ A host has one outbox and one inbox, both in the context its unit of work runs o
 
 `UseOutbox` also decides whether the host has an <xref:YAF.Application.Messaging.IIntegrationEventPublisher>. Call it inside the callback of `AddYafMessaging`: a host without an outbox has no publisher. A service that asks for one there is refused at startup only where the container is validated when it is built, which is in Development or with `ValidateOnBuild`. Elsewhere it fails when the service is first resolved.
 
-Every host that calls `AddYafMessaging` needs `Messaging:App`, `Messaging:Service` and `Messaging:Transport`, except a migrator host, which neither publishes nor consumes. Catalog's `appsettings.json`:
+Every host that calls `AddYafMessaging` needs `Messaging:App`, `Messaging:Service` and `Messaging:Transport`, except a migrator host, which neither publishes nor consumes. Catalog's `appsettings.json` holds the first two; its `appsettings.Development.json` sets `Messaging:Transport` to `InMemory`, so outside Development the host needs that key from another source:
 
 [!code-json[](../../samples/conference/src/Services/Catalog/Api/appsettings.json)]
 

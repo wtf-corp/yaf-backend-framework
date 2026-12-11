@@ -6,8 +6,6 @@
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
-The fakes of the other ports (key and field protection) come with the milestone of the port they fake.
-
 The snippets come from the tests of `YAF.Testing` itself, which use a small booking model: the aggregate `Booking` with the child entity `BookingLine`, and the data classes `BookingData` and `BookingLineData` that implement their memento interfaces.
 
 ## Result assertions
@@ -88,10 +86,12 @@ An application test runs a handler or a middleware with fakes of the ports it de
 - Given an `IAggregateTracker` and an `IDomainEventPublisher`, `FakeUnitOfWork` also runs the rounds of domain events before it counts the commit, and `Rounds` lists how many events each round published. Events still raised after the tenth round fail the work with `ApplicationErrors.DomainEventDepthExceeded`. The parameterless constructor publishes nothing.
 - <xref:YAF.Testing.InMemoryRepository%602> keeps aggregates in memory by id. Derive one per aggregate that also implements the application's repository interface. It tracks every aggregate it adds, finds, updates or removes, so a `FakeUnitOfWork` given the same tracker publishes their events. It keeps the instances themselves and checks no version; `Stored` lists them.
 - <xref:YAF.Testing.RecordingIntegrationEventPublisher> is an `IIntegrationEventPublisher` that records each event with its `PublishOptions`, in order, and sends nothing; there is no outbox behind it. `Published()` lists the events with their options, `Published<T>()` the events of a type. Created with a host environment of Production, it throws.
+- <xref:YAF.Testing.FakeKeyProvider> is an `IKeyProvider` that gives every key purpose one random 256-bit key with the id `fake-1`, generated on first use and kept for the life of the instance. No key is fixed in code, so what one instance protected another cannot read.
+- <xref:YAF.Testing.FakeFieldProtector> is an `IFieldProtector` that records the rows it protects and unprotects, in `Protected` and `Unprotected`, and stores each value as `fake:` and its base64url text, so the stored text does not show the clear value as is, though nothing is encrypted. `DestroySubjectKey(subject)` erases a data subject's values as destroying its key does. Created with a host environment of Production, it and `FakeKeyProvider` throw.
 - <xref:YAF.Testing.TestIds> gives version 7 UUIDs that are the same on every run: `NextGuid()`, or `Next<TId>()` for a typed id. Two instances with the same seed give the same sequence.
 - <xref:YAF.Testing.SyntheticData> gives personal data that is obviously fake: `Email(1)` is `attendee-0001@example.test` and `Name(2, "Speaker")` is `Speaker 0002`.
 
-None of the fakes is thread-safe.
+None of the fakes but `FakeKeyProvider` is thread-safe.
 
 ## The error catalogue
 
@@ -168,10 +168,10 @@ The factory collects what the app writes, from its start until it stops. Reading
 
 The factory runs the app on the [in-memory transport](transport-in-memory.md): it sets `Messaging:Transport` to `InMemory` and `Messaging:Topology` to `Provision`. The app calls `AddYafMessaging` with `UseTransportFromConfiguration()`. `factory.Messaging` gives the operations on that transport; reading it starts the app, and it throws when the app has no transport or its own configuration names another one.
 
-- `WaitForIdleAsync(ct)` waits until the app is idle: its outbox relay has published every row that is due and not parked, and no message is queued or in a handler, including what a handler published in turn. The relay is woken instead of awaited for its poll interval, so the test clock need not move. The wait does not end while a row waits for its backoff after a failed publish, or while a message waits for its not-before time, both on the app's clock; pass a `ct` with a timeout where a test may leave one.
+- `WaitForIdleAsync(ct)` waits until the app is idle: its outbox relay has published every row that is due and not parked, and no message is queued or in a handler, including what a handler published in turn. The relay is woken instead of awaited for its poll interval, so the test clock need not move. The wait does not end while a row waits for its backoff after a failed publish, or while a message waits for its not-before time, both on the app's clock, or while a row is held behind a parked row of its tenant and partition key; pass a `ct` with a timeout where a test may leave one.
 - `Published<T>()` returns the events of type `T` the app published, in order. Call `WaitForIdleAsync` first, so that the relay has published what the app committed.
 - `DeliverAsync(event, tenant, initiator, partitionKey, ct)` hands an event to the app's consumers that take its type, as a broker would deliver it from another service, in an envelope with a new message id. The handlers run under `tenant`; `initiator` is whom their changes are stamped with and grants them no permission. The app registers the event type with `PublishEventsFrom`.
-- `RedeliverAsync(messageId, ct)` delivers a message again with its id: a dead letter to its consumer, which takes it out of `DeadLetters`, or a message delivered before to the consumers that took it, as a broker's duplicate. The inbox then skips it. An unknown id throws.
+- `RedeliverAsync(messageId, ct)` delivers a message again with its id: a dead letter to its consumer, which takes it out of `DeadLetters`, or a message delivered before to the consumers that took it, as a broker's duplicate. The inbox then skips it. A dead letter's id is its `MessageId` in `DeadLetters`. `DeliverAsync` does not return the id it gives a message, so a test reads it from the consumer's inbox row, the column `message_id` of `yaf_inbox`. An unknown id throws.
 - `DeadLetters` lists the messages the app's consumers dead-lettered and that were not delivered again, as <xref:YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage>: consumer, reason, delivery count, message id, type and tenant.
 
 The transport is per host, so a test proves each side of an exchange on its own host: the producer's test reads `Published<T>()`, the consumer's test hands the same contract to its host with `DeliverAsync`. A host a test builds without the factory gets the same operations from `MessagingOperations.For(host.Services)`; it throws unless the host's `Messaging:Transport` is `InMemory`.

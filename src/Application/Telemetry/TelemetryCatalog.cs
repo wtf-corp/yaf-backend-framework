@@ -329,7 +329,8 @@ public sealed class TelemetryCatalogEntry
     public string Name { get; }
 
     /// <summary>
-    /// The package that emits it; for security signals <see cref="TelemetryCatalog.Security"/>. A key of
+    /// The package that emits it; for security signals <see cref="TelemetryCatalog.Security"/>; for the source of messaging and its spans
+    /// the source's name, <see cref="TelemetryCatalog.InfrastructureMessagingSource"/>. The owner of a log event is a key of
     /// <see cref="TelemetryCatalog.EventIdRanges"/>.
     /// </summary>
     public string Owner { get; }

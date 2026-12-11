@@ -6,7 +6,7 @@ The request's tenant is settled at the HTTP edge, before the request is authoriz
 
 The types live in `YAF.Http` (`YAF.Http.Authentication`), `YAF.Application` (`YAF.Application.Context`), `YAF.Persistence.EfCore` and `YAF.Persistence.EfCore.PostgreSql` (`YAF.Persistence.EfCore.PostgreSql.Tenancy`).
 
-This release isolates the tenants of business tables. The outbox, inbox, job and idempotency tables and the helper that builds tenant-scoped cache keys are in the specification and not built yet.
+This release isolates the tenants of business tables and of the outbox and inbox tables, `yaf_outbox`, `yaf_inbox` and `yaf_inbox_dead`, whose rows belong to tenants (see [messaging](messaging.md)). The job and idempotency tables and the helper that builds tenant-scoped cache keys are in the specification and not built yet.
 
 ## The tenant of a request
 
