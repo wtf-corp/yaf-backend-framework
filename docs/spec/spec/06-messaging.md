@@ -64,6 +64,8 @@ Metrics: `yaf.outbox.pending` (gauge), `yaf.outbox.lag` (age of the oldest unpub
 
 > **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q9 (`specs/0027-messaging-core/plan.md`, decision log; deviation 16): one outbox and one relay per host, not one per context, for the context the host's unit of work runs on. In the owner's words: "one host is one service with its own dbcontext; modularity is achieved by adding new services". `UseOutbox<TContext>` accepts only that context, because `Publish` writes its row in that unit of work's transaction; a second context with an outbox of its own is not supported. The relay works under `Principal.System("outbox-relay")` with one standing elevation of reason `outbox-relay`, and does not run in a migrator host. `LISTEN/NOTIFY`, the direct connection and the startup log line come with M7's second plan (`18-build-plan.md` §2).
 
+> **Amended 2026-12-11**, by the owner's answer of 2026-12-11 to Q1 (`specs/0029-messaging-followups/plan.md`, deviation 1; ticket T3): a partition key orders the events of one tenant. Step 1 and the rule on parked rows compare rows by `tenant_id` and `partition_key` together, so an open or parked row of one tenant never holds back another tenant's rows of the same key. A transport does not know the tenant, so the relay hands it `<tenant id>:<key>` as the message's partition key (a row without a key still gives none), and the in-memory transport's delivery hook does the same. The envelope's `yafpartition` and `MessageContext.PartitionKey` keep the key the publisher gave.
+
 ## 4. Consuming: handlers and the inbox
 
 ```csharp
@@ -191,6 +193,8 @@ The first release ships two transports: in-memory (in `YAF.Infrastructure`) and 
 The in-memory transport is a real implementation of the contract (delivery count, retry, dead-letter list, ordering), isolated per host instance, with test hooks `WaitForIdleAsync()` and `DeadLetters`.
 
 > **Amended 2026-12-09**, by the owner's answer of 2026-12-09 to Q10 (`specs/0027-messaging-core/plan.md`, decision log; deviation 11): the in-memory transport's test hooks (`WaitForIdleAsync`, `DeadLetters`, reading what was published, delivering an event to the host, redelivering) are internal to `YAF.Infrastructure`, not public members of the transport. `YAF.Testing.Integration` reaches them through a grant of internals listed in ADR-0042 (plan 0027, T2) and offers them to tests as `factory.Messaging` (`15-testing.md` §3.2). Application code cannot name them. The transport is valid for tests and single-service runs.
+
+> **Amended 2026-12-11**, by the owner's option (a) of 2026-12-10 on #1442 (`specs/0029-messaging-followups/plan.md`, deviation 2; `specs/0027-messaging-core/plan.md`, decision log): the outbox does not carry `PublishOptions.DeduplicationId`. `yaf_outbox` (§3) has no column for it and the envelope (§5) no attribute, so an event published through `IIntegrationEventPublisher` reaches no transport with a deduplication id, and the inbox is its only deduplication. The row "Dedup id" holds for a message handed to a transport directly. A nullable column may come with the SQS FIFO adapter after 1.0, as a non-breaking change that needs a migration in every app.
 
 ### 6.2 Transport conformance suite
 
