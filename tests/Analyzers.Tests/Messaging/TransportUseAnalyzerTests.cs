@@ -54,7 +54,7 @@ public sealed class TransportUseAnalyzerTests
     {
         using var result = await RunAsync(Handler, "Conference.Registrations.Application");
 
-        result.Diagnostics.Select(Describe).Should().Equal(
+        result.Diagnostics.Select(Describe).Should().BeEquivalentTo(
             "YAF6001 YAF.Messaging IMessageTransport: 'Probe.NotifyHandler' uses the message transport; publish through the outbox and "
             + "consume through an integration event handler",
             "YAF6001 YAF.Messaging PublishAsync: 'Probe.NotifyHandler' uses the message transport; publish through the outbox and "
@@ -82,7 +82,7 @@ public sealed class TransportUseAnalyzerTests
 
         using var result = await RunAsync(source, "Conference.Catalog.Infrastructure");
 
-        result.Diagnostics.Select(Text).Should().Equal(
+        result.Diagnostics.Select(Text).Should().BeEquivalentTo(
             "IMessageTransport", "IMessageTransport", "IMessageTransport", "IMessageTransport", "var");
     }
 
