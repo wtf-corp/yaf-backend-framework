@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
@@ -151,7 +152,7 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         [.. Published.Select(message => _serializer.TryRead(message.Body.Span, out var envelope, out _) ? envelope.Data : null).OfType<T>()];
 
     // Hands an event to the subscriptions that take its type, as a broker would deliver it from another service; the envelope is written
-    // with the writer of T14.
+    // with the writer of T14 and carries the caller's trace, as the publisher's does.
     internal ValueTask DeliverAsync<T>(T integrationEvent, TenantId tenant, PrincipalRef? initiator, string? partitionKey, CancellationToken ct)
         where T : IIntegrationEvent
     {
@@ -160,8 +161,15 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         var entry = registry.EventTypes.FirstOrDefault(entry => entry.Type == integrationEvent.GetType())
             ?? throw new InvalidOperationException(
                 $"Integration event type {integrationEvent.GetType()} is not registered: call PublishEventsFrom with its contracts assembly in AddYafMessaging.");
+        var activity = Activity.Current;
         var envelope = new Envelope(MessageId.New(), $"urn:yaf:{options.Value.App}:{options.Value.Service}", entry.WireName, time.GetUtcNow(), tenant,
-            CorrelationId.New(), integrationEvent) { Initiator = initiator, PartitionKey = partitionKey };
+            CorrelationId.New(), integrationEvent)
+        {
+            Initiator = initiator,
+            PartitionKey = partitionKey,
+            TraceParent = activity is { IdFormat: ActivityIdFormat.W3C } ? activity.Id : null,
+            TraceState = activity is { IdFormat: ActivityIdFormat.W3C } ? activity.TraceStateString : null,
+        };
         var message = new OutgoingMessage(envelope.Id.ToString(), entry.WireName, _serializer.Write(envelope)) { PartitionKey = partitionKey };
         lock (_gate)
         {

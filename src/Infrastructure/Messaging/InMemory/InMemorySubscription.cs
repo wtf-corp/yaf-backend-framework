@@ -116,7 +116,8 @@ internal sealed class InMemorySubscription : IAsyncDisposable
                 }
 
                 _handling++;
-                _ = Task.Run(() => RunAsync(delivery, key));
+                // Not Task.Run: it would carry the caller's execution context, and the process span would be the caller's child (12 §4).
+                _ = ThreadPool.UnsafeQueueUserWorkItem(_ => _ = RunAsync(delivery, key), null);
             }
 
             _timer?.Dispose();
