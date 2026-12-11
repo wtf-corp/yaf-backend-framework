@@ -92,6 +92,31 @@ public sealed class OutboxClaimTests(YafPostgreSqlFixture postgres) : IClassFixt
         claimed.Select(row => row.Id).Should().Equal(first.Value, other.Value);
     }
 
+    // A key orders the rows of one tenant (06 §3.1; plan 0029, deviation 1): a tenant's open row does not hold back another's.
+    [Fact]
+    public async Task Claim_OfAKeyTwoTenantsShare_TakesTheFirstRowOfEach()
+    {
+        var own = await SeedAsync(key: "course-1");
+        var other = await SeedAsync(key: "course-1", tenant: TenantId.New());
+
+        var claimed = await RelayAsync(scope => ClaimAsync(scope, "relay-1"));
+
+        claimed.Select(row => row.Id).Should().Equal(own.Value, other.Value);
+    }
+
+    [Fact]
+    public async Task ParkedRow_DoesNotBlockAnotherTenant()
+    {
+        var parked = await SeedAsync(key: "course-1");
+        await SeedAsync(key: "course-1");
+        var other = await SeedAsync(key: "course-1", tenant: TenantId.New());
+        await ParkAsync(parked);
+
+        var claimed = await RelayAsync(scope => ClaimAsync(scope, "relay-1"));
+
+        claimed.Select(row => row.Id).Should().Equal(other.Value);
+    }
+
     [Fact]
     public async Task TwoRelays_KeepTheOrderOfAKey()
     {

@@ -38,7 +38,10 @@ public sealed class OutgoingMessage
     /// <summary>Gets the headers the broker carries beside the body; empty by default.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 
-    /// <summary>Gets the key whose messages are delivered in order; <see langword="null"/> when the order does not matter.</summary>
+    /// <summary>
+    /// Gets the key whose messages are delivered in order; <see langword="null"/> when the order does not matter. The relay orders per tenant and
+    /// key: it gives <c>&lt;tenant id&gt;:&lt;key&gt;</c>, while the envelope's <c>yafpartition</c> keeps the publisher's key.
+    /// </summary>
     public string? PartitionKey { get; init; }
 
     /// <summary>Gets the id by which a broker with <see cref="TransportCapabilities.Deduplication"/> drops a repeat; <see langword="null"/> for none.</summary>

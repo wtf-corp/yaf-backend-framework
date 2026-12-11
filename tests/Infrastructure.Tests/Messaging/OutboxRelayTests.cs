@@ -48,7 +48,20 @@ public sealed class OutboxRelayTests : IDisposable
         await _store.UntilAsync(store => store.Published.Contains(row.Id), Ct).ConfigureAwait(true);
 
         var sent = _transport.Sent.Should().ContainSingle().Subject;
-        (sent.Id, sent.Type, Encoding.UTF8.GetString(sent.Body.Span), sent.PartitionKey).Should().Be((row.Id.ToString(), Type, row.Envelope, "session-1"));
+        (sent.Id, sent.Type, Encoding.UTF8.GetString(sent.Body.Span), sent.PartitionKey)
+            .Should().Be((row.Id.ToString(), Type, row.Envelope, "0193b2c4-0000-7000-8000-000000000001:session-1"));
+    }
+
+    [Fact]
+    public async Task RowWithoutAKey_IsPublishedWithoutOne()
+    {
+        var row = Row(1);
+        _store.Add(row);
+
+        await StartAsync().ConfigureAwait(true);
+        await _store.UntilAsync(store => store.Published.Contains(row.Id), Ct).ConfigureAwait(true);
+
+        _transport.Sent.Should().ContainSingle().Which.PartitionKey.Should().BeNull();
     }
 
     [Fact]

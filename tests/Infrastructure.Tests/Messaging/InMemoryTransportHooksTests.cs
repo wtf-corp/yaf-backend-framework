@@ -117,7 +117,37 @@ public sealed class InMemoryTransportHooksTests
         new EnvelopeSerializer(_registry).TryRead(message.Body.Span, out var envelope, out _).Should().BeTrue();
         (envelope!.Type, envelope.TenantId, envelope.Initiator, envelope.PartitionKey, envelope.Data, envelope.Source)
             .Should().Be((Type, s_tenant, initiator, "hall-a", (object)s_event, "urn:yaf:conference:catalog"));
-        (message.Id, message.Type, message.PartitionKey).Should().Be((envelope.Id.ToString(), Type, "hall-a"));
+        (message.Id, message.Type, message.PartitionKey).Should().Be((envelope.Id.ToString(), Type, "0193b2c4-0000-7000-8000-000000000001:hall-a"));
+    }
+
+    // A key orders the messages of one tenant (06 §3.1; plan 0029, Q1): while tenant A's message is handled, tenant B's of the same key is too.
+    [Fact]
+    public async Task DeliverAsync_OfAKeyTwoTenantsShare_DoesNotWait()
+    {
+        var transport = Transport();
+        var release = new TaskCompletionSource<Settlement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var other = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-000000000002"));
+        var otherHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var subscription = transport.Subscribe(Spec(maxConcurrency: 2, ordered: true), (message, _) =>
+        {
+            _received.Enqueue(message);
+            if (message.PartitionKey!.StartsWith(other.ToString(), StringComparison.Ordinal))
+            {
+                otherHandled.SetResult();
+                return ValueTask.FromResult(Settlement.Ack);
+            }
+
+            return new ValueTask<Settlement>(release.Task);
+        });
+
+        await transport.DeliverAsync(s_event, s_tenant, null, "hall-a", Ct).ConfigureAwait(true);
+        await transport.DeliverAsync(s_event, other, null, "hall-a", Ct).ConfigureAwait(true);
+        var handledWhileHeld = await Task.WhenAny(otherHandled.Task, Task.Delay(TimeSpan.FromSeconds(10), Ct)).ConfigureAwait(true) == otherHandled.Task;
+        release.SetResult(Settlement.Ack);
+        await transport.WaitForIdleAsync(Ct).ConfigureAwait(true);
+
+        handledWhileHeld.Should().BeTrue();
+        _received.Should().HaveCount(2);
     }
 
     [Fact]
@@ -147,7 +177,8 @@ public sealed class InMemoryTransportHooksTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static SubscriptionSpec Spec() => new("conference.registrations", ["conference.catalog.events"], [Type], 1, false);
+    private static SubscriptionSpec Spec(int maxConcurrency = 1, bool ordered = false)
+        => new("conference.registrations", ["conference.catalog.events"], [Type], maxConcurrency, ordered);
 
     private InMemoryTransport Transport(IntegrationEventRegistry? registry = null) =>
         new(registry ?? _registry, Options.Create(new MessagingOptions { App = "conference", Service = "catalog" }), new TestClock().TimeProvider);
