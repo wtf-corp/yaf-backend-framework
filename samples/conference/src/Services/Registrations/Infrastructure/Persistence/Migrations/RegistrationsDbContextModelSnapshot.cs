@@ -16,7 +16,7 @@ partial class RegistrationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210160426_InitialRegistrations";
+    public override string LastMigrationId => "20261211003117_RegistrationsSessionSummaries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -315,6 +315,51 @@ partial class RegistrationsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("attendees");
+            });
+
+        modelBuilder.Entity("YAF.Samples.Conference.Registrations.Infrastructure.Persistence.DataModel.SessionSummaryData", b =>
+            {
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<int>("Capacity")
+                    .HasColumnType("integer")
+                    .HasColumnName("capacity");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<DateTimeOffset>("ModifiedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modified_at");
+
+                b.Property<Guid>("ModifiedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("modified_by");
+
+                b.Property<DateTimeOffset?>("StartsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("starts_at");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("title");
+
+                b.HasKey("SessionId");
+
+                b.ToTable("session_summaries");
             });
 #pragma warning restore 612, 618
     }

@@ -5,10 +5,12 @@ using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Samples.Conference.Registrations.Application.Attendees;
+using YAF.Samples.Conference.Registrations.Application.Sessions;
 using YAF.Samples.Conference.Registrations.Infrastructure.Authorization;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 using YAF.Samples.Conference.Registrations.Infrastructure.ReadModels;
 using YAF.Samples.Conference.Registrations.Infrastructure.Repositories;
+using YAF.Samples.Conference.Registrations.Infrastructure.Sessions;
 
 namespace YAF.Samples.Conference.Registrations.Infrastructure;
 
@@ -17,7 +19,7 @@ public static class InfrastructureModule
 {
     /// <summary>
     /// Adds <see cref="RegistrationsDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:registrations</c> and the
-    /// attendee repository and the attendee read model. Calling it again registers nothing.
+    /// attendee repository, the attendee read model and the store of session summaries. Calling it again registers nothing.
     /// <para>
     /// In the Development environment only, it registers <see cref="DevelopmentPrivilegeSource"/>, which grants what the section
     /// <c>DevelopmentPrivileges</c> says and validates it at startup, unless the host registered an <see cref="IPrivilegeSource"/> first. Elsewhere the host must register its own.
@@ -32,6 +34,7 @@ public static class InfrastructureModule
         builder.AddYafPostgres<RegistrationsDbContext>("registrations");
         builder.Services.TryAddScoped<IAttendeeRepository, AttendeeRepository>();
         builder.Services.TryAddScoped<IAttendeeReadModel, AttendeeReadModel>();
+        builder.Services.TryAddScoped<ISessionSummaries, SessionSummaries>();
 
         // A Development-only stand-in (ADR-0015): the Registrations service keeps no grants of its own.
         if (builder.Environment.IsDevelopment())
