@@ -99,7 +99,17 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
     public ValueTask RecordFailureAsync(MessageId id, int attempts, DateTimeOffset notBefore, string lastError, bool park, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public ValueTask ReleaseClaimsAsync(string holder, CancellationToken ct) => throw new NotSupportedException();
+    // Clears the claims of the holder, as the relay does when the host stops; this store keeps one claim per row and the relay tests run one relay.
+    public ValueTask ReleaseClaimsAsync(string holder, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            _claimedUntil.Clear();
+            Changed();
+        }
+
+        return ValueTask.CompletedTask;
+    }
 
     // The rows not yet published and when the oldest was created; this store parks nothing.
     public ValueTask<OutboxBacklog> MeasureAsync(CancellationToken ct)

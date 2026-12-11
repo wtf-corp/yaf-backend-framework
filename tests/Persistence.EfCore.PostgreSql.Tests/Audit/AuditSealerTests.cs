@@ -151,6 +151,31 @@ public sealed class AuditSealerTests(YafPostgreSqlFixture postgres) : IClassFixt
             .Which.Reason.Should().Be("audit-sealer");
     }
 
+    // An exception that reaches the service's loop once the host stops is logged by its type only, never with its message or the exception, and
+    // does not fault the service, whose host would log both (12 §2 rule 3; 05 §7; plan 0029, Q2).
+    [Fact]
+    public async Task Service_ExceptionDuringStop_IsLoggedByTypeOnly()
+    {
+        var connection = await NewDatabaseAsync();
+        var sealer = new SealerThatFailsOnStop();
+        using var services = ServiceHost(
+            connection,
+            builder => builder.Services.AddYafApplication(_ => { }),
+            builder => builder.Services.AddScoped<IAuditSealer>(_ => sealer));
+        var service = Service(services);
+        await service.StartAsync(_ct);
+        await sealer.Entered.WaitAsync(TimeSpan.FromSeconds(30), _ct);
+
+        await service.StopAsync(_ct);
+
+        service.ExecuteTask!.IsCompletedSuccessfully.Should().BeTrue();
+        var logs = services.GetRequiredService<FakeLogCollector>().GetSnapshot();
+        var record = logs.Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.SealerFailed).Subject;
+        (record.Level, record.Message.Contains(typeof(InvalidOperationException).ToString(), StringComparison.Ordinal))
+            .Should().Be((LogLevel.Error, true));
+        logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
+    }
+
     [Fact]
     public async Task Service_HostWithoutApplicationServices_DoesNotStartAndSaysSo()
     {
@@ -200,8 +225,9 @@ public sealed class AuditSealerTests(YafPostgreSqlFixture postgres) : IClassFixt
         new TestClock().TimeProvider,
         services => services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForSystem("audit-sealer", _first)));
 
-    // The services of AddYafPostgres for the course context with what the test adds, as a service registers them; scopes are validated.
-    private ServiceProvider ServiceHost(string connection, Action<HostApplicationBuilder> configure)
+    // The services of AddYafPostgres for the course context with what the test adds before and replaces after them, as a service registers
+    // them; scopes are validated.
+    private ServiceProvider ServiceHost(string connection, Action<HostApplicationBuilder> configure, Action<HostApplicationBuilder>? replace = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection(
@@ -214,6 +240,7 @@ public sealed class AuditSealerTests(YafPostgreSqlFixture postgres) : IClassFixt
         builder.Services.AddSingleton(new TestClock().TimeProvider);
         configure(builder);
         builder.AddYafPostgres<CourseContext>("courses");
+        replace?.Invoke(builder);
         return builder.Services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -268,6 +295,29 @@ public sealed class AuditSealerTests(YafPostgreSqlFixture postgres) : IClassFixt
         seals.Select(seal => seal.PrevHash).Should().Equal(seals.Select(seal => seal.Hash).SkipLast(1).Prepend(AuditChain.Genesis));
         seals.Select(seal => seal.Hash).Should().Equal(rows.Zip(seals, (row, seal) => AuditChain.Hash(seal.PrevHash, row)));
         return seals.Count;
+    }
+
+    // A sealer whose run waits until the host stops and then throws an exception whose message holds a value.
+    private sealed class SealerThatFailsOnStop : IAuditSealer
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => _entered.Task;
+
+        public async Task<int> SealAsync(CancellationToken ct)
+        {
+            _entered.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new InvalidOperationException("attendee-0001@example.test");
+            }
+
+            return 0;
+        }
     }
 
     private sealed class Recorder : ISecurityEventRecorder

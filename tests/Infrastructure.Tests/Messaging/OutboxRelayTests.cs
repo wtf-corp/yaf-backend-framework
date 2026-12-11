@@ -234,6 +234,25 @@ public sealed class OutboxRelayTests : IDisposable
         logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
     }
 
+    // An exception that reaches the relay's loop once the host stops is logged by its type only, never with its message or the exception, and
+    // does not reach the host, which would log both (12 §2 rule 3; 06 §7; #1430).
+    [Fact]
+    public async Task ExceptionDuringStop_IsLoggedByTypeOnly()
+    {
+        _store.Add(Row(1));
+        _transport.Hold();
+        _transport.FailOnStop = new InvalidOperationException("attendee-0001@example.test");
+        await StartAsync().ConfigureAwait(true);
+        await _transport.Entered.WaitAsync(TimeSpan.FromSeconds(10), Ct).ConfigureAwait(true);
+
+        await _host!.StopAsync(Ct).ConfigureAwait(true);
+
+        var logs = _host.Services.GetFakeLogCollector().GetSnapshot();
+        var record = logs.Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.OutboxRelayFailed).Subject;
+        (record.Level, record.GetStructuredStateValue("ExceptionType")).Should().Be((LogLevel.Error, typeof(InvalidOperationException).ToString()));
+        logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
+    }
+
     [Fact]
     public async Task DelayedRow_IsHeldUntilNotBefore()
     {
@@ -293,7 +312,7 @@ public sealed class OutboxRelayTests : IDisposable
         await _host.StartAsync(Ct).ConfigureAwait(false);
     }
 
-    // Records what the relay publishes; Hold makes each publish wait until the test completes the returned source.
+    // Records what the relay publishes; Hold makes each publish wait until the test completes the returned source or the host stops.
     private sealed class GatedTransport : IMessageTransport
     {
         public const string Key = "Gated";
@@ -319,6 +338,9 @@ public sealed class OutboxRelayTests : IDisposable
             }
         }
 
+        // Thrown in place of the cancellation by a held publish once the host stops.
+        public Exception? FailOnStop { get; set; }
+
         public TaskCompletionSource Hold() => _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async ValueTask PublishAsync(OutgoingMessage message, CancellationToken ct)
@@ -326,7 +348,14 @@ public sealed class OutboxRelayTests : IDisposable
             _entered.TrySetResult();
             if (_gate is { } gate)
             {
-                await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (FailOnStop is { } failure)
+                {
+                    throw failure;
+                }
             }
 
             lock (_sent)
