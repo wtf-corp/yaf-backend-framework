@@ -32,10 +32,15 @@
 
   <!-- The reference sample, whose assemblies the rules of 15 §4 are applied to (SampleArchitectureTests). -->
   <ItemGroup>
+    <ProjectReference Include="../../samples/conference/src/Contracts/Conference.Contracts.Catalog/Conference.Contracts.Catalog.csproj" />
     <ProjectReference Include="../../samples/conference/src/Services/Catalog/Api/Catalog.Api.csproj" />
+    <ProjectReference Include="../../samples/conference/src/Services/Registrations/Api/Registrations.Api.csproj" />
     <ProjectReference Include="../../samples/conference/tests/Catalog/Api.IntegrationTests/Catalog.Api.IntegrationTests.csproj" />
     <ProjectReference Include="../../samples/conference/tests/Catalog/Application.Tests/Catalog.Application.Tests.csproj" />
     <ProjectReference Include="../../samples/conference/tests/Catalog/Domain.Tests/Catalog.Domain.Tests.csproj" />
+    <ProjectReference Include="../../samples/conference/tests/Registrations/Api.IntegrationTests/Registrations.Api.IntegrationTests.csproj" />
+    <ProjectReference Include="../../samples/conference/tests/Registrations/Application.Tests/Registrations.Application.Tests.csproj" />
+    <ProjectReference Include="../../samples/conference/tests/Registrations/Domain.Tests/Registrations.Domain.Tests.csproj" />
   </ItemGroup>
 
 </Project>
