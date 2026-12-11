@@ -247,7 +247,7 @@ Rules 1 and 4 go by the assembly's simple name, and YAF's assemblies are not str
 
 **Example.** A handler `NotifyHandler(IMessageTransport transport)` that calls `transport.PublishAsync(message, ct)` is reported at `IMessageTransport` and at `PublishAsync`. The `CreateTransportAsync` of a class that derives from `TransportConformance` resolves the keyed transport and is not reported; a helper class next to it that does the same is.
 
-**How to fix it.** Publish an integration event through the outbox and consume it with an integration event handler. A test publishes, delivers and waits through `factory.Messaging`. An own transport implements `IMessageTransport` and its tests derive from the conformance suite.
+**How to fix it.** Publish an integration event through the outbox and consume it with an integration event handler. A test publishes, delivers and waits through `factory.Messaging`. An own transport implements `IMessageTransport` and registers itself under its key from inside that type, such as from a static `Register(IServiceCollection services)` method of it: the same registration in the app's `Add*` extension is reported. Its tests derive from the conformance suite.
 
 ## YAF10001
 

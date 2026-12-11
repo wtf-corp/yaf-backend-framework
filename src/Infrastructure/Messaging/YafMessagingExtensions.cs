@@ -19,6 +19,12 @@ public static class YafMessagingExtensions
     /// failure names the key. A host that runs the migrator worker of <c>YAF.Persistence.EfCore</c> neither publishes nor consumes, so it
     /// requires none of them and resolves no transport, even when the worker is added after this call; a value it is given is still checked
     /// against its range.
+    /// <para>
+    /// It registers the <see cref="YAF.Application.Messaging.IIntegrationEventPublisher"/> only when an outbox store is registered before
+    /// this call or inside <paramref name="configure"/>, as <c>UseOutbox</c> does; a publisher registered before is kept. A host without an
+    /// outbox has no publisher: a service that injects one there fails when the container is validated on build, as in Development, and
+    /// otherwise when it is first resolved.
+    /// </para>
     /// </remarks>
     /// <param name="builder">The host's builder.</param>
     /// <param name="configure">Names the event types, the handlers and the transport.</param>
