@@ -2,7 +2,7 @@
 
 A conference organiser publishes sessions, and people register for them. The sample is built only on YAF packages and shows each pattern once, with a test. The documentation includes its code, so it shows the recommended way and takes no shortcuts. All data is synthetic.
 
-So far the sample has one bounded context, **Catalog**, with one aggregate, `Session`, which can be created, read and published over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. The Registrations service, the cross-context flows and the Aspire AppHost come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
+The sample has two bounded contexts. **Catalog** has one aggregate, `Session`, which can be created, read and published over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. **Registrations** keeps its attendees and a summary of each session Catalog publishes, which it learns from the integration event `SessionPublishedV1`. The other cross-context flows and the Aspire AppHost come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
 
 ## Layout
 
@@ -75,6 +75,8 @@ Every row names the file that shows the concept and the test that proves it. Pat
 | Query with a read model | `src/Services/Catalog/Application/Sessions/GetSession/GetSessionHandler.cs` | `tests/Catalog/Application.Tests/GetSession/GetSessionHandlerTests.cs` |
 | Generated handler registry and pipeline, approved file | `src/Services/Catalog/Application/ApplicationModule.cs` | `tests/Catalog/Application.Tests/PipelineApprovalTests.cs` |
 | Domain event handler in the transaction, reading what the command changed, publishing `SessionPublishedV1` through the outbox | `src/Services/Catalog/Application/Sessions/EventHandlers/PublishSessionPublished.cs` | `tests/Catalog/Application.Tests/Sessions/EventHandlers/PublishSessionPublishedTests.cs`, `tests/Catalog/Api.IntegrationTests/Sessions/SessionPublishedTests.cs` |
+| Idempotent consumer through the inbox; projection of another context's data | `src/Services/Registrations/Application/Sessions/IntegrationEvents/KeepSessionSummary.cs` | `tests/Registrations/Api.IntegrationTests/Sessions/SessionSummaryTests.cs` |
+| `[SystemOnly]` command sent from a consumer | `src/Services/Registrations/Application/Sessions/RefreshSessionSummary/RefreshSessionSummaryCommand.cs` | `tests/Registrations/Application.Tests/Sessions/KeepSessionSummaryTests.cs` |
 | Generated data class from the memento interface | `src/Services/Catalog/Infrastructure/Persistence/DataModel/SessionData.cs` | `tests/Catalog/Api.IntegrationTests/Persistence/SessionDataTests.cs` |
 | Repository and unit of work on PostgreSQL | `src/Services/Catalog/Infrastructure/Persistence/Repositories/SessionRepository.cs` | `tests/Catalog/Api.IntegrationTests/Persistence/SessionRepositoryTests.cs` |
 | Read model with projections that track nothing | `src/Services/Catalog/Infrastructure/Persistence/ReadModels/SessionReadModel.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SessionEndpointsTests.cs` |

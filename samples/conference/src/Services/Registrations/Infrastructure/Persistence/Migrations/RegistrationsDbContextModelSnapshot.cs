@@ -16,7 +16,7 @@ partial class RegistrationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211003117_RegistrationsSessionSummaries";
+    public override string LastMigrationId => "20261211082907_RegistrationsMessaging";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -211,6 +211,80 @@ partial class RegistrationsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("AuditId", "OccurredAt");
 
                 b.ToTable("yaf_audit_seals");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.InboxDeadRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Consumer")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("consumer");
+
+                b.Property<DateTimeOffset>("DeadAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dead_at");
+
+                b.Property<int>("DeliveryCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("delivery_count");
+
+                b.Property<string>("Envelope")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("text")
+                    .HasColumnName("envelope");
+
+                b.Property<Guid?>("MessageId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("message_id");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("reason");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("type");
+
+                b.HasKey("Id");
+
+                b.ToTable("yaf_inbox_dead");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.InboxRow", b =>
+            {
+                b.Property<string>("Consumer")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("consumer");
+
+                b.Property<Guid>("MessageId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("message_id");
+
+                b.Property<DateTimeOffset>("HandledAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("handled_at");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("Consumer", "MessageId");
+
+                b.ToTable("yaf_inbox");
             });
 
         modelBuilder.Entity("YAF.Persistence.EfCore.Protection.SubjectKeyRow", b =>

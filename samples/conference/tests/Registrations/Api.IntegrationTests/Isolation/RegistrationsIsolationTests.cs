@@ -31,10 +31,13 @@ public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
         app.SeedAsync(_tenant, Principal.User(_organiser), services =>
             RowLevelSecurityAssert.AllTenantTablesProtectedAsync(services.GetRequiredService<RegistrationsDbContext>(), _ct));
 
-    // The check above covers the tables the model has; this one names the projection's, so that a model without it fails too.
-    [Fact]
+    // The check above covers the tables the model has; this one names the projection's and the inbox's, so that a model without one fails too.
+    [Theory]
+    [InlineData("session_summaries")]
+    [InlineData("yaf_inbox")]
+    [InlineData("yaf_inbox_dead")]
     [Control("S4")]
-    public async Task SessionSummaries_HaveThePolicyAsync()
+    public async Task Table_HasThePolicyAsync(string table)
     {
         IReadOnlyList<bool> protectedTables = [];
 
@@ -44,7 +47,7 @@ public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
                 SELECT c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
                     SELECT 1 FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname AND p.policyname = 'yaf_tenant') AS "Value"
                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = current_schema() AND c.relname = 'session_summaries'
+                WHERE n.nspname = current_schema() AND c.relname = {table}
                 """).ToListAsync(_ct).ConfigureAwait(true)).ConfigureAwait(true);
 
         protectedTables.Should().Equal(true);
