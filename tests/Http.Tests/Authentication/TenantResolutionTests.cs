@@ -50,6 +50,61 @@ public sealed class TenantResolutionTests
         result.FirstError.Code.Should().Be(HttpErrors.MalformedTenant.Code);
     }
 
+    [Theory]
+    [Control("S2")]
+    [InlineData("Header")]
+    [InlineData("RouteSegment")]
+    [InlineData("Claim")]
+    public async Task EmptyTenantId_IsRefused(string source)
+    {
+        var empty = TenantId.From(Guid.Empty).ToString();
+        var context = Request();
+        var caller = Principal.Anonymous;
+        switch (source)
+        {
+            case "Header":
+                context.Request.Headers["X-Tenant-Id"] = empty;
+                break;
+            case "RouteSegment":
+                context.Request.RouteValues["tenantId"] = empty;
+                break;
+            default:
+                // The claim is read only from an authenticated user, so this caller is not anonymous.
+                context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant", empty)], "Bearer"));
+                caller = s_user;
+                break;
+        }
+
+        var result = await ResolveAsync(context, caller, ("TenantResolution:Source", source));
+
+        result.FirstError.Code.Should().Be(HttpErrors.MalformedTenant.Code);
+        _events.Should().BeEmpty();
+    }
+
+    [Theory]
+    [Control("S2")]
+    [InlineData("route")]
+    [InlineData("query")]
+    public async Task EmptyTenantIdComparedWithTheTenant_IsMalformed(string place)
+    {
+        var empty = TenantId.From(Guid.Empty).ToString();
+        var context = Request();
+        context.Request.Headers["X-Tenant-Id"] = s_tenant.ToString();
+        if (place == "route")
+        {
+            context.Request.RouteValues["tenantId"] = empty;
+        }
+        else
+        {
+            context.Request.QueryString = new QueryString($"?tenantId={empty}");
+        }
+
+        var result = await ResolveAsync(context, s_user);
+
+        result.FirstError.Code.Should().Be(HttpErrors.MalformedTenant.Code);
+        _events.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Claim_GivesTheTenant()
     {

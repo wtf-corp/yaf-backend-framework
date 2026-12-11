@@ -15,7 +15,8 @@ namespace YAF.Http.Authentication;
 
 /// <summary>
 /// Finds the tenant of a request from the source that <see cref="TenantResolutionOptions"/> names (<c>08</c> §3; <c>09</c> §4 item 2, §5).
-/// A tenant id that is not a UUID is <see cref="HttpErrors.MalformedTenant"/>. A route value or query parameter named
+/// A tenant id that is not a UUID, or is the all-zero UUID, is <see cref="HttpErrors.MalformedTenant"/>, from every source and also as the
+/// route value or query parameter compared with the tenant; no event is recorded for it. A route value or query parameter named
 /// <see cref="TenantResolutionOptions.RouteParameter"/> that differs from the tenant found is <see cref="HttpErrors.TenantMismatch"/> and
 /// the event <c>tenant.violation</c>, unless the endpoint carries <see cref="CrossTenantAttribute"/>. An authenticated caller must hold a
 /// grant in the tenant, otherwise <see cref="AuthorizationErrors.Forbidden"/> and the event <c>authz.denied</c>. An anonymous caller's
@@ -68,7 +69,7 @@ internal sealed class TenantResolution(
 
         // One id or none: several values, as several tenant claims, name no single tenant and are refused like a malformed one.
         TenantId? tenant = null;
-        if (source.Count == 1 && TenantId.TryParse(source[0], null, out var parsed))
+        if (source.Count == 1 && TryParse(source[0], out var parsed))
         {
             tenant = parsed;
         }
@@ -84,7 +85,7 @@ internal sealed class TenantResolution(
             {
                 foreach (var value in named)
                 {
-                    if (!TenantId.TryParse(value, null, out var other))
+                    if (!TryParse(value, out var other))
                     {
                         return HttpErrors.MalformedTenant;
                     }
@@ -106,6 +107,10 @@ internal sealed class TenantResolution(
 
         return tenant;
     }
+
+    // The all-zero UUID is no tenant (09 §5): no execution context may hold it, so it is refused as malformed, not as a mismatch.
+    private static bool TryParse(string? value, out TenantId tenant) =>
+        TenantId.TryParse(value, null, out tenant) && tenant != TenantId.From(Guid.Empty);
 
     private static StringValues RouteValue(HttpRequest request, string name) =>
         request.RouteValues.TryGetValue(name, out var value) && value is not null ? new StringValues(value.ToString()) : StringValues.Empty;
