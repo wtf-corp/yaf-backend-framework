@@ -30,10 +30,12 @@ public sealed class MessagingOptions
 
     /// <summary>
     /// Gets or sets what the transport does at startup with the topics and queues the host needs (key <c>Messaging:Topology</c>). The default
-    /// is <see cref="TopologyMode.Validate"/>; a host in Development that does not set the key provisions.
+    /// is <see cref="TopologyMode.Provision"/> in every environment: a host creates what its contracts and handlers need, and needs nothing
+    /// preconfigured. <see cref="TopologyMode.Validate"/> (fail the start when something is missing) and <see cref="TopologyMode.None"/> (ask
+    /// the broker nothing) are for a broker managed elsewhere, or a service that may not create anything there.
     /// </summary>
     [EnumDataType(typeof(TopologyMode))]
-    public TopologyMode Topology { get; set; } = TopologyMode.Validate;
+    public TopologyMode Topology { get; set; } = TopologyMode.Provision;
 
     /// <summary>
     /// Gets or sets how long handlers in flight may run on once the host stops, before their messages are returned for redelivery (key

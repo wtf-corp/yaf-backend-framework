@@ -31,7 +31,7 @@ Messaging:InMemory:MaxDeliveries | int | 5 | -
 Messaging:MaxConcurrency | int | 8 | -
 Messaging:Service | string | - | -
 Messaging:ShutdownGrace | TimeSpan | 00:00:20 | -
-Messaging:Topology | TopologyMode | Validate | -
+Messaging:Topology | TopologyMode | Provision | -
 Messaging:Transport | string | - | -
 Outbox:BatchSize | int | 100 | -
 Outbox:ClaimDuration | TimeSpan | 00:01:00 | -

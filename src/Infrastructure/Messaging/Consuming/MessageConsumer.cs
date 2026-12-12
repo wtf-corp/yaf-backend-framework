@@ -7,7 +7,8 @@ namespace YAF.Infrastructure.Messaging.Consuming;
 
 // The host's one subscription (06 §6, topology model), opened when the host starts: queue <app>.<service>, bound to the topic of each event
 // type its handlers name, <app>.<context>.events from the first two segments of the wire name, with those types as the filter. Each message
-// goes to MessageDispatcher. A migrator host and a host without handlers subscribe nothing and resolve no transport.
+// goes to MessageDispatcher. The subscription carries Messaging:Topology, so that the transport creates or checks the queue and its bindings
+// as it subscribes (plan 0028, deviation 10). A migrator host and a host without handlers subscribe nothing and resolve no transport.
 // Back-pressure and shutdown (06 §7): the transport handles at most Messaging:MaxConcurrency messages at once, one per partition key when it
 // has Ordering. On stop the subscription takes no new message, and the handlers in flight run on for Messaging:ShutdownGrace, by the host's
 // TimeProvider, or until the host's stop times out; then their token is cancelled and the transport returns their messages for redelivery.
@@ -29,7 +30,10 @@ internal sealed class MessageConsumer(IServiceProvider services, IntegrationEven
         var topics = types.Select(type => string.Join('.', type.Split('.')[..2]) + ".events").Distinct(StringComparer.Ordinal).ToList();
         var transport = services.GetRequiredService<IMessageTransport>();
         var ordered = transport.Capabilities.HasFlag(TransportCapabilities.Ordering);
-        var spec = new SubscriptionSpec($"{options.App}.{options.Service}", topics, types, options.MaxConcurrency, ordered);
+        var spec = new SubscriptionSpec($"{options.App}.{options.Service}", topics, types, options.MaxConcurrency, ordered)
+        {
+            Topology = options.Topology,
+        };
         var subscription = new Subscription(options.ShutdownGrace, services.GetRequiredService<TimeProvider>());
         subscription.Open(transport, spec, services.GetRequiredService<MessageDispatcher>());
         _subscription = subscription;
