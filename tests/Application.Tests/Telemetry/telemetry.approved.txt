@@ -49,6 +49,8 @@ log 2009 ReEncryptionRemaining
 log 2010 SecurityEventStoreFailed
 log 2011 PartitionCreated
 log 2012 PartitionDropped
+log 2013 OutboxWakeUpMode
+log 2014 OutboxListenerFailed
 log 3001 Unhandled
 log 3002 AuthnFailed
 log 4001 SecurityEventInformation
@@ -67,3 +69,6 @@ log 5009 MessageIgnored
 log 5010 MessageDeadLettered
 log 5011 MessageHandlerFailed
 log 5012 TopologyChecked
+log 5013 PublishedEventOffTopic
+log 6001 BrokerConnectionLost
+log 6002 BrokerConnectionRecovered

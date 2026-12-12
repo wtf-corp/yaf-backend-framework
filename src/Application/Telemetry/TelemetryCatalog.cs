@@ -7,8 +7,8 @@ namespace YAF.Application.Telemetry;
 /// </summary>
 /// <remarks>
 /// Event-id ranges: <c>YAF.Application</c> 1001–1999, <c>YAF.Persistence.EfCore*</c> 2001–2999, <c>YAF.Http*</c> 3001–3999, security
-/// events 4001–4999, <c>YAF.Infrastructure</c> 5001–5999; the rest are reserved. Each source and meter is created with its package's version
-/// and <see cref="SchemaUrl"/>.
+/// events 4001–4999, <c>YAF.Infrastructure</c> 5001–5999, <c>YAF.Messaging.RabbitMq</c> 6001–6999; the rest are reserved. Each source
+/// and meter is created with its package's version and <see cref="SchemaUrl"/>.
 /// </remarks>
 public static class TelemetryCatalog
 {
@@ -165,6 +165,12 @@ public static class TelemetryCatalog
     /// <summary>Log event: a monthly partition was dropped.</summary>
     public const int PartitionDropped = 2012;
 
+    /// <summary>Log event: how the outbox relay of a context is woken, by notifications on the direct connection or by polling only.</summary>
+    public const int OutboxWakeUpMode = 2013;
+
+    /// <summary>Log event: the outbox listener lost its connection or failed; it listens again, and the relay keeps polling.</summary>
+    public const int OutboxListenerFailed = 2014;
+
     /// <summary>Log event: an unhandled exception reached the HTTP boundary.</summary>
     public const int Unhandled = 3001;
 
@@ -219,6 +225,15 @@ public static class TelemetryCatalog
     /// <summary>Log event: the transport's topology was checked or provisioned, with what is missing.</summary>
     public const int TopologyChecked = 5012;
 
+    /// <summary>Log event: an integration event is published under another service's name, with the wire name and both topics.</summary>
+    public const int PublishedEventOffTopic = 5013;
+
+    /// <summary>Log event: the connection to the message broker was lost, with the reason's type.</summary>
+    public const int BrokerConnectionLost = 6001;
+
+    /// <summary>Log event: the connection to the message broker recovered.</summary>
+    public const int BrokerConnectionRecovered = 6002;
+
     /// <summary>The event-id range of each owner, first and last id included.</summary>
     public static IReadOnlyDictionary<string, (int First, int Last)> EventIdRanges { get; } = new Dictionary<string, (int First, int Last)>
     {
@@ -227,6 +242,7 @@ public static class TelemetryCatalog
         ["YAF.Http"] = (3001, 3999),
         [Security] = (4001, 4999),
         [InfrastructureSource] = (5001, 5999),
+        ["YAF.Messaging.RabbitMq"] = (6001, 6999),
     };
 
     /// <summary>Every source, meter, span, metric and log event, in that order; log events by id.</summary>
@@ -283,6 +299,8 @@ public static class TelemetryCatalog
         Log(SecurityEventStoreFailed, nameof(SecurityEventStoreFailed), PersistenceEfCoreSource),
         Log(PartitionCreated, nameof(PartitionCreated), PersistenceEfCoreSource),
         Log(PartitionDropped, nameof(PartitionDropped), PersistenceEfCoreSource),
+        Log(OutboxWakeUpMode, nameof(OutboxWakeUpMode), PersistenceEfCoreSource),
+        Log(OutboxListenerFailed, nameof(OutboxListenerFailed), PersistenceEfCoreSource),
         Log(Unhandled, nameof(Unhandled), "YAF.Http"),
         Log(AuthnFailed, nameof(AuthnFailed), "YAF.Http"),
         Log(SecurityEventInformation, nameof(SecurityEventInformation), Security),
@@ -301,6 +319,9 @@ public static class TelemetryCatalog
         Log(MessageDeadLettered, nameof(MessageDeadLettered), InfrastructureSource),
         Log(MessageHandlerFailed, nameof(MessageHandlerFailed), InfrastructureSource),
         Log(TopologyChecked, nameof(TopologyChecked), InfrastructureSource),
+        Log(PublishedEventOffTopic, nameof(PublishedEventOffTopic), InfrastructureSource),
+        Log(BrokerConnectionLost, nameof(BrokerConnectionLost), "YAF.Messaging.RabbitMq"),
+        Log(BrokerConnectionRecovered, nameof(BrokerConnectionRecovered), "YAF.Messaging.RabbitMq"),
     ];
 
     private static TelemetryCatalogEntry Log(int eventId, string name, string owner) => new("log", name, owner, eventId: eventId);

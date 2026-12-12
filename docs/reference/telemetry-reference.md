@@ -81,6 +81,8 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 2010 | `SecurityEventStoreFailed` | `YAF.Persistence.EfCore` |
 | 2011 | `PartitionCreated` | `YAF.Persistence.EfCore` |
 | 2012 | `PartitionDropped` | `YAF.Persistence.EfCore` |
+| 2013 | `OutboxWakeUpMode` | `YAF.Persistence.EfCore` |
+| 2014 | `OutboxListenerFailed` | `YAF.Persistence.EfCore` |
 | 3001 | `Unhandled` | `YAF.Http` |
 | 3002 | `AuthnFailed` | `YAF.Http` |
 | 4001 | `SecurityEventInformation` | `YAF.Security` |
@@ -99,6 +101,9 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 5010 | `MessageDeadLettered` | `YAF.Infrastructure` |
 | 5011 | `MessageHandlerFailed` | `YAF.Infrastructure` |
 | 5012 | `TopologyChecked` | `YAF.Infrastructure` |
+| 5013 | `PublishedEventOffTopic` | `YAF.Infrastructure` |
+| 6001 | `BrokerConnectionLost` | `YAF.Messaging.RabbitMq` |
+| 6002 | `BrokerConnectionRecovered` | `YAF.Messaging.RabbitMq` |
 
 ## Event-id ranges
 
@@ -109,3 +114,4 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `YAF.Http` | 3001 | 3999 |
 | `YAF.Security` | 4001 | 4999 |
 | `YAF.Infrastructure` | 5001 | 5999 |
+| `YAF.Messaging.RabbitMq` | 6001 | 6999 |
