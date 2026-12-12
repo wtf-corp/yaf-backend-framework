@@ -22,7 +22,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// <remarks>
 /// It does not run in a migrator, a host that runs <c>MigratorWorker&lt;TDbContext&gt;</c>, nor in a host without the execution context
 /// services of <c>AddYafApplication</c>, where it logs once (event 2007) that it does not seal. A run that fails is logged with event 2007 by
-/// the exception's type, never its message, and the next run starts at the next interval; the rows stay unsealed until then.
+/// the exception's type, never its message, and the next run starts at the next interval; the rows stay unsealed until then. An exception while
+/// the host stops is logged the same way and does not reach the host.
 /// </remarks>
 internal sealed partial class AuditSealerService(
     IServiceScopeFactory scopes,
@@ -68,9 +69,14 @@ internal sealed partial class AuditSealerService(
                 }
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OutOfMemoryException && stoppingToken.IsCancellationRequested)
         {
-            // The host stops; the rows not yet sealed are sealed by the next start.
+            // The host stops; the rows not yet sealed are sealed by the next start. Any other exception is logged here by its type, since the
+            // host would log its message, which may hold a value of a row (12 §2 rule 3).
+            if (exception is not OperationCanceledException)
+            {
+                Log.SealerFailed(logger, LogLevel.Error, $"stopping failed with {exception.GetType()}");
+            }
         }
     }
 
