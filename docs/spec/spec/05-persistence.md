@@ -271,6 +271,11 @@ Both are partitioned and purged as described in §7.
 - Connection: `AddYafPostgres<TDbContext>("connection-name")` with retry-on-failure, command timeout, `Include Error Detail` off outside Development, TLS required outside Development (`SslMode=VerifyFull`; startup check).
 - An in-memory provider is not supported for tests; integration tests use PostgreSQL in a container.
 
+> **Amended 2026-12-12**, by the owner's answers of 2026-12-12 to Q7 and Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 1 and 6):
+>
+> - The outbox relay listens only on `ConnectionStrings:<name>-direct`, whether or not the main connection goes through a pooler, which cannot be detected from a connection string. Without it the relay polls, and its startup log line says so. The notification after a commit is sent on a short-lived connection from the direct connection string. Outside Development the direct connection string needs `SslMode=VerifyFull`, as the main one does (`06-messaging.md` §3.1).
+> - `IDistributedLock`, the lease rows of `yaf_leases` and the lease fallback come with `ISingletonWorker` in M8 (`07-jobs-and-scheduling.md` §4): no loop of M7 needs a session lock. M7 builds the relay's part of "Connection pooling".
+
 ## 11. Acceptance criteria
 
 Integration tests on PostgreSQL (Testcontainers), each named after the rule it proves:
@@ -287,3 +292,5 @@ Integration tests on PostgreSQL (Testcontainers), each named after the rule it p
 - Specification translation including `And`/`Or`/`Not`, an unmapped member and a protected member.
 - Migrator: concurrent starts apply migrations once; pending migrations fail readiness.
 - Pooling: with a transaction-mode pooler and no direct connection string, the relay and singleton workers run on polling and leases.
+
+  > **Amended 2026-12-12**, by the owner's answers of 2026-12-12 to Q7 and Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 1 and 6): the relay's part of this item is M7's. The relay's mode depends only on whether `ConnectionStrings:<name>-direct` is set, so it is proved without a pooler: without the direct connection the relay polls and says so; with it a notification wakes another instance. The singleton workers' part, with leases, comes with `ISingletonWorker` in M8.

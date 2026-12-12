@@ -104,6 +104,8 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 
 > **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, decision log, the owner's option (a); Q1, confirmed in the owner's approving review of the plan; deviations 4 and 17). A message whose `yaftenant` is missing, malformed or the empty tenant id is dead-lettered and raises `tenant.violation`; no handler runs for it under any tenant. On a transport without `DeadLetter` its envelope is kept in `yaf_inbox_dead` with the empty tenant id, under the consumer runtime's standing elevation `inbox-dead-letter`, recorded once at start (`06-messaging.md` §6). No execution context may hold the empty tenant id, so no tenant scope can read, change or insert such a row. `TenantKey.For` comes with the first keys that need it, after M7's first plan (`18-build-plan.md` §2).
 
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q1 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 4): the claim check comes after 1.0 (`06-messaging.md` §5), so its object keys are not the first keys. `TenantKey.For` comes with the first object key or cache key that a plan builds.
+
 ## 6. Cryptography
 
 | Use | Algorithm | Notes |

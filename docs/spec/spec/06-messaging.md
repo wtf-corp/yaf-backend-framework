@@ -66,6 +66,8 @@ Metrics: `yaf.outbox.pending` (gauge), `yaf.outbox.lag` (age of the oldest unpub
 
 > **Amended 2026-12-11**, by the owner's answer of 2026-12-11 to Q1 (`specs/0029-messaging-followups/plan.md`, deviation 1; ticket T3): a partition key orders the events of one tenant. Step 1 and the rule on parked rows compare rows by `tenant_id` and `partition_key` together, so an open or parked row of one tenant never holds back another tenant's rows of the same key. A transport does not know the tenant, so the relay hands it `<tenant id>:<key>` as the message's partition key (a row without a key still gives none), and the in-memory transport's delivery hook does the same. The envelope's `yafpartition` and `MessageContext.PartitionKey` keep the key the publisher gave.
 
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 1): the relay listens on `yaf_outbox` only through `ConnectionStrings:<name>-direct`, never through the main connection string, whether or not a pooler is in front of it, because a transaction-mode pooler cannot be detected from a connection string. `AddYafPostgres` registers the listener for every context with an outbox; without the direct connection string it logs once that the relay polls, and the relay wakes on its poll and its local signal only. After a local commit that wrote an outbox row, the host sends `NOTIFY yaf_outbox` in the background, after the commit and outside its transaction, on a short-lived connection from the direct connection string, never on the listener's connection. A lost or failed notification never fails the command and costs another instance at most one `Outbox:PollInterval`. Outside Development the direct connection string must set `SslMode=VerifyFull`, as the main one does (`05-persistence.md` §10).
+
 ## 4. Consuming: handlers and the inbox
 
 ```csharp
@@ -93,6 +95,8 @@ For each received message the consumer runtime:
 - Inbox rows are deleted after `Inbox:Retention` (default 14 days, MUST exceed the broker's maximum redelivery horizon; validated against transport metadata at startup where known).
 - Handlers are still required to be safe under at-least-once delivery of *different* messages describing the same fact; the inbox only removes duplicates of the *same* message.
 - Ordering: only per partition key and only when the transport supports it (capability `Ordering`). A handler that needs order checks a sequence or version carried in the event.
+
+> **Amended 2026-12-12**, by the plan approved by the owner on 2026-12-12 (`specs/0028-messaging-rabbitmq/plan.md`, deviation 8): `Inbox:Retention` is not checked against "transport metadata" through the transport contract. The RabbitMQ adapter checks it at start against its own retry span, `Messaging:RabbitMq:MaxDeliveries` × `Messaging:RabbitMq:RetryDelay`, and fails the start when the retention is not above it. `IMessageTransport` gains no member for it.
 
 ## 5. Envelope
 
@@ -125,6 +129,8 @@ CloudEvents 1.0, structured JSON mode, as the canonical form stored in the outbo
 - **Claim check**: when the serialized envelope exceeds `Messaging:ClaimCheckThreshold` (default 200 KB) or the transport's `MaxMessageBytes`, `data` is stored through `IClaimCheckStore` (an `IObjectStore` bucket/prefix with lifecycle expiry) and replaced by `{"claimCheck": "<key>"}` with `datacontenttype: application/vnd.yaf.claim-check+json`.
 
 > **Amended 2026-12-09**, by the plan approved by the owner on 2026-12-09 (`specs/0027-messaging-core/plan.md`, deviation 15; Q1): until `YAF2004` comes with M10, the event registry refuses at host start an event type with a `[SecretData]` member, instead of at publish. `YAF2003` and `[AllowPersonalData]` also come with M10. Whether the claim check ships in 1.0 is an open question of M7's second plan (`18-build-plan.md` §2).
+
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q1 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 4) and the plan approved by the owner on 2026-12-12: the claim check (`IClaimCheckStore`, `IObjectStore`, `FakeObjectStore`, `Messaging:ClaimCheckThreshold`) comes after 1.0, with the first object store (`18-build-plan.md` §6). Until then a payload above the transport's limit (on RabbitMQ `Messaging:RabbitMq:MaxMessageBytes`) fails the publish, and the row parks after its attempts (§3.1). The TLS check of a broker endpoint is the RabbitMQ adapter's: outside Development the broker's URI must be `amqps://`, otherwise the start fails naming the connection string. On RabbitMQ the envelope travels in structured mode, as the body with content type `application/cloudevents+json`; binary mode is not used.
 
 ## 6. Transport abstraction
 
@@ -169,6 +175,14 @@ Each transport package registers itself under its name with keyed DI; `UseTransp
 
 > **Amended 2026-12-09**, by the owner's option (a) of 2026-12-09 (`specs/0027-messaging-core/plan.md`, decision log; deviation 17): on a transport without `DeadLetter`, a message the runtime dead-letters is written to `yaf_inbox_dead` (at `Inbox:MaxDeliveries` or on poison). A message with a readable tenant is written in a scope of that tenant, with no elevation. A message with no readable tenant (an unreadable envelope, a missing or malformed `yaftenant`, the empty tenant id included) is stored with the empty tenant id (the all-zero UUID of `05-persistence.md` §6) under one standing elevation of the consumer runtime, `Principal.System("inbox-dead-letter")` with reason `inbox-dead-letter`, opened when the consumer starts and only on such a transport. It is written by a direct `INSERT` that does not pass `TenantInterceptor`; the column stays `NOT NULL` and the policy of `05-persistence.md` §4 is unchanged. No execution context may hold the empty tenant id, so such a row is visible only to an elevated scope. No handler runs for it, and `tenant.violation` is raised (`09-security.md` §5).
 
+> **Amended 2026-12-12**, by the owner's amendment of 2026-12-12 and the owner's answers of 2026-12-12 to Q5, Q6 and Q9 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 3, 7 and 10):
+>
+> - **Topology by convention.** Every name is derived, none is configured, and nothing has to be created before a host can use it: the producer's topic is `<Messaging:App>.<Messaging:Service>.events`; a consumer's source topics are the first two segments of each wire name it handles; its queue is `<app>.<service>`, bound once per wire name. `TopologyMode` defaults to `Provision` in every environment, not only in Development and tests. `Validate` (fail the start when something is missing) and `None` (ask the broker nothing) are opt-ins, for a broker managed elsewhere or a broker account that may not create anything.
+> - **Who creates what.** `EnsureTopologyAsync(mode)` creates or checks the publishing side at start (on RabbitMQ the host's topic exchange). `Subscribe(spec)` creates or checks the consuming side (the queue, its dead-letter queue, the source topics and the bindings) as `SubscriptionSpec.Topology` says, returns once the subscription can receive, and throws, naming what failed, when it cannot, so the host's start fails. The consumer runtime sets `SubscriptionSpec.Topology` (default `Provision`) from `Messaging:Topology`. A later transport (SNS/SQS, Service Bus) plugs into the same two members; there is no other topology interface.
+> - **An event published under another service's name** (its wire name's first two segments differ from `<Messaging:App>.<Messaging:Service>`) is a warning at start, log `PublishedEventOffTopic` (5013), naming the wire name, the topic it is published to and the topic its consumers bind. It is not refused.
+> - `Messaging:AllowUnordered` and its startup error are not built: no 1.0 transport lacks `Ordering`. They come with a transport that needs them.
+> - A requested delay is held by the relay on every transport, also on one with `NativeDelay`; handing `NotBefore` to a transport comes with a transport that needs it.
+
 ### 6.1 Transport mapping
 
 The first release ships two transports: in-memory (in `YAF.Infrastructure`) and RabbitMQ (`YAF.Messaging.RabbitMq`). The AWS SNS + SQS column describes `YAF.Messaging.AwsSqs`, planned for a later release (below).
@@ -196,13 +210,26 @@ The in-memory transport is a real implementation of the contract (delivery count
 
 > **Amended 2026-12-11**, by the owner's option (a) of 2026-12-10 on #1442 (`specs/0029-messaging-followups/plan.md`, deviation 2; `specs/0027-messaging-core/plan.md`, decision log): the outbox does not carry `PublishOptions.DeduplicationId`. `yaf_outbox` (§3) has no column for it and the envelope (§5) no attribute, so an event published through `IIntegrationEventPublisher` reaches no transport with a deduplication id, and the inbox is its only deduplication. The row "Dedup id" holds for a message handed to a transport directly. A nullable column may come with the SQS FIFO adapter after 1.0, as a non-breaking change that needs a migration in every app.
 
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q5 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 2) and the plan approved by the owner on 2026-12-12. The column RabbitMQ reads:
+>
+> - **Partition key:** single active consumer. The service's quorum queue has one active consumer at a time, which handles at most one message of a key at once; a service therefore consumes on one instance at a time. The consistent-hash exchange is not used.
+> - **Retry:** in the consumer, in place: the transport holds the delivery, waits `Messaging:RabbitMq:RetryDelay` and hands the message to the handler again, so a later message of the key cannot pass it. No delay queue (TTL + DLX).
+> - **Dead letter:** at `Messaging:RabbitMq:MaxDeliveries`, or when the runtime dead-letters a message, the transport publishes a copy to the queue `<queue>.dead` with its reason, then acknowledges the original. `x-delivery-limit` and a dead-letter exchange routing to `<queue>.dead` stay as the broker's backstop.
+> - **Envelope and publish:** structured mode (§5); messages are published with `mandatory` false, so an event with no consumer yet does not fail its publish. Messages published before a consuming service first started are not kept, since its queue does not exist yet.
+> - **Max size:** `Messaging:RabbitMq:MaxMessageBytes` (default 16 MiB, RabbitMQ 4's default).
+> - **Local run:** the sample's AppHost starts RabbitMQ (`14-dev-host-and-templates.md` §1); tests take it from Testcontainers (§6.2).
+
 ### 6.2 Transport conformance suite
 
 `TransportConformance` in `YAF.Testing.Integration` is an abstract xUnit suite every adapter's test project derives from (an app's own transport can derive from it too), run against the real broker in a container: publish/receive round trip, at-least-once redelivery after handler failure, dead-lettering after the limit, poison message, ordering per key (if capable), delay (if capable), topology validate/provision, large message via claim check, health check, graceful shutdown (in-flight messages are finished or returned).
 
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q1 and the owner's amendment of 2026-12-12 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 4 and 5): the case "large message via claim check" comes with the claim check, after 1.0 (§5). The RabbitMQ run, `tests/Conformance.RabbitMq.Tests`, takes its broker from Testcontainers through `YafRabbitMqFixture` of `YAF.Testing.Integration` (`15-testing.md` §6), not from Aspire. The suite gains a case for the stop rule of §7.
+
 ## 7. Graceful shutdown and back-pressure
 
 On `ApplicationStopping`: readiness fails, subscriptions stop taking new messages, in-flight handlers get `Messaging:ShutdownGrace` (default 20 s), then their messages are returned for redelivery. Concurrency per subscription is bounded (`MaxConcurrency`, default 8; 1 per partition key when ordered). The relay stops claiming and releases its claims.
+
+> **Amended 2026-12-12**, by the plan approved by the owner on 2026-12-12 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; `18-build-plan.md` §2, item (ii) of the amendment of 2026-12-11): a transport never abandons a handler. Disposing a subscription stops new deliveries, then returns only after each handler in flight has returned and its settlement is recorded; messages not settled are returned to the broker. A handler that ignores cancellation holds the stop until the host's shutdown timeout, after which the process ends and the broker returns its unacknowledged message. "Finished or returned" in §6.2 reads in this sense.
 
 ## 8. Acceptance criteria
 

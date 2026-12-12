@@ -132,6 +132,8 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 
 Categories (traits) select what runs where: default (no Docker), `Docker`, `Broker:<name>`, `Templates`, `E2E`.
 
+> **Amended 2026-12-12**, by the owner's amendment of 2026-12-12 (`specs/0028-messaging-rabbitmq/plan.md`, decision log, answering Q2 and Q3; deviations 5 and 11): `tests/Conformance.RabbitMq.Tests`, the RabbitMQ adapter's tests and the sample's in-process tests across both services take their broker from Testcontainers, through `YafRabbitMqFixture` in `YAF.Testing.Integration`, beside `YafPostgreSqlFixture` (image `rabbitmq:4.4`, a password generated per fixture). There is no `YAF.Testing.Aspire`. The sample's end-to-end tests come with M7: `samples/conference/tests/EndToEnd` starts the sample's AppHost with RabbitMQ through `Aspire.Hosting.Testing` and drives the APIs over HTTP (`14-dev-host-and-templates.md` §1), with categories `E2E` and `Docker`.
+
 ## 7. Quality gates
 
 - Pull request: build, all non-nightly tests, architecture rules, approved files in sync, line coverage reported per package with a gate of 85 % on `YAF.Core`, `YAF.Domain`, `YAF.Application` (generated code excluded).

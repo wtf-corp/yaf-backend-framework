@@ -52,6 +52,12 @@ Sections of packages planned for a later release (`Messaging:AwsSqs`, `Storage:A
 
 > **Amended 2026-12-09**, by the owner's decision of 2026-12-09 (`specs/0027-messaging-core/plan.md`, decision log; deviation 18): "A migrator host validates none of them" read as more than the plan builds. A migrator host does not require `Messaging:App`, `Messaging:Service` or `Messaging:Transport`, but the generated validator of each section runs in every host, so a value that is set is still checked against its annotation. The defaults pass.
 
+> **Amended 2026-12-12**, by the owner's amendment of 2026-12-12 and the owner's answer of 2026-12-12 to Q1 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 4, 9 and 10):
+>
+> - Row `Messaging:RabbitMq` (`RabbitMqTransportOptions`, in `YAF.Messaging.RabbitMq`) has four keys: `Messaging:RabbitMq:ConnectionName` (default `rabbit`), `Messaging:RabbitMq:MaxDeliveries` (10), `Messaging:RabbitMq:RetryDelay` (5 s) and `Messaging:RabbitMq:MaxMessageBytes` (16 777 216). The broker's URI is the connection string `ConnectionStrings:<ConnectionName>`, by default `ConnectionStrings:rabbit`, the name the AppHost's RabbitMQ resource injects (`14-dev-host-and-templates.md` §1). A connection string is not an option and has no line in the generated reference.
+> - `Messaging:Topology` defaults to `Provision` in every environment; `Validate` and `None` are opt-ins (`06-messaging.md` §6).
+> - `Messaging:ClaimCheckThreshold` comes with the claim check, after 1.0 (`06-messaging.md` §5).
+
 > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q5) and the plan approved by the owner on 2026-12-04 (deviations 1, 5 and 6):
 >
 > - The generated reference is `docs/reference/configuration-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5). The owner treats a file path as not a decision: ADR-0017 decision 8 is not superseded, and its path reads as `docs/reference/configuration-reference.md` from now on.
@@ -70,6 +76,8 @@ Connection strings use `ConnectionStrings:<name>`; under Aspire they are injecte
 | `<name>-maintenance` | maintenance | The retention job only (`05-persistence.md` §4, §7); required when the retention job is enabled (startup check) |
 
 The migrator worker has its own connection string with the migrator role.
+
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 1): `<name>-direct` is the only connection on which the outbox relay listens for notifications, whether or not `<name>` goes through a pooler; without it the relay polls. Outside Development it needs `SslMode=VerifyFull`, as `<name>` does (`05-persistence.md` §10).
 
 ## 3. Startup diagnostics
 
