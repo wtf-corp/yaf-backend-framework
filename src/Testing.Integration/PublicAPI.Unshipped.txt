@@ -150,6 +150,7 @@ virtual YAF.Testing.Integration.TransportConformance.Timeout.get -> System.TimeS
 YAF.Testing.Integration.TransportConformance
 YAF.Testing.Integration.TransportConformance.AfterTheDeliveryLimitTheMessageIsDeadLetteredAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.TransportConformance.CapabilitiesAreTheDeclaredOnesAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.TransportConformance.DisposalReturnsAfterTheLastSettlementAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.TransportConformance.HandlerFailureDeliversTheMessageAgainAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.TransportConformance.HealthCheckIsHealthyAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.TransportConformance.MessagesOfOneKeyAreHandledInOrderOneAtATimeAsync() -> System.Threading.Tasks.Task!

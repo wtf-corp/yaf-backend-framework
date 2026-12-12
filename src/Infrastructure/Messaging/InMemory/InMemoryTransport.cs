@@ -217,8 +217,12 @@ internal sealed class InMemoryTransport(IntegrationEventRegistry registry, IOpti
         }
     }
 
+    // Called by DeadLetter before it records the letter; null outside the tests of Infrastructure.Tests, which hold the recording open with it.
+    internal Action? BeforeDeadLetterRecorded { get; set; }
+
     internal void DeadLetter(string queue, OutgoingMessage message, int deliveryCount, string reason)
     {
+        BeforeDeadLetterRecorded?.Invoke();
         var letter = new DeadLetteredMessage(queue, reason, message.Body, deliveryCount, time.GetUtcNow())
         {
             MessageId = MessageId.TryParse(message.Id, CultureInfo.InvariantCulture, out var id) ? id : null,

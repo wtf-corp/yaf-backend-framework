@@ -6,7 +6,8 @@ namespace YAF.Infrastructure.Messaging.InMemory;
 // ordered, one message of a partition key at a time in the order they came. A message is not handled before its NotBefore, by the host's
 // TimeProvider. A Retry, or an exception of the handler, puts the message back in its place at once with its delivery count raised, until
 // Messaging:InMemory:MaxDeliveries; then, or on a DeadLetter settlement, the transport keeps it in its dead letters. Disposing takes no new
-// message, lets the handlers in flight run to their end, and hands what is left, with delivery counts unchanged, back to the queue (06 §6.2).
+// message, lets the handlers in flight run to their end, returns only after their settlements are recorded (18 §2 item (ii)), and hands what
+// is left, with delivery counts unchanged, back to the queue (06 §6.2).
 internal sealed class InMemorySubscription : IAsyncDisposable
 {
     private readonly Lock _gate = new();
@@ -149,11 +150,6 @@ internal sealed class InMemorySubscription : IAsyncDisposable
             {
                 settled = true;
             }
-
-            if (--_handling == 0 && _stopped)
-            {
-                _drained.TrySetResult();
-            }
         }
 
         if (settled && settlement.Kind != SettlementKind.Ack)
@@ -164,6 +160,15 @@ internal sealed class InMemorySubscription : IAsyncDisposable
         if (settled)
         {
             _transport.Settled();
+        }
+
+        // Only now, with the settlement recorded, may a disposal waiting for this handler return (18 §2 item (ii)).
+        lock (_gate)
+        {
+            if (--_handling == 0 && _stopped)
+            {
+                _drained.TrySetResult();
+            }
         }
 
         Schedule();

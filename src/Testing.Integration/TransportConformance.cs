@@ -171,6 +171,28 @@ public abstract class TransportConformance
         }
     }
 
+    /// <summary>A handler that dead-letters its message while its subscription is disposed has its settlement recorded by the time the
+    /// disposal returns: a transport never abandons a handler (<c>06</c> §7).</summary>
+    [Fact]
+    public async Task DisposalReturnsAfterTheLastSettlementAsync()
+    {
+        Check.Capable(Capabilities, TransportCapabilities.DeadLetter);
+        var run = await StartAsync().ConfigureAwait(false);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new Received(until: release.Task);
+        var subscription = run.Subscribe(received.Answer(_ => Settlement.DeadLetter("Conformance.Stopped")), ordered: false);
+        var message = Message();
+
+        await run.Transport.PublishAsync(message, run.Ct).ConfigureAwait(false);
+        await received.CountAsync(1, Timeout, run.Ct).ConfigureAwait(false);
+        var disposing = subscription.DisposeAsync().AsTask();
+        release.SetResult();
+        await disposing.WaitAsync(Timeout, run.Ct).ConfigureAwait(false);
+
+        var dead = await ReadDeadLetteredIdsAsync(run.Transport, run.Queue, run.Ct).ConfigureAwait(false);
+        Check.That(dead.Contains(message.Id), $"Expected message {message.Id} among the dead letters of {run.Queue} when the disposal returned; got {dead.Count}.");
+    }
+
     /// <summary>The transport has exactly the capabilities the deriving class declares, so that no case is skipped by mistake.</summary>
     [Fact]
     public async Task CapabilitiesAreTheDeclaredOnesAsync()
