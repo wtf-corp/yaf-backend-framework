@@ -179,3 +179,4 @@ abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequest.get -> object!
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestPermission.get -> YAF.Application.Authorization.Permission!
 virtual YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequest.get -> object?
+virtual YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.MessagingConfiguration() -> System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string?>>!

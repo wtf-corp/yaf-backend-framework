@@ -1,5 +1,7 @@
 using IntegrationTestApp;
 using IntegrationTestApp.Notes;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -115,6 +117,37 @@ public sealed class FactoryMessagingTests
     }
 
     [Fact]
+    [Trait("Category", "Docker")]
+    public async Task DerivedFactory_RunsTheAppOnItsTransport()
+    {
+        using var app = new FakeTransportFactory();
+        await app.InitializeAsync().ConfigureAwait(true);
+        var configuration = app.Services.GetRequiredService<IConfiguration>();
+
+        var messaging = () => app.Messaging;
+
+        // The app provisioned its topology on the fake and subscribed its consumer there.
+        configuration["Messaging:Transport"].Should().Be(FakeTransport.Key);
+        (app.Transport.TopologyCalls > 0, app.Transport.Subscriptions > 0).Should().Be((true, true));
+        messaging.Should().Throw<InvalidOperationException>().WithMessage("*fake*");
+    }
+
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task DefaultFactory_StaysOnTheInMemoryTransport()
+    {
+        using var app = await StartAsync().ConfigureAwait(true);
+
+        var configuration = app.Services.GetRequiredService<IConfiguration>();
+
+        var messaging = () => app.Messaging;
+
+        // Messaging gives its operations only over the in-memory transport.
+        configuration["Messaging:Transport"].Should().Be("InMemory");
+        messaging.Should().NotThrow();
+    }
+
+    [Fact]
     public void AppWithoutMessaging_MessagingThrowsNamingAddYafMessaging()
     {
         using var host = Host.CreateApplicationBuilder().Build();
@@ -189,6 +222,66 @@ public sealed class FactoryMessagingTests
         builder.AddYafMessaging(messaging => messaging.PublishEventsFrom(typeof(NoteAdded).Assembly).UseTransportFromConfiguration());
         configure(builder);
         return builder.Build();
+    }
+
+    // A factory that runs the test app on FakeTransport, as a factory over a broker gives Messaging:Transport and registers the broker's transport.
+    private sealed class FakeTransportFactory() : YafWebApplicationFactory<Program, TestAppContext>("app")
+    {
+        public FakeTransport Transport { get; } = new();
+
+        protected override IEnumerable<KeyValuePair<string, string?>> MessagingConfiguration() =>
+        [
+            KeyValuePair.Create<string, string?>("Messaging:Transport", FakeTransport.Key),
+            KeyValuePair.Create<string, string?>("Messaging:Topology", "Provision"),
+        ];
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(Transport.Register);
+        }
+    }
+
+    // A transport that takes everything and delivers nothing, enough for the test app to start on it; it counts what the app asked of it.
+    private sealed class FakeTransport : IMessageTransport
+    {
+        public const string Key = "Fake";
+
+        private int _topologyCalls;
+        private int _subscriptions;
+
+        public string Name => "fake";
+
+        public TransportCapabilities Capabilities => TransportCapabilities.DeadLetter;
+
+        public int TopologyCalls => Volatile.Read(ref _topologyCalls);
+
+        public int Subscriptions => Volatile.Read(ref _subscriptions);
+
+        public void Register(IServiceCollection services) => services.AddKeyedSingleton<IMessageTransport>(Key, this);
+
+        public ValueTask PublishAsync(OutgoingMessage message, CancellationToken ct) => ValueTask.CompletedTask;
+
+        public ValueTask PublishBatchAsync(IReadOnlyList<OutgoingMessage> messages, CancellationToken ct) => ValueTask.CompletedTask;
+
+        public IAsyncDisposable Subscribe(SubscriptionSpec spec, MessageHandler onMessage)
+        {
+            Interlocked.Increment(ref _subscriptions);
+            return new Subscription();
+        }
+
+        public ValueTask<TopologyReport> EnsureTopologyAsync(TopologyMode mode, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _topologyCalls);
+            return ValueTask.FromResult(new TopologyReport([]));
+        }
+
+        public ValueTask<HealthCheckResult> CheckHealthAsync(CancellationToken ct) => ValueTask.FromResult(HealthCheckResult.Healthy());
+
+        private sealed class Subscription : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     // A transport of another key; For refuses it before it calls any member.
