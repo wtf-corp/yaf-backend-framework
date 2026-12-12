@@ -51,6 +51,7 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0018](0018-testing-strategy.md) | Testing strategy (the LocalStack consequence superseded in part by 0043) |
 | [0030](0030-benchmark-library.md) | BenchmarkDotNet as the benchmark library, test-only (Proposed) |
 | [0019](0019-local-development-host.md) | Local development host: Aspire with PostgreSQL and RabbitMQ; LocalStack opt-in (superseded in part by 0043: LocalStack after 1.0) |
+| [0045](0045-test-brokers-and-the-sample-apphost.md) | Tests take a broker from Testcontainers (`Testcontainers.RabbitMq` in `YAF.Testing.Integration`); Aspire 17.0.1 only in `YAF.Aspire.Hosting`, the sample's AppHost and its end-to-end tests, with the licence of every transitive package; supersedes nothing (Proposed) |
 | [0020](0020-versioning-and-release-automation.md) | Automatic versioning and release (GitHub example) |
 | [0032](0032-nuget-restore-without-lock-files.md) | Restore NuGet packages without lock files; replaces the lock-file mechanism named in 0003 and 0020 (Proposed) |
 | [0021](0021-documentation-and-generated-references.md) | Documentation site and generated references |
