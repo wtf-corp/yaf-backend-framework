@@ -1,12 +1,16 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Infrastructure.Tests.Messaging.ConsumerFixtures;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Testing;
+using YAF.Application;
 using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Messaging;
+using YAF.Infrastructure.Messaging.Consuming;
 using YAF.Infrastructure.Messaging.Envelopes;
 using YAF.Infrastructure.Messaging.Transports;
 using YAF.Testing;
@@ -129,6 +133,38 @@ public sealed class ConsumerPolicyTests
         host.Services.GetFakeLogCollector().GetSnapshot().Should().NotContain(record => record.Message.Contains(Room, StringComparison.Ordinal)
             || record.Message.Contains('\u0007', StringComparison.Ordinal));
     }
+
+    // 06 §6 (topology model); plan 0028, T26, deviation 10: the subscription tells the transport what to do with its queue and bindings.
+    [Theory]
+    [InlineData("Validate", TopologyMode.Validate)]
+    [InlineData(null, TopologyMode.Provision)]
+    public async Task Subscription_CarriesTheConfiguredTopology(string? topology, TopologyMode expected)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Configuration.AddInMemoryCollection([
+            KeyValuePair.Create("Messaging:App", (string?)"conference"),
+            KeyValuePair.Create("Messaging:Service", (string?)"registrations"),
+            KeyValuePair.Create("Messaging:Transport", (string?)CapturingTransport.Key),
+            .. topology is null ? Array.Empty<KeyValuePair<string, string?>>() : [KeyValuePair.Create("Messaging:Topology", (string?)topology)],
+        ]);
+        builder.Services.AddYafApplication(_ => { });
+        builder.Services.AddSingleton<FakeUnitOfWork>().AddSingleton(provider => new InMemoryInboxStore(provider.GetRequiredService<FakeUnitOfWork>()))
+            .AddSingleton<IInboxStore>(provider => provider.GetRequiredService<InMemoryInboxStore>())
+            .AddScoped(provider => provider.GetRequiredService<InMemoryInboxStore>().DeadLettersOf(provider));
+        var transport = new CapturingTransport();
+        builder.Services.AddKeyedSingleton<IMessageTransport>(CapturingTransport.Key, transport);
+        builder.AddYafMessaging(messaging => messaging.AddHandlersFrom<ConsumerHost>().UseTransportFromConfiguration());
+        using var host = builder.Build();
+
+        await host.StartAsync(Ct).ConfigureAwait(true);
+
+        transport.Specs.Should().ContainSingle().Which.Topology.Should().Be(expected);
+    }
+
+    [Fact]
+    public void SubscriptionSpec_TopologyDefaultsToProvision() =>
+        new SubscriptionSpec("conference.registrations", ["conference.catalog.events"], ["conference.catalog.seat-released.v1"], 1, ordered: false)
+            .Topology.Should().Be(TopologyMode.Provision);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

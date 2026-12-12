@@ -65,6 +65,8 @@ YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Ordered.get -> bool
 YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Queue.get -> string!
 YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.SubscriptionSpec(string! queue, System.Collections.Generic.IReadOnlyList<string!>! topics, System.Collections.Generic.IReadOnlyList<string!>! types, int maxConcurrency, bool ordered) -> void
 YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Topics.get -> System.Collections.Generic.IReadOnlyList<string!>!
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Topology.get -> YAF.Infrastructure.Messaging.Transports.TopologyMode
+YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Topology.init -> void
 YAF.Infrastructure.Messaging.Transports.SubscriptionSpec.Types.get -> System.Collections.Generic.IReadOnlyList<string!>!
 YAF.Infrastructure.Messaging.Transports.TopologyMode
 YAF.Infrastructure.Messaging.Transports.TopologyMode.None = 2 -> YAF.Infrastructure.Messaging.Transports.TopologyMode

@@ -91,7 +91,7 @@ public sealed class MessagingHealthTests : IDisposable
     {
         _transport.Missing = ["conference.registrations"];
 
-        var start = () => StartAsync();
+        var start = () => StartAsync(topology: "Validate");
 
         (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(true))
             .Which.Message.Should().Contain("conference.registrations").And.Contain("Messaging:Topology");
@@ -123,12 +123,14 @@ public sealed class MessagingHealthTests : IDisposable
         (await EntryAsync(TopologyCheck).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Healthy);
     }
 
-    [Fact]
-    public async Task Development_DefaultsToProvision()
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public async Task WithoutTheKey_ProvisionsInEveryEnvironment(string environment)
     {
         _transport.Missing = ["conference.registrations"];
 
-        await StartAsync(environment: Environments.Development).ConfigureAwait(true);
+        await StartAsync(environment).ConfigureAwait(true);
 
         _transport.Modes.Should().Equal(TopologyMode.Provision);
     }

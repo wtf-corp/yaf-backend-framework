@@ -43,4 +43,11 @@ public sealed class SubscriptionSpec
 
     /// <summary>Gets a value indicating whether messages of one partition key are handled one after another, in order.</summary>
     public bool Ordered { get; }
+
+    /// <summary>
+    /// Gets what the transport does with the queue, its bindings and the topics they come from when it subscribes: create what is missing
+    /// (<see cref="TopologyMode.Provision"/>, the default), fail when something is missing (<see cref="TopologyMode.Validate"/>), or ask the
+    /// broker nothing (<see cref="TopologyMode.None"/>). The consumer runtime sets it from <c>Messaging:Topology</c>.
+    /// </summary>
+    public TopologyMode Topology { get; init; } = TopologyMode.Provision;
 }

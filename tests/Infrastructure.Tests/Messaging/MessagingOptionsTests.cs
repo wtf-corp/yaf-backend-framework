@@ -31,7 +31,7 @@ public sealed class MessagingOptionsTests
     }
 
     [Fact]
-    public void Topology_DefaultsToValidate() => new MessagingOptions().Topology.Should().Be(TopologyMode.Validate);
+    public void Topology_DefaultsToProvision() => new MessagingOptions().Topology.Should().Be(TopologyMode.Provision);
 
     [Theory]
     [InlineData(" ", "catalog", "Messaging:App")]

@@ -1,6 +1,4 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -11,9 +9,9 @@ using YAF.Infrastructure.Messaging.Transports;
 namespace YAF.Infrastructure.Messaging.Health;
 
 // 06 §6 (TopologyMode); 12 §6: before any hosted service starts, so before the relay publishes or the consumer subscribes, the transport
-// checks or creates the topics, queues and bindings the host needs, as Messaging:Topology says; a host in Development that does not set the
-// key provisions. In Validate a missing one fails the start, naming it. None asks the broker nothing. Each check is logged (5012) with what
-// is missing. A migrator host and a host without a transport check nothing; invalid messaging options and an unknown transport key are
+// checks or creates the topics, queues and bindings the host needs, as Messaging:Topology says (Provision by default, in every environment;
+// plan 0028, deviation 10). In Validate a missing one fails the start, naming it. None asks the broker nothing. Each check is logged (5012)
+// with what is missing. A migrator host and a host without a transport check nothing; invalid messaging options and an unknown transport key are
 // reported by their own checks.
 internal sealed partial class TopologyStartup(IServiceProvider services, bool migrator) : IStartupCheck
 {
@@ -37,7 +35,7 @@ internal sealed partial class TopologyStartup(IServiceProvider services, bool mi
         TopologyMode mode;
         try
         {
-            mode = Mode(services.GetRequiredService<IOptions<MessagingOptions>>().Value);
+            mode = services.GetRequiredService<IOptions<MessagingOptions>>().Value.Topology;
             transport = services.GetRequiredService<IMessageTransport>();
         }
         catch (Exception exception) when (exception is OptionsValidationException or InvalidOperationException)
@@ -60,11 +58,6 @@ internal sealed partial class TopologyStartup(IServiceProvider services, bool mi
                 $"The broker of transport {transport.Name} lacks {missing}: create them, or set {TopologyKey} to Provision where the service may.",
                 TopologyKey);
     }
-
-    private TopologyMode Mode(MessagingOptions options) =>
-        services.GetService<IHostEnvironment>()?.IsDevelopment() == true && services.GetService<IConfiguration>()?[TopologyKey] is null
-            ? TopologyMode.Provision
-            : options.Topology;
 
     private StartupCheckResult Complete()
     {
