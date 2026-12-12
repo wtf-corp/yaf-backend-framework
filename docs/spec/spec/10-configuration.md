@@ -55,7 +55,7 @@ Sections of packages planned for a later release (`Messaging:AwsSqs`, `Storage:A
 > **Amended 2026-12-12**, by the owner's amendment of 2026-12-12 and the owner's answer of 2026-12-12 to Q1 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 4, 9 and 10):
 >
 > - Row `Messaging:RabbitMq` (`RabbitMqTransportOptions`, in `YAF.Messaging.RabbitMq`) has four keys: `Messaging:RabbitMq:ConnectionName` (default `rabbit`), `Messaging:RabbitMq:MaxDeliveries` (10), `Messaging:RabbitMq:RetryDelay` (5 s) and `Messaging:RabbitMq:MaxMessageBytes` (16 777 216). The broker's URI is the connection string `ConnectionStrings:<ConnectionName>`, by default `ConnectionStrings:rabbit`, the name the AppHost's RabbitMQ resource injects (`14-dev-host-and-templates.md` §1). A connection string is not an option and has no line in the generated reference.
-> - `Messaging:Topology` defaults to `Provision` in every environment; `Validate` and `None` are opt-ins (`06-messaging.md` §6).
+> - `Messaging:Topology` defaults to `Provision` in every environment; `Validate` and `None` are opt-ins (`06-messaging.md` §6). The owner's amendment of 2026-12-12 amends ADR-0012 decision 9 ("Modes: `Provision` (Development, tests), `Validate` (default elsewhere), `None`"): the ADR is not superseded, and its modes read as `Provision` (the default in every environment), `Validate` and `None` from now on. A broker account in production therefore needs the right to create the exchanges and queues, or the deployment sets `Validate`.
 > - `Messaging:ClaimCheckThreshold` comes with the claim check, after 1.0 (`06-messaging.md` §5).
 
 > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q5) and the plan approved by the owner on 2026-12-04 (deviations 1, 5 and 6):
@@ -77,7 +77,7 @@ Connection strings use `ConnectionStrings:<name>`; under Aspire they are injecte
 
 The migrator worker has its own connection string with the migrator role.
 
-> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 1): `<name>-direct` is the only connection on which the outbox relay listens for notifications, whether or not `<name>` goes through a pooler; without it the relay polls. Outside Development it needs `SslMode=VerifyFull`, as `<name>` does (`05-persistence.md` §10).
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 1): `<name>-direct` is the only connection on which the outbox relay listens for notifications, whether or not `<name>` goes through a pooler; without it the relay polls. Outside Development it needs `SslMode=VerifyFull`, as `<name>` does (`05-persistence.md` §10). The owner's answer to Q8 amends ADR-0012 decision 4 ("optional `LISTEN/NOTIFY` on a session-mode connection"): the ADR is not superseded, and its wake-up reads as `LISTEN/NOTIFY` on `ConnectionStrings:<name>-direct` only, polling otherwise, from now on.
 
 ## 3. Startup diagnostics
 
