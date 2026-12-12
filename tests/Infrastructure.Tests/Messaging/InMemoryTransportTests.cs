@@ -93,6 +93,42 @@ public sealed class InMemoryTransportTests
         transport.DeadLetters.Select(letter => (letter.DeliveryCount, letter.Reason)).Should().Equal((1, "Input.InvalidCharacters"));
     }
 
+    // 18 §2 item (ii): a subscription's disposal returns only after its last settlement is recorded (#1427). The recording of the dead
+    // letter is held open through the transport's test callback; while it is held, the disposal must not have returned.
+    [Fact]
+    public async Task Dispose_ReturnsAfterTheLastSettlementIsRecorded()
+    {
+        var transport = await ProvisionedAsync().ConfigureAwait(true);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recording = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        transport.BeforeDeadLetterRecorded = () =>
+        {
+            recording.TrySetResult();
+            release.Wait(Ct);
+        };
+        var subscription = transport.Subscribe(Spec(), async (_, _) =>
+        {
+            started.TrySetResult();
+            await stop.Task.ConfigureAwait(false);
+            return Settlement.DeadLetter("Tests.Stopped");
+        });
+        await transport.PublishAsync(s_message, Ct).ConfigureAwait(true);
+        await started.Task.WaitAsync(Ct).ConfigureAwait(true);
+
+        var disposing = subscription.DisposeAsync().AsTask();
+        stop.SetResult();
+        await recording.Task.WaitAsync(Ct).ConfigureAwait(true);
+        var returnedWhileHeld = disposing.IsCompleted;
+        var atReturn = disposing.ContinueWith(
+            _ => (transport.DeadLetters.Count, Idle: transport.WaitForIdleAsync(Ct).IsCompleted), Ct, TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        release.Set();
+
+        (returnedWhileHeld, await atReturn.WaitAsync(Ct).ConfigureAwait(true)).Should().Be((false, (1, true)));
+    }
+
     [Fact]
     public async Task TwoInstances_ShareNothing()
     {
