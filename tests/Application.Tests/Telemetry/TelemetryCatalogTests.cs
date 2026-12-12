@@ -5,7 +5,7 @@ using YAF.Testing;
 
 namespace Application.Tests.Telemetry;
 
-// 12 §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6.
+// 12 §2 rule 2, §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6; plan 0028, T4.
 public sealed class TelemetryCatalogTests
 {
     [Fact]
@@ -98,6 +98,28 @@ public sealed class TelemetryCatalogTests
             "log 5011 MessageHandlerFailed",
             "log 5012 TopologyChecked",
         ]);
+    }
+
+    // Plan 0028, T4 ("Telemetry names added").
+    [Fact]
+    public void Catalog_HasTheLogEventsOfPlan0028()
+    {
+        var events = TelemetryCatalog.All.Where(entry => entry.Kind == "log").Select(entry => (entry.EventId, entry.Name, entry.Owner));
+
+        events.Should().Contain(
+        [
+            (2013, "OutboxWakeUpMode", TelemetryCatalog.PersistenceEfCoreSource),
+            (2014, "OutboxListenerFailed", TelemetryCatalog.PersistenceEfCoreSource),
+            (5013, "PublishedEventOffTopic", TelemetryCatalog.InfrastructureSource),
+            (6001, "BrokerConnectionLost", "YAF.Messaging.RabbitMq"),
+            (6002, "BrokerConnectionRecovered", "YAF.Messaging.RabbitMq"),
+        ]);
+    }
+
+    [Fact]
+    public void EventIdRanges_HasTheRabbitMqRange()
+    {
+        TelemetryCatalog.EventIdRanges.Should().Contain("YAF.Messaging.RabbitMq", (6001, 6999));
     }
 
     [Fact]
