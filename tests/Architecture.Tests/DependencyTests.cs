@@ -9,6 +9,10 @@ namespace Architecture.Tests;
 // Assembly references allowed by ADR-0003 ("Allow-list for core packages", "Enforcement"), 01 §6 item 2, 02 §12 item 1 and 15 §8 item 3.
 public sealed class DependencyTests
 {
+    private const string RabbitMqAdapter = "YAF.Messaging.RabbitMq";
+
+    private const string RabbitMqClient = "RabbitMQ.Client";
+
     private static readonly ReflectionAssembly s_core = ReflectionAssembly.Load("YAF.Core");
 
     private static readonly ReflectionAssembly s_domain = ReflectionAssembly.Load("YAF.Domain");
@@ -220,6 +224,31 @@ public sealed class DependencyTests
         names.Should().OnlyContain(name => IsAllowedForTesting(name));
     }
 
+    // ADR-0044 decision 2: YAF packages, the Microsoft.Extensions assemblies, the .NET libraries and the broker vendor's client.
+    [Fact]
+    public void RabbitMqDependencies_AreAllowed()
+    {
+        var references = ReflectionAssembly.Load(RabbitMqAdapter).GetReferencedAssemblies().Select(reference => reference.Name!);
+        var declared = DeclaredDependencies(RabbitMqAdapter);
+
+        references.Should().NotBeEmpty().And.OnlyContain(name => IsAllowedForRabbitMq(name));
+        declared.Should().Contain(RabbitMqClient).And.OnlyContain(name => IsAllowedForRabbitMq(name));
+    }
+
+    // ADR-0044 decision 1, ADR-0006: among the packages under src/, only the adapter declares or references the client. Test projects may
+    // (decision 4), so only the YAF.* assemblies of this project's output are read; EveryPackageUnderSrc_IsRead keeps that list complete.
+    [Fact]
+    public void RabbitMqClient_IsReferencedOnlyByTheAdapter()
+    {
+        var packages = Directory.EnumerateFiles(AppContext.BaseDirectory, "YAF.*.dll").Select(Path.GetFileNameWithoutExtension).ToList();
+
+        packages.Should().Contain(RabbitMqAdapter);
+        packages.Where(package => package != RabbitMqAdapter
+                && (DeclaredDependencies(package!).Contains(RabbitMqClient)
+                    || ReflectionAssembly.Load(package!).GetReferencedAssemblies().Any(reference => reference.Name == RabbitMqClient)))
+            .Should().BeEmpty();
+    }
+
     [Theory]
     [MemberData(nameof(ThinSlicePackages))]
     public void ThinSlicePackage_HasNoPublicTypeInInternalNamespace(string assemblyName)
@@ -241,7 +270,10 @@ public sealed class DependencyTests
         var target = document.RootElement.GetProperty("targets").EnumerateObject().Single(property => !property.Name.Contains('/', StringComparison.Ordinal)).Value;
         var entry = target.EnumerateObject().Single(property => property.Name.StartsWith(library + "/", StringComparison.Ordinal)).Value;
 
-        return [.. entry.GetProperty("dependencies").EnumerateObject().Select(dependency => dependency.Name)];
+        // A library without dependencies, such as YAF.Analyzers, has no such property.
+        return entry.TryGetProperty("dependencies", out var dependencies)
+            ? [.. dependencies.EnumerateObject().Select(dependency => dependency.Name)]
+            : [];
     }
 
     // The .NET libraries and the one third-party package of ADR-0003's row for YAF.Core.
@@ -296,6 +328,11 @@ public sealed class DependencyTests
         or "Docker.DotNet" // the Docker client of Testcontainers, whose types its API exposes
         or "Microsoft.AspNetCore.Mvc.Testing" or "Microsoft.AspNetCore.TestHost" // the ASP.NET Core test host
         || name.StartsWith("Testcontainers.", StringComparison.Ordinal) || name.StartsWith("xunit.", StringComparison.Ordinal);
+
+    // ADR-0044 decision 2: YAF.Infrastructure's row plus YAF.Infrastructure and RabbitMQ.Client, the one package under src/ that may name it.
+    // The client's own dependencies are not the adapter's (ADR-0044, Context).
+    private static bool IsAllowedForRabbitMq(string name) =>
+        IsAllowedForInfrastructure(name) || name is "YAF.Infrastructure" or RabbitMqClient;
 
     // Pure helpers with no test framework, ASP.NET Core, EF Core or Testcontainers (15 §3, §8 item 3); the test clock wraps FakeTimeProvider.
     // YAF.Testing may reference YAF.Application and nothing beyond its row, which holds the Microsoft.Extensions assemblies

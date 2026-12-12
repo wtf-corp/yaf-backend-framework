@@ -1,0 +1,11 @@
+#nullable enable
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.ConnectionName.get -> string!
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.ConnectionName.set -> void
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.MaxDeliveries.get -> int
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.MaxDeliveries.set -> void
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.MaxMessageBytes.get -> int
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.MaxMessageBytes.set -> void
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.RabbitMqTransportOptions() -> void
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.RetryDelay.get -> System.TimeSpan
+YAF.Messaging.RabbitMq.RabbitMqTransportOptions.RetryDelay.set -> void

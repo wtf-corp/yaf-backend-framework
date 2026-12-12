@@ -112,6 +112,17 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 | `Messaging:Topology` | TopologyMode | `Provision` | no | no | no | Gets or sets what the transport does at startup with the topics and queues the host needs (key `Messaging:Topology`). The default is `Provision` in every environment: a host creates what its contracts and handlers need, and needs nothing preconfigured. `Validate` (fail the start when something is missing) and `None` (ask the broker nothing) are for a broker managed elsewhere, or a service that may not create anything there. |
 | `Messaging:Transport` | string | - | no | no | no | Required in every host that calls `AddYafMessaging`, except a migrator host. Gets or sets the key of the transport (key `Messaging:Transport`), such as `InMemory`. There is no default. |
 
+## `Messaging:RabbitMq`
+
+`YAF.Messaging.RabbitMq.RabbitMqTransportOptions` in `YAF.Messaging.RabbitMq`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Messaging:RabbitMq:ConnectionName` | string | `rabbit` | yes | no | no | Gets or sets the name of the connection string that holds the broker's AMQP URI, `ConnectionStrings:<name>` (key `Messaging:RabbitMq:ConnectionName`). The default is `rabbit`; not empty. |
+| `Messaging:RabbitMq:MaxDeliveries` | int | `10` | no | no | no | Gets or sets after how many deliveries the transport dead-letters a message (key `Messaging:RabbitMq:MaxDeliveries`). The default is 10; at least 1. |
+| `Messaging:RabbitMq:MaxMessageBytes` | int | `16777216` | no | no | no | Gets or sets the largest message, in bytes, the transport publishes; a larger one fails its publish (key `Messaging:RabbitMq:MaxMessageBytes`). The default is 16 777 216 (16 MiB), RabbitMQ 4's default `max_message_size`; at least 1. |
+| `Messaging:RabbitMq:RetryDelay` | TimeSpan | `00:00:05` | no | no | no | Gets or sets how long the transport waits before it hands a message whose handler asked for a retry to the handler again (key `Messaging:RabbitMq:RetryDelay`). The default is 5 seconds; a positive time span of at most 49.17:02:47. |
+
 ## `Outbox`
 
 `YAF.Infrastructure.Messaging.Outbox.OutboxOptions` in `YAF.Infrastructure`, fixed at startup.
