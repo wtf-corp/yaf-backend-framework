@@ -14,6 +14,7 @@
     <Project Path="samples/conference/tests/Catalog/Api.IntegrationTests/Catalog.Api.IntegrationTests.csproj" />
     <Project Path="samples/conference/tests/Catalog/Application.Tests/Catalog.Application.Tests.csproj" />
     <Project Path="samples/conference/tests/Catalog/Domain.Tests/Catalog.Domain.Tests.csproj" />
+    <Project Path="samples/conference/tests/Messaging.IntegrationTests/Conference.Messaging.IntegrationTests.csproj" />
     <Project Path="samples/conference/tests/Registrations/Api.IntegrationTests/Registrations.Api.IntegrationTests.csproj" />
     <Project Path="samples/conference/tests/Registrations/Application.Tests/Registrations.Application.Tests.csproj" />
     <Project Path="samples/conference/tests/Registrations/Domain.Tests/Registrations.Domain.Tests.csproj" />

@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Catalog and Registrations side by side in one process, on the transport CONFERENCE_TEST_TRANSPORT names: InMemory (the default) or
+       RabbitMq, on one broker (06 §8 item 6; 18 §2 row M7; plan 0028, T21). Tests that need PostgreSQL or RabbitMQ carry Category=Docker. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>YAF.Samples.Conference.Messaging.IntegrationTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="AwesomeAssertions" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the tests get both here as an app gets them from the
+       YAF.Core package (specs/0009-domain/research.md §6). Both APIs declare a global Program, so each comes under an alias of its own. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../../src/Testing.Integration/Testing.Integration.csproj" />
+    <ProjectReference Include="../../src/Services/Catalog/Api/Catalog.Api.csproj" Aliases="catalog" />
+    <ProjectReference Include="../../src/Services/Catalog/Infrastructure/Catalog.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Services/Registrations/Api/Registrations.Api.csproj" Aliases="registrations" />
+    <ProjectReference Include="../../src/Services/Registrations/Infrastructure/Registrations.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!-- Both APIs read appsettings.json from their content root, and both copy one to this output folder. Each host's content root is a
+       folder of its own with its service's settings, so that neither runs with the other's Messaging:Service. -->
+  <ItemGroup>
+    <None Include="../../src/Services/Catalog/Api/appsettings*.json" Link="catalog/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Services/Registrations/Api/appsettings*.json" Link="registrations/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Import Project="../../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
