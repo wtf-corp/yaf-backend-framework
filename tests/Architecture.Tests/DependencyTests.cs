@@ -9,6 +9,8 @@ namespace Architecture.Tests;
 // Assembly references allowed by ADR-0003 ("Allow-list for core packages", "Enforcement"), 01 §6 item 2, 02 §12 item 1 and 15 §8 item 3.
 public sealed class DependencyTests
 {
+    private const string AspireHosting = "YAF.Aspire.Hosting";
+
     private const string RabbitMqAdapter = "YAF.Messaging.RabbitMq";
 
     private const string RabbitMqClient = "RabbitMQ.Client";
@@ -249,6 +251,25 @@ public sealed class DependencyTests
             .Should().BeEmpty();
     }
 
+    // ADR-0045 decision 2: YAF.Aspire.Hosting declares Aspire.Hosting and Aspire.Hosting.RabbitMQ and nothing else, so never
+    // Aspire.Hosting.AppHost, whose build assets would make it an AppHost (research §3); no other package under src/ declares or references
+    // an Aspire package or YAF.Aspire.Hosting. Only the YAF.* assemblies of this project's output are read, as for the RabbitMQ client.
+    [Fact]
+    public void AspireHosting_IsReferencedOnlyByItsPackages()
+    {
+        var packages = Directory.EnumerateFiles(AppContext.BaseDirectory, "YAF.*.dll").Select(Path.GetFileNameWithoutExtension).ToList();
+        var declared = DeclaredDependencies(AspireHosting);
+        var references = ReflectionAssembly.Load(AspireHosting).GetReferencedAssemblies().Select(reference => reference.Name!);
+
+        declared.Should().BeEquivalentTo("Aspire.Hosting", "Aspire.Hosting.RabbitMQ");
+        references.Should().Contain("Aspire.Hosting.RabbitMQ")
+            .And.OnlyContain(name => name.StartsWith("System.", StringComparison.Ordinal) || name == "Aspire.Hosting" || name == "Aspire.Hosting.RabbitMQ");
+        packages.Where(package => package != AspireHosting
+                && (DeclaredDependencies(package!).Any(IsAspire)
+                    || ReflectionAssembly.Load(package!).GetReferencedAssemblies().Any(reference => IsAspire(reference.Name!))))
+            .Should().BeEmpty();
+    }
+
     [Theory]
     [MemberData(nameof(ThinSlicePackages))]
     public void ThinSlicePackage_HasNoPublicTypeInInternalNamespace(string assemblyName)
@@ -333,6 +354,10 @@ public sealed class DependencyTests
     // The client's own dependencies are not the adapter's (ADR-0044, Context).
     private static bool IsAllowedForRabbitMq(string name) =>
         IsAllowedForInfrastructure(name) || name is "YAF.Infrastructure" or RabbitMqClient;
+
+    // Aspire's packages and YAF.Aspire.Hosting, which brings them (ADR-0045 decision 2).
+    private static bool IsAspire(string name) =>
+        name == "Aspire.Hosting" || name.StartsWith("Aspire.Hosting.", StringComparison.Ordinal) || name == AspireHosting;
 
     // Pure helpers with no test framework, ASP.NET Core, EF Core or Testcontainers (15 §3, §8 item 3); the test clock wraps FakeTimeProvider.
     // YAF.Testing may reference YAF.Application and nothing beyond its row, which holds the Microsoft.Extensions assemblies
