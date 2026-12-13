@@ -78,6 +78,8 @@ internal sealed class CloseFinishedSessions(...) : ICronJob
 
 `ISingletonWorker` runs a loop on exactly one instance at a time, with automatic takeover; used sparingly (the relay and runners do not need it; the audit chain sealer of `05-persistence.md` does). The guard is a session-level PostgreSQL advisory lock, which needs a session-mode connection: the worker takes it on the direct connection string (`ConnectionStrings:<name>-direct`) when the main one goes through a transaction-mode pooler. When no session-mode connection is configured, the guard is a lease row in `yaf_leases` (owner, expiry, renewed on each heartbeat; takeover after expiry) instead. A worker's work must tolerate a brief overlap at takeover in lease mode, so it is written to be idempotent.
 
+> **Amended 2026-12-12**, by the owner's answer of 2026-12-12 to Q7 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviation 6): the lease fallback, `yaf_leases` and `IDistributedLock` (`05-persistence.md` §10) come with `ISingletonWorker` in M8, not with M7's direct connection: no loop of M7 needs a session lock.
+
 Every hosted loop in the framework reports a **heartbeat** (`IHeartbeatRegistry`); the liveness check fails when a loop has not ticked for three intervals, so a stuck loop restarts the instance.
 
 ## 5. Acceptance criteria
