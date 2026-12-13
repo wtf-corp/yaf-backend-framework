@@ -202,8 +202,41 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
         }
     }
 
-    private ValueTask<Settlement> HandleAsync(IReadOnlyBasicProperties properties, string routingKey, byte[] body, int count, DateTimeOffset receivedAt) =>
-        onMessage(new IncomingMessage(properties.MessageId ?? string.Empty, properties.Type ?? routingKey, body, count, receivedAt), _stopping.Token);
+    // The message as published: its content type and its own headers, without the transport's and the broker's (06 §6.2). A handler that
+    // throws has not handled the message, which is retried, as InMemorySubscription does; one cancelled while stopping stays unsettled.
+    private async ValueTask<Settlement> HandleAsync(
+        IReadOnlyBasicProperties properties, string routingKey, byte[] body, int count, DateTimeOffset receivedAt)
+    {
+        var (id, type, headers) = (properties.MessageId ?? string.Empty, properties.Type ?? routingKey, OwnHeaders(properties));
+        var message = properties.ContentType is { } contentType
+            ? new IncomingMessage(id, type, body, count, receivedAt) { ContentType = contentType, Headers = headers }
+            : new IncomingMessage(id, type, body, count, receivedAt) { Headers = headers };
+
+        try
+        {
+            return await onMessage(message, _stopping.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException
+            && !(_stopping.IsCancellationRequested && exception is OperationCanceledException))
+        {
+            return Settlement.Retry;
+        }
+    }
+
+    // The publisher writes each header of the message as a string, which arrives as an AMQP long string, a byte array.
+    private static Dictionary<string, string> OwnHeaders(IReadOnlyBasicProperties properties)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, value) in properties.Headers ?? new Dictionary<string, object?>())
+        {
+            if (value is byte[] bytes && name is not (PartitionHeader or ReasonHeader or DeliveryCountHeader))
+            {
+                headers[name] = Encoding.UTF8.GetString(bytes);
+            }
+        }
+
+        return headers;
+    }
 
     // Settles without the stopping token, so that a dead letter whose copy was published is also acknowledged.
     private async ValueTask SettleAsync(ulong deliveryTag, IReadOnlyBasicProperties properties, byte[] body, Settlement settlement)
