@@ -53,7 +53,7 @@ ADR-0012 decided the messaging design before its broker adapter was planned. Pla
 - A production broker account needs configure rights, or the deployment sets `Validate` and creates the resources itself. A misspelt subscription creates a new queue instead of failing the start, and a queue whose consumer is removed stays bound and keeps collecting messages until someone deletes it.
 - A host without a pooler and without `-direct` polls, though `LISTEN` would have worked on its main connection: other instances wake after up to `Outbox:PollInterval` (2 s by default) instead of at once. Low latency across instances costs a second connection string.
 - The relay never relies on a listener that a pooler silences; the log event at start shows which wake-up a host has.
-- An event larger than the broker allows cannot be published in 1.0. It parks and degrades readiness; the publisher must send ids instead. `TenantKey.For` (`spec/09-security.md` §5) waits too, since the claim check's keys would have been its first use.
+- An event larger than the broker allows cannot be published in 1.0. It parks and degrades readiness; the publisher must send ids instead. `TenantKey.For` (`spec/09-security.md` §5) is not built by plan 0028, whose claim-check keys would have been its first use; it comes with the first plan that builds an object key or a cache key (Q1 (c)).
 - The object-storage emulator of the default AppHost (`spec/14-dev-host-and-templates.md` §1) serves nothing in 1.0 for messaging.
 - The specification describes the claim check without building it; readers check `spec/18-build-plan.md` §2 and §6 first.
 
@@ -61,13 +61,14 @@ ADR-0012 decided the messaging design before its broker adapter was planned. Pla
 
 - Topology: `MessagingOptionsTests.Topology_DefaultsToProvision`, `MessagingHealthTests.WithoutTheKey_ProvisionsInEveryEnvironment` and `ConsumerPolicyTests.SubscriptionSpec_TopologyDefaultsToProvision` in `tests/Infrastructure.Tests`, and the default in `tests/Compliance.Tests/configuration.approved.txt` (T26, #1608).
 - Wake-up: the tests of plan 0028's T8 (#1613): no listener without `-direct`, the listener on the direct string, and log event 2013.
-- Claim check: `spec/18-build-plan.md` §1 rule 11; no type or option of it exists. The human owner checks this at the milestone's exit. No test checks its absence; beyond that, this is kept by review.
+- Claim check: `spec/18-build-plan.md` §1 rule 11 ("Build only what §2 lists"), once the §2 amendment written by plan 0028 T1 (pull request #1606) has taken the claim check out of row M7; until that change merges, row M7 still lists it and rule 11 does not enforce this decision. No type or option of it exists. The human owner checks this at the milestone's exit. No test checks its absence; beyond that, this is kept by review.
 
 ## Guidance for agents
 
 - Do not reintroduce an environment-dependent topology default; a mode other than `Provision` is the deployment's choice in configuration.
 - Never open a `LISTEN` on the main connection string, and never infer a pooler from a connection string.
-- Do not create `IClaimCheckStore`, `IObjectStore`, `Messaging:ClaimCheckThreshold` or `TenantKey.For` in a milestone of the initial build. If a ticket seems to need one, stop and ask.
+- Do not create `IClaimCheckStore`, `IObjectStore` or `Messaging:ClaimCheckThreshold` in a milestone of the initial build. If a ticket seems to need one, stop and ask.
+- `TenantKey.For` is not deferred by this record: build it with the first plan that builds an object key or a cache key (plan 0028, Q1 (c)).
 - Keep large data out of integration events: ids, not documents.
 
 ## Related
