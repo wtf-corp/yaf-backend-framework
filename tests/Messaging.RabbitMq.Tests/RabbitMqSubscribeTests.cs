@@ -79,9 +79,9 @@ public sealed class RabbitMqSubscribeTests(YafRabbitMqFixture broker) : IClassFi
         (await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct)).Type.Should().Be("conference.catalog.session-published.v1");
     }
 
-    // AMQP 0-9-1 has no passive queue.bind, so Validate checks the source exchanges and the queues; a missing binding is not detected.
+    // Validate checks only that exchanges and queues exist (owner's decision on #1592): AMQP 0-9-1 has no passive queue.bind.
     [Fact]
-    public void Validate_MissingSourceExchangeOrBinding_FailsNamingIt()
+    public void Validate_MissingSourceExchange_FailsNamingIt()
     {
         var subscribe = () => Subscribe(Spec("no-source", TopologyMode.Validate, source: "absent.catalog"), (_, _) => ValueTask.FromResult(Settlement.Ack));
 

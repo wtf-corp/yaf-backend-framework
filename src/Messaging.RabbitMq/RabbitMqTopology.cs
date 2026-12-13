@@ -8,7 +8,8 @@ namespace YAF.Messaging.RabbitMq;
 // <Messaging:App>.<Messaging:Service>.events. Provision declares it, which is idempotent; Validate declares it passively, and NOT_FOUND means
 // missing. The caller asks nothing in None. Each call has a channel of its own: the broker closes one whose passive declaration fails.
 // T25: the consuming side as SubscriptionSpec.Topology says, the source exchanges, the quorum queue, <queue>.dead and one binding per type
-// from each source exchange. Validate checks exchanges and queues passively; AMQP 0-9-1 cannot check a binding or a queue's arguments.
+// from each source exchange. Validate checks only that exchanges and queues exist (owner's decision on #1592): AMQP 0-9-1 cannot check a
+// binding or a queue's arguments.
 internal static class RabbitMqTopology
 {
     private const ushort NotFound = 404;
@@ -56,6 +57,7 @@ internal static class RabbitMqTopology
             await StepAsync($"queue {dead}", spec, () => channel.QueueDeclareAsync(dead, durable: true, exclusive: false, autoDelete: false,
                 provision ? new Dictionary<string, object?> { ["x-queue-type"] = "quorum" } : null, passive: !provision, cancellationToken: ct))
                 .ConfigureAwait(false);
+            // Provision only: Validate checks no binding, by the owner's decision on #1592.
             foreach (var (topic, type) in provision ? spec.Topics.SelectMany(topic => spec.Types.Select(type => (topic, type))) : [])
             {
                 await StepAsync($"binding {type} from exchange {topic}", spec, () => channel.QueueBindAsync(spec.Queue, topic, type, cancellationToken: ct))
