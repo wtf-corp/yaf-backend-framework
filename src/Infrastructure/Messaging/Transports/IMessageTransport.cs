@@ -28,9 +28,14 @@ public interface IMessageTransport
     ValueTask PublishBatchAsync(IReadOnlyList<OutgoingMessage> messages, CancellationToken ct);
 
     /// <summary>Starts delivering the messages of a subscription to a handler. The transport owns polling and pushes each message.</summary>
+    /// <remarks>
+    /// The transport first creates or checks the queue, its dead letters, its topics and bindings, as <see cref="SubscriptionSpec.Topology"/>
+    /// says. It returns once the subscription can receive, so a message published afterwards reaches the handler.
+    /// </remarks>
     /// <param name="spec">The queue, topics, types and concurrency of the subscription.</param>
     /// <param name="onMessage">The handler; the transport settles each message as it answers.</param>
     /// <returns>A handle whose disposal stops the subscription once the messages in flight are settled.</returns>
+    /// <exception cref="InvalidOperationException">The subscription cannot be opened, so the host's start fails; the message names why.</exception>
     IAsyncDisposable Subscribe(SubscriptionSpec spec, MessageHandler onMessage);
 
     /// <summary>Checks or creates the topics, queues and bindings the host needs, as <paramref name="mode"/> says.</summary>
