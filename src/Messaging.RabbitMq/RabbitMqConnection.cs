@@ -1,0 +1,93 @@
+using Microsoft.Extensions.Logging;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using YAF.Application.Telemetry;
+
+namespace YAF.Messaging.RabbitMq;
+
+// The host's one connection to the broker (06 §6.1; plan 0028, T13), opened on first use from the broker's AMQP URI, with the client's
+// automatic recovery of the connection and its topology. A connection lost other than by this host logs 6001 with the reason's type, its
+// recovery 6002; neither logs the URI or the broker's reply text. Checked against RabbitMQ.Client 7.3.0 (its XML docs and research §2).
+internal sealed partial class RabbitMqConnection(string connectionString, ILogger<RabbitMqConnection> logger) : IAsyncDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private IConnection? _connection;
+    private volatile bool _blocked;
+
+    // Whether the connection is open and the broker does not block it; false before the first use.
+    public bool IsOpen => Volatile.Read(ref _connection) is { IsOpen: true } && !_blocked;
+
+    // Opens the connection on the first call; a failed attempt throws, and the next call tries again.
+    public async ValueTask<IConnection> GetAsync(CancellationToken ct)
+    {
+        if (Volatile.Read(ref _connection) is { } open)
+        {
+            return open;
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_connection is { } existing)
+            {
+                return existing;
+            }
+
+            var factory = new ConnectionFactory { Uri = new Uri(connectionString), AutomaticRecoveryEnabled = true, TopologyRecoveryEnabled = true };
+            var connection = await factory.CreateConnectionAsync(ct).ConfigureAwait(false);
+            connection.ConnectionShutdownAsync += OnShutdownAsync;
+            connection.RecoverySucceededAsync += OnRecoveredAsync;
+            connection.ConnectionBlockedAsync += (_, _) => SetBlocked(true);
+            connection.ConnectionUnblockedAsync += (_, _) => SetBlocked(false);
+            Volatile.Write(ref _connection, connection);
+            return connection;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _connection, null) is { } connection)
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+
+        _gate.Dispose();
+    }
+
+    private Task OnShutdownAsync(object sender, ShutdownEventArgs args)
+    {
+        if (args.Initiator != ShutdownInitiator.Application)
+        {
+            Log.ConnectionLost(logger, args.Initiator, args.ReplyCode, args.Exception?.GetType().FullName ?? "none");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private Task OnRecoveredAsync(object sender, AsyncEventArgs args)
+    {
+        Log.ConnectionRecovered(logger);
+        return Task.CompletedTask;
+    }
+
+    private Task SetBlocked(bool blocked)
+    {
+        _blocked = blocked;
+        return Task.CompletedTask;
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = TelemetryCatalog.BrokerConnectionLost, EventName = nameof(TelemetryCatalog.BrokerConnectionLost), Level = LogLevel.Warning,
+            Message = "The connection to the RabbitMQ broker was lost, initiated by {Initiator} with reply code {ReplyCode} and reason {ReasonType}; it is being recovered")]
+        public static partial void ConnectionLost(ILogger logger, ShutdownInitiator initiator, ushort replyCode, string reasonType);
+
+        [LoggerMessage(EventId = TelemetryCatalog.BrokerConnectionRecovered, EventName = nameof(TelemetryCatalog.BrokerConnectionRecovered),
+            Level = LogLevel.Information, Message = "The connection to the RabbitMQ broker recovered")]
+        public static partial void ConnectionRecovered(ILogger logger);
+    }
+}
