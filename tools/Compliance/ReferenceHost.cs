@@ -10,6 +10,7 @@ using YAF.Infrastructure;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Consuming;
 using YAF.Infrastructure.Messaging.Outbox;
+using YAF.Messaging.RabbitMq;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.PostgreSql;
@@ -30,6 +31,7 @@ internal static class ReferenceHost
         typeof(YafDbContextServiceCollectionExtensions).Assembly,
         typeof(YafPostgresServiceCollectionExtensions).Assembly,
         typeof(YafHttpExtensions).Assembly,
+        typeof(RabbitMqTransportOptions).Assembly,
     ];
 
     /// <summary>Registers every package and returns its options registrations, ordered by section.</summary>
@@ -52,6 +54,7 @@ internal static class ReferenceHost
         builder.Services.AddYafOptions<MessagingOptions>("Messaging");
         builder.Services.AddYafOptions<OutboxOptions>("Outbox");
         builder.Services.AddYafOptions<InboxOptions>("Inbox");
+        builder.Services.AddYafOptions<RabbitMqTransportOptions>("Messaging:RabbitMq");
         builder.AddYafPostgres<ReferenceDbContext>("reference");
         builder.AddYafHttp(static http => http.AddAuthentication());
         builder.AddYafHttpLogging();

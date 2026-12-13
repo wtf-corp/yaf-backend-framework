@@ -33,6 +33,10 @@ Messaging:Service | string | - | -
 Messaging:ShutdownGrace | TimeSpan | 00:00:20 | -
 Messaging:Topology | TopologyMode | Provision | -
 Messaging:Transport | string | - | -
+Messaging:RabbitMq:ConnectionName | string | rabbit | required
+Messaging:RabbitMq:MaxDeliveries | int | 10 | -
+Messaging:RabbitMq:MaxMessageBytes | int | 16777216 | -
+Messaging:RabbitMq:RetryDelay | TimeSpan | 00:00:05 | -
 Outbox:BatchSize | int | 100 | -
 Outbox:ClaimDuration | TimeSpan | 00:01:00 | -
 Outbox:LagThreshold | TimeSpan | 00:01:00 | -

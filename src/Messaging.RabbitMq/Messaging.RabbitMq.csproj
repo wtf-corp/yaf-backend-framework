@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The RabbitMQ transport adapter (ADR-0006, ADR-0044; specs/0028-messaging-rabbitmq/plan.md, T10). No YafServiceCode: the package
+       declares no error catalogue. No IsAotCompatible or IsTrimmable: it makes no AOT or trimming claim (01 §4). -->
+
+  <!-- The broker vendor's client, in this package only (ADR-0044 decision 1). Its types stay out of the public API (decision 2). -->
+  <ItemGroup>
+    <PackageReference Include="RabbitMQ.Client" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
+       here (specs/0009-domain/research.md §6). The analyzers stay out of this package: consumers get them through YAF.Core. -->
+  <ItemGroup>
+    <ProjectReference Include="../Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../Infrastructure/Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Messaging.RabbitMq.Tests" />
+  </ItemGroup>
+
+  <Import Project="../Core/buildTransitive/YAF.Core.props" />
+
+</Project>
