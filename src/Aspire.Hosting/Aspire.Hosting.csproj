@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Resources for an app's Aspire AppHost (ADR-0019, ADR-0045; 14 §1; specs/0028-messaging-rabbitmq/plan.md, T11). A development-time
+       package, not a core one: it references no YAF package. Not Aspire.Hosting.AppHost, whose build assets would make this library an
+       AppHost that cannot be packed (research §3). No IsAotCompatible or IsTrimmable: it makes no AOT or trimming claim (01 §4). -->
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting" />
+    <PackageReference Include="Aspire.Hosting.RabbitMQ" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aspire.Hosting.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -21,6 +21,7 @@
   <Folder Name="/src/">
     <Project Path="src/Analyzers/Analyzers.csproj" />
     <Project Path="src/Application/Application.csproj" />
+    <Project Path="src/Aspire.Hosting/Aspire.Hosting.csproj" />
     <Project Path="src/Core/Core.csproj" />
     <Project Path="src/Domain/Domain.csproj" />
     <Project Path="src/Http/Http.csproj" />
@@ -36,6 +37,7 @@
     <Project Path="tests/Analyzers.Tests/Analyzers.Tests.csproj" />
     <Project Path="tests/Application.Tests/Application.Tests.csproj" />
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
+    <Project Path="tests/Aspire.Hosting.Tests/Aspire.Hosting.Tests.csproj" />
     <Project Path="tests/Benchmarks/Benchmarks.csproj" />
     <Project Path="tests/Benchmarks/Cases/Benchmarks.Cases.csproj" />
     <Project Path="tests/Compliance.Tests/Compliance.Tests.csproj" />
