@@ -55,7 +55,7 @@ public sealed class RabbitMqTopologyTests(YafRabbitMqFixture broker) : IClassFix
     public async Task Health_IsUnhealthyWithoutTheBroker()
     {
         var ct = TestContext.Current.CancellationToken;
-        var connection = Connect($"amqp://127.0.0.1:{ClosedPort()}/");
+        var connection = Connect("amqp://127.0.0.1:1/");
         var transport = Transport(connection, "unreachable");
 
         var result = await transport.CheckHealthAsync(ct);
@@ -110,16 +110,6 @@ public sealed class RabbitMqTopologyTests(YafRabbitMqFixture broker) : IClassFix
         var proxy = new BrokerProxy(broker.ConnectionString);
         _owned.Push(proxy);
         return proxy;
-    }
-
-    // A port nothing listens on: taken from the system, then released.
-    private static int ClosedPort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     // Declaring an existing exchange with other properties fails with PRECONDITION_FAILED, so this passes only for a durable topic exchange.

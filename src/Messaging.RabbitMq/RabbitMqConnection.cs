@@ -37,8 +37,8 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
             var connection = await factory.CreateConnectionAsync(ct).ConfigureAwait(false);
             connection.ConnectionShutdownAsync += OnShutdownAsync;
             connection.RecoverySucceededAsync += OnRecoveredAsync;
-            connection.ConnectionBlockedAsync += OnBlockedAsync;
-            connection.ConnectionUnblockedAsync += OnUnblockedAsync;
+            connection.ConnectionBlockedAsync += (_, _) => SetBlocked(true);
+            connection.ConnectionUnblockedAsync += (_, _) => SetBlocked(false);
             Volatile.Write(ref _connection, connection);
             return connection;
         }
@@ -74,15 +74,9 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
         return Task.CompletedTask;
     }
 
-    private Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs args)
+    private Task SetBlocked(bool blocked)
     {
-        _blocked = true;
-        return Task.CompletedTask;
-    }
-
-    private Task OnUnblockedAsync(object sender, AsyncEventArgs args)
-    {
-        _blocked = false;
+        _blocked = blocked;
         return Task.CompletedTask;
     }
 

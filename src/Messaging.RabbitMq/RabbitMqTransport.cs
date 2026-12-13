@@ -34,7 +34,7 @@ internal sealed class RabbitMqTransport(RabbitMqConnection connection, IOptions<
         }
 
         var open = await connection.GetAsync(ct).ConfigureAwait(false);
-        return new TopologyReport(await RabbitMqTopology.EnsureExchangesAsync(open, [Exchange], mode, ct).ConfigureAwait(false));
+        return new TopologyReport(await RabbitMqTopology.EnsureExchangeAsync(open, Exchange, mode, ct).ConfigureAwait(false) ? [] : [Exchange]);
     }
 
     // Healthy while the connection is open and not blocked by the broker. The description names the exception's type, never its message,
