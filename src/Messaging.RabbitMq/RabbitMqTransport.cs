@@ -43,7 +43,7 @@ internal sealed class RabbitMqTransport(
             {
                 var open = await connection.GetAsync(CancellationToken.None).ConfigureAwait(false);
                 await RabbitMqTopology.EnsureSubscriptionAsync(open, spec, (rabbitOptions?.Value ?? new()).MaxDeliveries, CancellationToken.None).ConfigureAwait(false);
-                return await RabbitMqSubscription.OpenAsync(open, spec, onMessage, CancellationToken.None).ConfigureAwait(false);
+                return await RabbitMqSubscription.OpenAsync(open, spec, rabbitOptions?.Value ?? new(), onMessage, CancellationToken.None).ConfigureAwait(false);
             }).GetAwaiter().GetResult();
         }
         catch (Exception exception) when (exception is not InvalidOperationException)
