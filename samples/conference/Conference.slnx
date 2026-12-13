@@ -16,6 +16,7 @@
     <Project Path="tests/Catalog/Api.IntegrationTests/Catalog.Api.IntegrationTests.csproj" />
     <Project Path="tests/Catalog/Application.Tests/Catalog.Application.Tests.csproj" />
     <Project Path="tests/Catalog/Domain.Tests/Catalog.Domain.Tests.csproj" />
+    <Project Path="tests/Messaging.IntegrationTests/Conference.Messaging.IntegrationTests.csproj" />
     <Project Path="tests/Registrations/Api.IntegrationTests/Registrations.Api.IntegrationTests.csproj" />
     <Project Path="tests/Registrations/Application.Tests/Registrations.Application.Tests.csproj" />
     <Project Path="tests/Registrations/Domain.Tests/Registrations.Domain.Tests.csproj" />
