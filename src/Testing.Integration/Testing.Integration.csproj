@@ -5,11 +5,12 @@
     <YafServiceCode>core</YafServiceCode>
   </PropertyGroup>
 
-  <!-- Testcontainers' PostgreSQL module, xUnit v3's fixture contracts and ASP.NET Core's test host, as ADR-0003's row for
-       YAF.Testing.Integration allows (specs/0013-thin-slice/research.md §2, §9). No Npgsql reference of its own: the database is created
-       with psql inside the container. -->
+  <!-- Testcontainers' PostgreSQL and RabbitMQ modules, xUnit v3's fixture contracts and ASP.NET Core's test host, as ADR-0003's row for
+       YAF.Testing.Integration allows (specs/0013-thin-slice/research.md §2, §9; specs/0028-messaging-rabbitmq/research.md §7). No Npgsql
+       or RabbitMQ.Client reference of its own: the database is created with psql inside the container, and the broker needs no setup. -->
   <ItemGroup>
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
     <PackageReference Include="xunit.v3.extensibility.core" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>

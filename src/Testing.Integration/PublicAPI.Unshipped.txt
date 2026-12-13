@@ -180,3 +180,9 @@ abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestPermission.get -> YAF.Application.Authorization.Permission!
 virtual YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequest.get -> object?
 virtual YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.MessagingConfiguration() -> System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string?>>!
+const YAF.Testing.Integration.YafRabbitMqFixture.Image = "rabbitmq:4.4" -> string!
+YAF.Testing.Integration.YafRabbitMqFixture
+YAF.Testing.Integration.YafRabbitMqFixture.ConnectionString.get -> string!
+YAF.Testing.Integration.YafRabbitMqFixture.DisposeAsync() -> System.Threading.Tasks.ValueTask
+YAF.Testing.Integration.YafRabbitMqFixture.InitializeAsync() -> System.Threading.Tasks.ValueTask
+YAF.Testing.Integration.YafRabbitMqFixture.YafRabbitMqFixture() -> void

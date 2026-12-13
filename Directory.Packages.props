@@ -41,6 +41,10 @@
     <!-- PostgreSQL container in YAF.Testing.Integration (ADR-0003 row YAF.Testing.Integration, Testcontainers). Licence MIT (nuspec).
          Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!-- RabbitMQ container in YAF.Testing.Integration (ADR-0003 row YAF.Testing.Integration, Testcontainers; ADR-0045). Depends only on
+         Testcontainers 4.17.0, as Testcontainers.PostgreSql does. Licence MIT (nuspec). Latest stable on nuget.org, checked 2026-12-12
+         (specs/0028-messaging-rabbitmq/research.md §1, §7). -->
+    <PackageVersion Include="Testcontainers.RabbitMq" Version="4.17.0" />
     <!-- Test host in YAF.Testing.Integration (ADR-0003 row YAF.Testing.Integration, ASP.NET Core test host). Licence MIT (nuspec).
          Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
