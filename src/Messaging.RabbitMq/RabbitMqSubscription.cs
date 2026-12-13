@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Messaging.RabbitMq;
@@ -10,11 +12,18 @@ namespace YAF.Messaging.RabbitMq;
 // which catches what a handler throws. The settlements (06 §4 step 5, §6.1 as amended; plan 0028, T15, Q5, deviation 2): Ack acknowledges;
 // Retry holds the delivery, waits RetryDelay and hands the message to the handler again, up to MaxDeliveries; DeadLetter, and Retry at
 // MaxDeliveries, publish a copy to <queue>.dead through the default exchange with the reason, await its confirmation and then acknowledge.
-// The delivery count is the broker's x-delivery-count + 1, raised by each retry in this process. Order comes with T16, the graceful stop
-// with T17. Checked against RabbitMQ.Client 7.3.0 (XML docs, research §2).
-internal sealed class RabbitMqSubscription(IChannel channel, string queue, RabbitMqTransportOptions options, MessageHandler onMessage)
+// The delivery count is the broker's x-delivery-count + 1, raised by each retry in this process. Order (06 §4, §6.1; plan 0029 Q1; plan 0028,
+// T16): the client hands deliveries over one at a time in the channel's order (dispatch concurrency 1), and the callback only queues them; up
+// to MaxConcurrency run at once, and in an ordered subscription one of a partition key (the header yaf-partition, <tenant id>:<key>) at a time,
+// in the order they came, a retry included. Its prefetch is MaxConcurrency x 4, so a held key blocks the other keys only once its messages fill
+// the window. The graceful stop comes with T17. Checked against RabbitMQ.Client 7.3.0 (XML docs and source, research §2).
+internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage)
     : IAsyncDisposable
 {
+    private const string PartitionHeader = "yaf-partition";
+
+    private const int OrderedPrefetchFactor = 4;
+
     private const string DeliveryCountHeader = "x-delivery-count";
 
     private const string ReasonHeader = "yaf-dead-letter-reason";
@@ -26,15 +35,20 @@ internal sealed class RabbitMqSubscription(IChannel channel, string queue, Rabbi
     private static readonly CreateChannelOptions s_confirmed = new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
 
     private readonly CancellationTokenSource _stopping = new();
+    private readonly Lock _gate = new();
+    private readonly List<Delivery> _waiting = [];
+    private readonly HashSet<string> _busyKeys = new(StringComparer.Ordinal);
+    private int _handling;
 
     public static async ValueTask<RabbitMqSubscription> OpenAsync(
         IConnection connection, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage, CancellationToken ct)
     {
         var channel = await connection.CreateChannelAsync(s_confirmed, ct).ConfigureAwait(false);
-        var subscription = new RabbitMqSubscription(channel, spec.Queue, options, onMessage);
+        var subscription = new RabbitMqSubscription(channel, spec, options, onMessage);
         try
         {
-            await channel.BasicQosAsync(0, (ushort)Math.Min(spec.MaxConcurrency, ushort.MaxValue), global: false, ct).ConfigureAwait(false);
+            var prefetch = (long)spec.MaxConcurrency * (spec.Ordered ? OrderedPrefetchFactor : 1);
+            await channel.BasicQosAsync(0, (ushort)Math.Min(prefetch, ushort.MaxValue), global: false, ct).ConfigureAwait(false);
             var consumer = new AsyncEventingBasicConsumer(channel);
             consumer.ReceivedAsync += subscription.OnReceivedAsync;
             await channel.BasicConsumeAsync(spec.Queue, autoAck: false, consumer, ct).ConfigureAwait(false);
@@ -55,26 +69,81 @@ internal sealed class RabbitMqSubscription(IChannel channel, string queue, Rabbi
         _stopping.Dispose();
     }
 
-    private async Task OnReceivedAsync(object sender, BasicDeliverEventArgs args)
+    // The body is copied, since its memory is the client's once the callback returns; the properties are a copy already.
+    private Task OnReceivedAsync(object sender, BasicDeliverEventArgs args)
     {
-        var properties = args.BasicProperties;
-        var body = args.Body.ToArray();
+        var key = spec.Ordered ? PartitionKey(args.BasicProperties) : null;
+        lock (_gate)
+        {
+            _waiting.Add(new Delivery(args.DeliveryTag, args.BasicProperties, args.RoutingKey, args.Body.ToArray(), key, TimeProvider.System.GetUtcNow()));
+        }
+
+        Schedule();
+        return Task.CompletedTask;
+    }
+
+    // Starts every waiting delivery whose key is free, in the order they came, while fewer than MaxConcurrency run. A key skipped once stays
+    // blocked for the rest of the pass, so no later message of it passes an earlier one.
+    private void Schedule()
+    {
+        lock (_gate)
+        {
+            var blocked = new HashSet<string>(_busyKeys, StringComparer.Ordinal);
+            for (var index = 0; index < _waiting.Count && _handling < spec.MaxConcurrency && !_stopping.IsCancellationRequested; index++)
+            {
+                var delivery = _waiting[index];
+                if (delivery.Key is { } key && !blocked.Add(key))
+                {
+                    continue;
+                }
+
+                _waiting.RemoveAt(index--);
+                if (delivery.Key is not null)
+                {
+                    _busyKeys.Add(delivery.Key);
+                }
+
+                _handling++;
+                _ = Task.Run(() => RunAsync(delivery));
+            }
+        }
+    }
+
+    // Handles a delivery, retries it in place up to MaxDeliveries, settles it, then frees its key and its place.
+    private async Task RunAsync(Delivery delivery)
+    {
+        var (properties, body) = (delivery.Properties, delivery.Body);
         var count = DeliveryCount(properties);
-        var receivedAt = TimeProvider.System.GetUtcNow();
         try
         {
-            var settlement = await HandleAsync(properties, args.RoutingKey, body, count, receivedAt).ConfigureAwait(false);
+            var settlement = await HandleAsync(properties, delivery.RoutingKey, body, count, delivery.ReceivedAt).ConfigureAwait(false);
             while (settlement.Kind == SettlementKind.Retry && count < options.MaxDeliveries)
             {
                 await Task.Delay(options.RetryDelay, TimeProvider.System, _stopping.Token).ConfigureAwait(false);
-                settlement = await HandleAsync(properties, args.RoutingKey, body, ++count, receivedAt).ConfigureAwait(false);
+                settlement = await HandleAsync(properties, delivery.RoutingKey, body, ++count, delivery.ReceivedAt).ConfigureAwait(false);
             }
 
-            await SettleAsync(args.DeliveryTag, properties, body, settlement).ConfigureAwait(false);
+            await SettleAsync(delivery.Tag, properties, body, settlement).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (Exception exception) when (_stopping.IsCancellationRequested
+            && exception is OperationCanceledException or ObjectDisposedException or AlreadyClosedException)
         {
-            // Stopped while handling or waiting: the delivery stays unsettled, and closing the channel returns it to the queue.
+            // Stopped while handling, waiting, or settling on the closed channel (a token or channel already disposed): the delivery stays
+            // unsettled, and closing the channel returns it to the queue.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (delivery.Key is not null)
+                {
+                    _busyKeys.Remove(delivery.Key);
+                }
+
+                _handling--;
+            }
+
+            Schedule();
         }
     }
 
@@ -99,7 +168,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, string queue, Rabbi
             };
             try
             {
-                await channel.BasicPublishAsync(string.Empty, $"{queue}.dead", mandatory: true, copy, body).ConfigureAwait(false);
+                await channel.BasicPublishAsync(string.Empty, $"{spec.Queue}.dead", mandatory: true, copy, body).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException && channel.IsOpen)
             {
@@ -117,4 +186,10 @@ internal sealed class RabbitMqSubscription(IChannel channel, string queue, Rabbi
         properties.Headers?.TryGetValue(DeliveryCountHeader, out var earlier) == true && earlier is long or int
             ? (int)Math.Clamp(Convert.ToInt64(earlier, CultureInfo.InvariantCulture), 0, int.MaxValue - 1) + 1
             : 1;
+
+    // The key the publisher gave (<tenant id>:<key>), which arrives as an AMQP long string, a byte array; null for none.
+    private static string? PartitionKey(IReadOnlyBasicProperties properties) =>
+        properties.Headers?.TryGetValue(PartitionHeader, out var key) == true && key is byte[] bytes ? Encoding.UTF8.GetString(bytes) : null;
+
+    private sealed record Delivery(ulong Tag, IReadOnlyBasicProperties Properties, string RoutingKey, byte[] Body, string? Key, DateTimeOffset ReceivedAt);
 }
