@@ -8,12 +8,9 @@ using YAF.Infrastructure.Messaging.Consuming;
 
 namespace YAF.Messaging.RabbitMq;
 
-// 06 §5 (TLS of a broker endpoint outside Development), §4 (Inbox:Retention against the retry span, deviation 8); 10 §2; plan 0028, T10.
-// Only a host whose Messaging:Transport selects RabbitMq is checked: one on another transport needs no broker, and a migrator host neither
-// publishes nor consumes. The connection string ConnectionStrings:<ConnectionName> must be an absolute amqp:// or amqps:// URI, amqps://
-// outside Development (or without an IHostEnvironment), and Inbox:Retention must be longer than MaxDeliveries × RetryDelay, the longest a
-// message is redelivered. Failures name configuration keys and never quote a value. The connection string is read through the reader Register
-// hands it (YAF10001: no IConfiguration is injected here).
+// 06 §5 (TLS outside Development), §4 (Inbox:Retention, deviation 8); 10 §2; plan 0028, T10. Checks only a host whose Messaging:Transport
+// selects RabbitMq, never a migrator host. Failures name keys and quote no value. The connection string comes through the reader Register
+// hands it (YAF10001).
 internal sealed class RabbitMqStartupCheck(IServiceProvider services, Func<string, string?> connectionString, bool migratorHost) : IStartupCheck
 {
     internal const string Section = "Messaging:RabbitMq";
@@ -83,9 +80,7 @@ internal sealed class RabbitMqStartupCheck(IServiceProvider services, Func<strin
 
         if ((Int128)inbox.Retention.Ticks <= (Int128)options.RetryDelay.Ticks * options.MaxDeliveries)
         {
-            problems.Add(("Inbox:Retention",
-                $"Inbox:Retention must be longer than the RabbitMQ transport's retry span, {Section}:MaxDeliveries × {Section}:RetryDelay: " +
-                "raise it, or lower those."));
+            problems.Add(("Inbox:Retention", $"Inbox:Retention must be longer than {Section}:MaxDeliveries × {Section}:RetryDelay: raise it, or lower those."));
         }
 
         return problems.Count == 0

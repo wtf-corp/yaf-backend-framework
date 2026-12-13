@@ -11,8 +11,7 @@ using YAF.Messaging.RabbitMq;
 
 namespace Messaging.RabbitMq.Tests;
 
-// 10 §2 row Messaging:RabbitMq (deviation 9); 06 §4 Inbox:Retention (deviation 8), §5 TLS outside Development; plan 0028, T10. The URIs name
-// no credential and an example.test host.
+// 10 §2 (deviation 9); 06 §4 (deviation 8), §5; plan 0028, T10. The URIs name an example.test host and no credential.
 public sealed class RabbitMqOptionsTests
 {
     private const string PlainUri = "amqp://broker.example.test:5672/";
@@ -126,8 +125,7 @@ public sealed class RabbitMqOptionsTests
     private static IHost Host(string environment, params (string Key, string Value)[] settings) =>
         Host(environment, migrator: false, settings);
 
-    // What the start checks need of AddYafMessaging: the bound Messaging and Inbox sections, with Messaging:Transport RabbitMq unless a
-    // setting says otherwise.
+    // The Messaging and Inbox sections AddYafMessaging binds, with Messaging:Transport RabbitMq unless a setting says otherwise.
     private static IHost Host(string environment, bool migrator, params (string Key, string Value)[] settings)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = environment });

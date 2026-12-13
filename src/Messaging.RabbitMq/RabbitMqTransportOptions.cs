@@ -5,9 +5,7 @@ namespace YAF.Messaging.RabbitMq;
 
 /// <summary>
 /// The settings of the RabbitMQ transport, bound from the section <c>Messaging:RabbitMq</c> when a host registers the transport (<c>10</c> §2;
-/// <c>06</c> §6.1). A value outside its range fails startup. When <c>Messaging:Transport</c> is <c>RabbitMq</c>, the start also fails outside
-/// a migrator host when <c>ConnectionStrings:&lt;ConnectionName&gt;</c> is not set or not an AMQP URI, when it is not <c>amqps://</c> outside
-/// Development, and when <c>Inbox:Retention</c> is not longer than <see cref="MaxDeliveries"/> × <see cref="RetryDelay"/>.
+/// <c>06</c> §6.1). A value outside its range fails startup, as does a broker URI without TLS outside Development (<c>06</c> §5).
 /// </summary>
 public sealed class RabbitMqTransportOptions
 {

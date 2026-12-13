@@ -14,7 +14,6 @@
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="xunit.v3" />
-    <!-- The generic host, for the start checks (plan 0028, T10). -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
