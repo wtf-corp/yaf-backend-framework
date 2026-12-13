@@ -33,9 +33,10 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0010](0010-persistence-tenancy-and-unit-of-work.md) | Persistence, tenancy and unit of work |
 | [0036](0036-tenant-settings-before-a-save.md) | Tenant settings before a save travel in a command of their own; amends item 2 of the tenant isolation of 0010 (Proposed) |
 | [0011](0011-data-protection-at-rest.md) | Data protection at rest (the AWS KMS adapter in 1.0 superseded in part by 0043) |
-| [0012](0012-messaging-outbox-inbox-and-transports.md) | Messaging: outbox, inbox, CloudEvents, pluggable transports (decision 11 superseded in part by 0043) |
+| [0012](0012-messaging-outbox-inbox-and-transports.md) | Messaging: outbox, inbox, CloudEvents, pluggable transports (decision 11 superseded in part by 0043; decisions 4, 9 and 10 in part by 0046) |
 | [0043](0043-aws-adapters-after-the-first-release.md) | The first release ships the in-memory and RabbitMQ transports; the AWS adapters (`YAF.Messaging.AwsSqs`, `YAF.Storage.AwsS3`, `YAF.Cryptography.AwsKms`, `YAF.Persistence.EfCore.PostgreSql.AwsRds`) and LocalStack come after 1.0; supersedes in part 0012 decision 11 and the AWS parts of 0003, 0006, 0011, 0018 and 0019 (Proposed) |
 | [0044](0044-rabbitmq-client-in-the-rabbitmq-adapter.md) | `RabbitMQ.Client` as a dependency of `YAF.Messaging.RabbitMq` only, the vendor's client directly, with no messaging library over it; supersedes nothing (Proposed) |
+| [0046](0046-topology-wake-up-and-claim-check-for-the-first-release.md) | `Messaging:Topology` defaults to `Provision` in every environment; the relay listens for `NOTIFY` only on `ConnectionStrings:<name>-direct`; the claim check comes after 1.0 with the first object store; supersedes in part 0012 decisions 4, 9 and 10 (Proposed) |
 | [0013](0013-jobs-cron-and-process-managers.md) | Jobs, cron and process managers |
 | [0014](0014-http-adapters.md) | HTTP adapters: minimal APIs and controllers (FastEndpoints later) |
 | [0015](0015-identity-authentication-and-authorization.md) | Identity, authentication and authorization |
