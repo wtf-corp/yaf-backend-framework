@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using YAF.Infrastructure.Messaging;
@@ -8,11 +10,14 @@ namespace YAF.Messaging.RabbitMq;
 // The RabbitMQ transport (06 §6, §6.1; ADR-0044; plan 0028). T13: the connection, the host's exchange and health. The capabilities are those
 // 06 §6.1 gives the column RabbitMQ: order per key by single active consumer, dead letters to <queue>.dead. T14: publishing, with publisher
 // confirms; the RabbitMQ options are optional only so that the tests of T13 can leave them out. Subscribing (T25) comes with its ticket;
-// until then it throws. Nothing registers the transport before T18.
+// Subscribe creates or checks the consuming side, then opens the subscription. Nothing public registers the transport before T18.
 internal sealed class RabbitMqTransport(
     RabbitMqConnection connection, IOptions<MessagingOptions> options, IOptions<RabbitMqTransportOptions>? rabbitOptions = null) : IMessageTransport
 {
     private readonly RabbitMqPublisher _publisher = new(connection, (rabbitOptions?.Value ?? new()).MaxMessageBytes);
+
+    // The key of Messaging:Transport the transport is registered under.
+    internal const string Key = "RabbitMq";
 
     public string Name => "rabbitmq";
 
@@ -25,8 +30,34 @@ internal sealed class RabbitMqTransport(
     public ValueTask PublishBatchAsync(IReadOnlyList<OutgoingMessage> messages, CancellationToken ct) =>
         _publisher.PublishBatchAsync(Exchange, messages, ct);
 
-    public IAsyncDisposable Subscribe(SubscriptionSpec spec, MessageHandler onMessage) =>
-        throw new NotSupportedException("The RabbitMQ transport does not subscribe yet.");
+    // IMessageTransport.Subscribe is synchronous and the client asynchronous only: the one blocking wait, a start-time call that
+    // MessageConsumer.StartAsync makes; it runs on the thread pool, so no synchronisation context can deadlock it. A failure that names no
+    // step, such as an unreachable broker, still names the queue and the mode.
+    public IAsyncDisposable Subscribe(SubscriptionSpec spec, MessageHandler onMessage)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(onMessage);
+        try
+        {
+            return Task.Run(async () =>
+            {
+                var open = await connection.GetAsync(CancellationToken.None).ConfigureAwait(false);
+                await RabbitMqTopology.EnsureSubscriptionAsync(open, spec, (rabbitOptions?.Value ?? new()).MaxDeliveries, CancellationToken.None).ConfigureAwait(false);
+                return await RabbitMqSubscription.OpenAsync(open, spec, onMessage, CancellationToken.None).ConfigureAwait(false);
+            }).GetAwaiter().GetResult();
+        }
+        catch (Exception exception) when (exception is not InvalidOperationException)
+        {
+            throw new InvalidOperationException(
+                $"The RabbitMQ transport could not subscribe on queue {spec.Queue} (Messaging:Topology {spec.Topology}, {exception.GetType().Name}).",
+                exception);
+        }
+    }
+
+    // Registers the transport under its key over the host's RabbitMqConnection, which the caller registers; AddRabbitMq (T18) makes it public.
+    internal static void Register(IServiceCollection services) =>
+        services.TryAddKeyedSingleton<IMessageTransport>(Key, (provider, _) => new RabbitMqTransport(provider.GetRequiredService<RabbitMqConnection>(),
+            provider.GetRequiredService<IOptions<MessagingOptions>>(), provider.GetService<IOptions<RabbitMqTransportOptions>>()));
 
     // The publishing side only: at a host's start the transport knows no subscription, and Subscribe sets up the consuming side (T25).
     public async ValueTask<TopologyReport> EnsureTopologyAsync(TopologyMode mode, CancellationToken ct)
