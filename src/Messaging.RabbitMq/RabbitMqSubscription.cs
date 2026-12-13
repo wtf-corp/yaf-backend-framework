@@ -16,7 +16,11 @@ namespace YAF.Messaging.RabbitMq;
 // T16): the client hands deliveries over one at a time in the channel's order (dispatch concurrency 1), and the callback only queues them; up
 // to MaxConcurrency run at once, and in an ordered subscription one of a partition key (the header yaf-partition, <tenant id>:<key>) at a time,
 // in the order they came, a retry included. Its prefetch is MaxConcurrency x 4, so a held key blocks the other keys only once its messages fill
-// the window. The graceful stop comes with T17. Checked against RabbitMQ.Client 7.3.0 (XML docs and source, research §2).
+// the window. Stop (06 §7 as amended, 18 §2 item (ii); plan 0028, T17): disposal cancels the consumer and the handlers' token, so that no new
+// delivery starts and a retry's wait ends, waits until each handler in flight has returned and its settlement is recorded, and only then
+// closes the channel, which returns every unsettled delivery to the queue. A handler that ignores the token holds the disposal. Checked
+// against RabbitMQ.Client 7.3.0 (XML docs and source, research §2): BasicCancelAsync with noWait false awaits basic.cancel-ok; it does not
+// wait for handlers, which run outside the client's callback.
 internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage)
     : IAsyncDisposable
 {
@@ -35,10 +39,14 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
     private static readonly CreateChannelOptions s_confirmed = new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
 
     private readonly CancellationTokenSource _stopping = new();
+    private readonly TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _gate = new();
     private readonly List<Delivery> _waiting = [];
     private readonly HashSet<string> _busyKeys = new(StringComparer.Ordinal);
     private int _handling;
+    private string? _consumerTag;
+    private bool _stopped;
 
     public static async ValueTask<RabbitMqSubscription> OpenAsync(
         IConnection connection, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage, CancellationToken ct)
@@ -51,7 +59,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
             await channel.BasicQosAsync(0, (ushort)Math.Min(prefetch, ushort.MaxValue), global: false, ct).ConfigureAwait(false);
             var consumer = new AsyncEventingBasicConsumer(channel);
             consumer.ReceivedAsync += subscription.OnReceivedAsync;
-            await channel.BasicConsumeAsync(spec.Queue, autoAck: false, consumer, ct).ConfigureAwait(false);
+            subscription._consumerTag = await channel.BasicConsumeAsync(spec.Queue, autoAck: false, consumer, ct).ConfigureAwait(false);
             return subscription;
         }
         catch
@@ -61,12 +69,55 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
         }
     }
 
-    // Cancels a retry's wait and the handlers' token; closing the channel returns every unsettled delivery to the queue (research §4).
+    // Idempotent: a second call awaits the first. The token source is disposed last, once no handler, retry wait or callback can read it.
     public async ValueTask DisposeAsync()
     {
-        await _stopping.CancelAsync().ConfigureAwait(false);
-        await channel.DisposeAsync().ConfigureAwait(false);
-        _stopping.Dispose();
+        bool first;
+        lock (_gate)
+        {
+            first = !_stopped;
+            _stopped = true;
+            if (first && _handling == 0)
+            {
+                _drained.TrySetResult();
+            }
+        }
+
+        if (!first)
+        {
+            await _closed.Task.ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await CancelConsumerAsync().ConfigureAwait(false);
+            await _stopping.CancelAsync().ConfigureAwait(false);
+            await _drained.Task.ConfigureAwait(false);
+            await channel.DisposeAsync().ConfigureAwait(false);
+            _stopping.Dispose();
+        }
+        finally
+        {
+            _closed.TrySetResult();
+        }
+    }
+
+    private async Task CancelConsumerAsync()
+    {
+        if (_consumerTag is not { } tag)
+        {
+            return;
+        }
+
+        try
+        {
+            await channel.BasicCancelAsync(tag, noWait: false, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationInterruptedException)
+        {
+            // The channel is closed already (AlreadyClosedException included): no delivery can start.
+        }
     }
 
     // The body is copied, since its memory is the client's once the callback returns; the properties are a copy already.
@@ -89,7 +140,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
         lock (_gate)
         {
             var blocked = new HashSet<string>(_busyKeys, StringComparer.Ordinal);
-            for (var index = 0; index < _waiting.Count && _handling < spec.MaxConcurrency && !_stopping.IsCancellationRequested; index++)
+            for (var index = 0; index < _waiting.Count && _handling < spec.MaxConcurrency && !_stopped; index++)
             {
                 var delivery = _waiting[index];
                 if (delivery.Key is { } key && !blocked.Add(key))
@@ -140,7 +191,11 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
                     _busyKeys.Remove(delivery.Key);
                 }
 
-                _handling--;
+                // Only now, with the settlement recorded, may a disposal waiting for this handler return.
+                if (--_handling == 0 && _stopped)
+                {
+                    _drained.TrySetResult();
+                }
             }
 
             Schedule();
