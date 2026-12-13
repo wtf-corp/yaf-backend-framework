@@ -2,7 +2,7 @@
 
 A conference organiser publishes sessions, and people register for them. The sample is built only on YAF packages and shows each pattern once, with a test. The documentation includes its code, so it shows the recommended way and takes no shortcuts. All data is synthetic.
 
-The sample has two bounded contexts. **Catalog** has one aggregate, `Session`, which can be created, read and published over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. **Registrations** keeps its attendees and a summary of each session Catalog publishes, which it learns from the integration event `SessionPublishedV1`. The other cross-context flows and the Aspire AppHost come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
+The sample has two bounded contexts. **Catalog** has one aggregate, `Session`, which can be created, read and published over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. **Registrations** keeps its attendees and a summary of each session Catalog publishes, which it learns from the integration event `SessionPublishedV1`. The Aspire AppHost runs both services together on RabbitMQ; the other cross-context flows come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
 
 ## Layout
 
@@ -56,6 +56,33 @@ dotnet run -e ASPNETCORE_ENVIRONMENT=Development
 `dotnet user-jwts` adds a `UserSecretsId` to the project file and writes `appsettings.Development.json`; do not commit either. The API needs no `Auth:Jwt` section: in Development the key of `dotnet user-jwts` is enough, and the API then accepts only that tool's tokens. In any other environment that key stops the host at startup. The API reads its database from `ConnectionStrings:catalog` and never migrates it; the Migrator does. The grants under `DevelopmentPrivileges` are written as `feature.permission`, for example `sessions.view`, `sessions.manage` or `sessions.publish`.
 
 **The API starts only in Development until an app supplies an `IPrivilegeSource`.** `UseYafHttp` refuses to start a host that has no privilege source, and the sample registers its stand-in, `DevelopmentPrivilegeSource`, which reads grants from configuration, only under `IsDevelopment()`. A real deployment registers its own `IPrivilegeSource`. The integration tests run in Development. [Authorization](../../docs/articles/authorization.md) explains the extension point.
+
+## Run it under Aspire
+
+`src/AppHost` starts the whole sample with Docker: PostgreSQL with a database per service, RabbitMQ, each service's migrator, and each API after its migrator has completed, on the RabbitMQ transport (`Messaging:Transport=RabbitMq`). The first build downloads the Aspire CLI with `dnx`, unless an `aspire` command is on `PATH`. Until the development issuer comes, the AppHost passes the `dotnet user-jwts` key and the grants under `DevelopmentPrivileges` from its own user secrets to both APIs, which run in Development. From the repository root:
+
+```bash
+dotnet user-jwts create --project samples/conference/src/AppHost --audience catalog --name organiser   # prints a token
+dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:0" "sessions.manage"
+dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:1" "sessions.publish"
+dotnet run --project samples/conference/src/AppHost                                                    # prints the dashboard's URL
+```
+
+The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Do not commit the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. Then, with that token in `TOKEN`, the tenant in `TENANT` and Catalog's URL in `CATALOG`:
+
+```bash
+curl -X POST "$CATALOG/api/v1/sessions" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT" \
+  -H "Content-Type: application/json" -d '{"title":"Domain modelling","capacity":30,"format":"talk","price":0,"currency":"EUR"}'   # returns its id
+curl -X POST "$CATALOG/api/v1/sessions/<id>/publish" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT"            # 204
+```
+
+Registrations has no endpoint for its summaries yet, so read the summary it keeps of the published session with `psql` in the PostgreSQL container (`docker ps` names it `pg-…`), as the server's administrator:
+
+```bash
+docker exec <pg container> sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -U postgres -d registrations -c "SELECT session_id, title FROM session_summaries"'
+```
+
+Each migrator connects as the server's administrator, migrates its database and grants the role `<service>_runtime`; each API connects as that role, which is no superuser and has no `BYPASSRLS`, so row-level security binds it. The AppHost creates both roles when the container initialises its data, with passwords that, like the administrator's, are Aspire's generated parameters: no secret is in a committed file.
 
 ## Concept map
 
