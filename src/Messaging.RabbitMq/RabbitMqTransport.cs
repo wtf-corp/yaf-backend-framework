@@ -6,21 +6,24 @@ using YAF.Infrastructure.Messaging.Transports;
 namespace YAF.Messaging.RabbitMq;
 
 // The RabbitMQ transport (06 §6, §6.1; ADR-0044; plan 0028). T13: the connection, the host's exchange and health. The capabilities are those
-// 06 §6.1 gives the column RabbitMQ: order per key by single active consumer, dead letters to <queue>.dead. Publishing (T14) and
-// subscribing (T25) come with their tickets; until then they throw. Nothing registers the transport before T18.
-internal sealed class RabbitMqTransport(RabbitMqConnection connection, IOptions<MessagingOptions> options) : IMessageTransport
+// 06 §6.1 gives the column RabbitMQ: order per key by single active consumer, dead letters to <queue>.dead. T14: publishing, with publisher
+// confirms; the RabbitMQ options are optional only so that the tests of T13 can leave them out. Subscribing (T25) comes with its ticket;
+// until then it throws. Nothing registers the transport before T18.
+internal sealed class RabbitMqTransport(
+    RabbitMqConnection connection, IOptions<MessagingOptions> options, IOptions<RabbitMqTransportOptions>? rabbitOptions = null) : IMessageTransport
 {
+    private readonly RabbitMqPublisher _publisher = new(connection, (rabbitOptions?.Value ?? new()).MaxMessageBytes);
+
     public string Name => "rabbitmq";
 
     public TransportCapabilities Capabilities => TransportCapabilities.Ordering | TransportCapabilities.DeadLetter;
 
     private string Exchange => $"{options.Value.App}.{options.Value.Service}.events";
 
-    public ValueTask PublishAsync(OutgoingMessage message, CancellationToken ct) =>
-        throw new NotSupportedException("The RabbitMQ transport does not publish yet.");
+    public ValueTask PublishAsync(OutgoingMessage message, CancellationToken ct) => _publisher.PublishAsync(Exchange, message, ct);
 
     public ValueTask PublishBatchAsync(IReadOnlyList<OutgoingMessage> messages, CancellationToken ct) =>
-        throw new NotSupportedException("The RabbitMQ transport does not publish yet.");
+        _publisher.PublishBatchAsync(Exchange, messages, ct);
 
     public IAsyncDisposable Subscribe(SubscriptionSpec spec, MessageHandler onMessage) =>
         throw new NotSupportedException("The RabbitMQ transport does not subscribe yet.");
