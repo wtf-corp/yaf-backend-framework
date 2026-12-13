@@ -25,15 +25,10 @@ internal sealed class RabbitMqStartupCheck(IServiceProvider services, Func<strin
 
     public string Name => "rabbitmq-transport";
 
-    /// <summary>Registers the options and this check once; whether the host is a migrator is read when the container is built.</summary>
+    /// <summary>Registers the options and this check; whether the host is a migrator is read when the container is built.</summary>
     internal static void Register(IServiceCollection services)
     {
         services.AddYafOptions<RabbitMqTransportOptions>(Section);
-        if (services.Any(descriptor => descriptor.ServiceType == typeof(RabbitMqStartupCheck)))
-        {
-            return;
-        }
-
         services.AddSingleton(provider => new RabbitMqStartupCheck(
             provider, name => provider.GetService<IConfiguration>()?.GetConnectionString(name), services.Any(IsMigratorWorker)));
         services.AddSingleton<IStartupCheck>(provider => provider.GetRequiredService<RabbitMqStartupCheck>());

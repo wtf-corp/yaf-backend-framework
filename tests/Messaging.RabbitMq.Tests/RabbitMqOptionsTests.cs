@@ -108,8 +108,9 @@ public sealed class RabbitMqOptionsTests
     {
         using var host = Host(Environments.Production, migrator: true, ("ConnectionStrings:rabbit", PlainUri), ("Inbox:Retention", "00:00:01"));
 
-        await host.StartAsync(TestContext.Current.CancellationToken);
-        await host.StopAsync(TestContext.Current.CancellationToken);
+        var result = await host.Services.GetRequiredService<RabbitMqStartupCheck>().RunAsync(TestContext.Current.CancellationToken);
+
+        result.IsSuccess.Should().BeTrue();
     }
 
     // A host on another transport, such as a sample service on InMemory that also registers the RabbitMQ transport, needs no broker.
@@ -137,32 +138,14 @@ public sealed class RabbitMqOptionsTests
         RabbitMqStartupCheck.Register(builder.Services);
         if (migrator)
         {
-            builder.Services.Add(ServiceDescriptor.Singleton(typeof(IHostedService), MigratorWorkerStandIn()));
+            // The adapter knows the migrator worker of YAF.Persistence.EfCore by its full name only; this stands in for it. The host is
+            // never started, so the stand-in is never created.
+            var worker = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("MigratorStandIn"), AssemblyBuilderAccess.Run)
+                .DefineDynamicModule("MigratorStandIn").DefineType("YAF.Persistence.EfCore.Migrator.MigratorWorker`1", TypeAttributes.Public | TypeAttributes.Sealed);
+            worker.DefineGenericParameters("TDbContext");
+            builder.Services.Add(ServiceDescriptor.Singleton(typeof(IHostedService), worker.CreateType().MakeGenericType(typeof(object))));
         }
 
         return builder.Build();
-    }
-
-    // The adapter knows the migrator worker of YAF.Persistence.EfCore by its full name only; this emits a hosted service of that name.
-    private static Type MigratorWorkerStandIn()
-    {
-        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("RabbitMqMigratorStandIn"), AssemblyBuilderAccess.Run)
-            .DefineDynamicModule("RabbitMqMigratorStandIn");
-        var worker = module.DefineType(
-            "YAF.Persistence.EfCore.Migrator.MigratorWorker`1", TypeAttributes.Public | TypeAttributes.Sealed, typeof(object), [typeof(IHostedService)]);
-        worker.DefineGenericParameters("TDbContext");
-        worker.DefineDefaultConstructor(MethodAttributes.Public);
-        foreach (var method in typeof(IHostedService).GetMethods())
-        {
-            var body = worker.DefineMethod(
-                method.Name, MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.HideBySig | MethodAttributes.NewSlot,
-                typeof(Task), [typeof(CancellationToken)]);
-            var il = body.GetILGenerator();
-            il.Emit(OpCodes.Call, typeof(Task).GetProperty(nameof(Task.CompletedTask))!.GetMethod!);
-            il.Emit(OpCodes.Ret);
-            worker.DefineMethodOverride(body, method);
-        }
-
-        return worker.CreateType().MakeGenericType(typeof(object));
     }
 }
