@@ -10,8 +10,11 @@ using Npgsql;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using Persistence.EfCore.PostgreSql.Tests.Messaging.OutboxFixtures;
 using YAF.Application;
+using YAF.Application.Context;
+using YAF.Application.Messaging;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
+using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Outbox;
@@ -34,6 +37,7 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
 {
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_wakeUp = TimeSpan.FromSeconds(5);
 
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TestClock _clock = new();
@@ -177,6 +181,114 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         await host.StopAsync(_ct);
     }
 
+    [Fact]
+    public async Task CommitOnOneHost_WakesTheRelayOfAnother()
+    {
+        var database = await CreateDatabaseAsync();
+        using var hostB = ServiceHost(database, direct: true);
+        await hostB.StartAsync(_ct);
+        await IdleAndListeningAsync(database);
+        using var hostA = ServiceHost(database, direct: true, probe: new MeasureProbe { Hold = true });
+        await hostA.StartAsync(_ct);
+
+        (await PublishAsync(hostA)).IsSuccess.Should().BeTrue();
+
+        // Host A's relay claims nothing, so the row is published by host B, whose clock stands still.
+        await WaitForAllPublishedAsync(database, s_wakeUp);
+        await hostA.StopAsync(_ct);
+        await hostB.StopAsync(_ct);
+    }
+
+    [Fact]
+    public async Task HostWithoutDirectConnection_SendsNoNotification()
+    {
+        var database = await CreateDatabaseAsync();
+        using var host = ServiceHost(database, direct: false);
+        await host.StartAsync(_ct);
+        await _probe.Measured.Task.WaitAsync(s_timeout, _ct);
+
+        var received = await NotificationsAsync(database, async () =>
+        {
+            (await PublishAsync(host).ConfigureAwait(true)).IsSuccess.Should().BeTrue();
+            await WaitForAllPublishedAsync(database, s_wakeUp).ConfigureAwait(true);
+        });
+
+        received.Should().BeEmpty();
+        host.Services.GetRequiredService<IOutboxSignal>().Should().NotBeOfType<OutboxNotifier>();
+        await host.StopAsync(_ct);
+    }
+
+    // The direct connection refuses every connection, so no notification can go out, and the local relay, whose clock stands still, still
+    // publishes the row at once.
+    [Fact]
+    public async Task FailedNotification_DoesNotFailTheCommand()
+    {
+        var database = await CreateDatabaseAsync();
+        var refused = new NpgsqlConnectionStringBuilder(database.RuntimeConnectionString) { Host = "127.0.0.1", Port = 1 }.ConnectionString;
+        using var host = ServiceHost(database, direct: true, directConnectionString: refused);
+        await host.StartAsync(_ct);
+        await _probe.Measured.Task.WaitAsync(s_timeout, _ct);
+
+        (await PublishAsync(host)).IsSuccess.Should().BeTrue();
+
+        await WaitForAllPublishedAsync(database, s_wakeUp);
+        var notifier = host.Services.GetRequiredService<IOutboxSignal>().Should().BeOfType<OutboxNotifier>().Subject;
+        await notifier.Sent.WaitAsync(s_timeout, _ct);
+        await host.StopAsync(_ct);
+    }
+
+    [Fact]
+    public async Task Notify_WakesTheLocalRelayBeforeItSends()
+    {
+        var local = new CountingSignal();
+        var notifier = new OutboxNotifier(local, "Host=127.0.0.1;Port=1");
+        await using (notifier)
+        {
+            notifier.Notify();
+
+            local.Count.Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task ManyCommits_SendFewerNotificationsThanCommits()
+    {
+        const int commits = 50;
+        var database = await CreateDatabaseAsync();
+        using var host = ServiceHost(database, direct: true);
+        var notifier = (OutboxNotifier)host.Services.GetRequiredService<IOutboxSignal>();
+
+        // The unit of work notifies once after each commit that wrote an outbox row.
+        var received = await NotificationsAsync(database, () =>
+        {
+            for (var i = 0; i < commits; i++)
+            {
+                notifier.Notify();
+            }
+
+            return notifier.Sent;
+        });
+
+        received.Should().NotBeEmpty().And.HaveCountLessThan(commits);
+    }
+
+    [Fact]
+    public void Notifier_WinsWhenPostgresIsAddedFirst()
+    {
+        using var host = ServiceHost(new YafTestDatabase("Host=localhost;Database=none", "Host=localhost;Database=none", "none"), direct: true);
+
+        host.Services.GetServices<IOutboxSignal>().Should().ContainSingle().Which.Should().BeOfType<OutboxNotifier>();
+    }
+
+    [Fact]
+    public void Notifier_WinsWhenMessagingIsAddedFirst()
+    {
+        using var host = ServiceHost(
+            new YafTestDatabase("Host=localhost;Database=none", "Host=localhost;Database=none", "none"), direct: true, messagingFirst: true);
+
+        host.Services.GetServices<IOutboxSignal>().Should().ContainSingle().Which.Should().BeOfType<OutboxNotifier>();
+    }
+
     private static bool Failed(FakeLogRecord record) => record.Id.Id == TelemetryCatalog.OutboxListenerFailed;
 
     private static OutboxListener Listener(IServiceProvider services) => services.GetServices<IHostedService>().OfType<OutboxListener>().Single();
@@ -191,14 +303,21 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
     private Task<YafTestDatabase> CreateDatabaseAsync()
         => MigratedDatabase.CreateAsync(postgres, $"notify_{Guid.CreateVersion7():N}", _ct);
 
-    // A service of the test model with an outbox, its relay and the in-memory transport; with ConnectionStrings:courses-direct, the runtime
-    // role's connection, when direct is true. The relay's store has the probe in front of it.
-    private IHost ServiceHost(YafTestDatabase database, bool direct, Action<HostApplicationBuilder>? configure = null)
+    // A service of the test model with an outbox, its relay, the in-memory transport and this assembly's handlers; with
+    // ConnectionStrings:courses-direct, the runtime role's connection unless another is given, when direct is true. The relay's store has the
+    // probe in front of it, the test's own unless another is given.
+    private IHost ServiceHost(
+        YafTestDatabase database,
+        bool direct,
+        Action<HostApplicationBuilder>? configure = null,
+        MeasureProbe? probe = null,
+        string? directConnectionString = null,
+        bool messagingFirst = false)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection([
             KeyValuePair.Create<string, string?>("ConnectionStrings:courses", database.RuntimeConnectionString),
-            KeyValuePair.Create("ConnectionStrings:courses-direct", direct ? database.RuntimeConnectionString : null),
+            KeyValuePair.Create("ConnectionStrings:courses-direct", direct ? directConnectionString ?? database.RuntimeConnectionString : null),
             KeyValuePair.Create<string, string?>("Messaging:App", "tests"),
             KeyValuePair.Create<string, string?>("Messaging:Service", "courses"),
             KeyValuePair.Create<string, string?>("Messaging:Transport", "InMemory"),
@@ -207,8 +326,19 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         ]);
         builder.Logging.AddFakeLogging();
         builder.Services.AddSingleton(_clock.TimeProvider);
-        builder.Services.AddYafApplication(_ => { });
+        builder.Services.AddScoped(_ => new RequestContext());
+        builder.Services.AddYafApplication(app => app.AddHandlersFrom<OutboxHost>().UsePipeline(pipeline => pipeline.UseDefaults()));
+        var accessor = builder.Services.Single(descriptor => descriptor.ServiceType == typeof(IExecutionContextAccessor));
+        builder.Services.Remove(accessor);
+        builder.Services.AddScoped(provider => provider.GetRequiredService<RequestContext>().Context
+            ?? (IExecutionContextAccessor)accessor.ImplementationFactory!(provider));
         TestKeys.AddTo(builder);
+        if (messagingFirst)
+        {
+            // The first call registers the relay and its signal; UseOutbox needs the context, so it comes in the second.
+            builder.AddYafMessaging(_ => { });
+        }
+
         builder.AddYafPostgres<CourseContext>("courses");
         builder.AddYafMessaging(messaging => messaging
             .UseOutbox<CourseContext>()
@@ -216,7 +346,7 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
             .UseTransportFromConfiguration());
         var store = builder.Services.Single(descriptor => descriptor.ServiceType == typeof(IOutboxStore));
         builder.Services.Remove(store);
-        builder.Services.AddScoped(provider => _probe.Watch((IOutboxStore)store.ImplementationFactory!(provider)));
+        builder.Services.AddScoped(provider => (probe ?? _probe).Watch((IOutboxStore)store.ImplementationFactory!(provider)));
         configure?.Invoke(builder);
         return builder.Build();
     }
@@ -252,6 +382,53 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         s_timeout,
         _ct);
 
+    // Waits until every row of the outbox is published; true only once there is a row.
+    private Task WaitForAllPublishedAsync(YafTestDatabase database, TimeSpan timeout) => Eventually.Async(
+        async () => (await ScalarAsync(database, connection => new("SELECT bool_and(published_at IS NOT NULL) FROM yaf_outbox", connection))
+            .ConfigureAwait(true)).Should().Be(true),
+        timeout,
+        _ct);
+
+    // Sends a command that publishes one event, as a user of a new tenant in a scope of its own, as an entry point does.
+    private async Task<Result> PublishAsync(IHost host)
+    {
+        var scope = host.Services.CreateAsyncScope();
+        await using (scope.ConfigureAwait(true))
+        {
+            scope.ServiceProvider.GetRequiredService<RequestContext>().Context = FakeExecutionContext.ForUser(UserId.New(), TenantId.New());
+            return await scope.ServiceProvider.GetRequiredService<IDispatcher>()
+                .SendAsync(new PublishHandler.Command(publisher => publisher.Publish(new CourseAnnouncedV1(1))), _ct)
+                .ConfigureAwait(true);
+        }
+    }
+
+    // The payloads of the notifications on yaf_outbox that a session of its own receives while act runs: once act has completed, it sends a
+    // NOTIFY of its own and reads until that arrives, so every notification sent before is counted.
+    private async Task<IReadOnlyList<string>> NotificationsAsync(YafTestDatabase database, Func<Task> act)
+    {
+        var connection = new NpgsqlConnection(SuperuserConnectionString(database));
+        await using (connection.ConfigureAwait(true))
+        {
+            var received = new List<string>();
+            connection.Notification += (_, notification) => received.Add(notification.Payload);
+            await connection.OpenAsync(_ct).ConfigureAwait(true);
+            var listen = new NpgsqlCommand("LISTEN yaf_outbox", connection);
+            await using (listen.ConfigureAwait(true))
+            {
+                await listen.ExecuteNonQueryAsync(_ct).ConfigureAwait(true);
+            }
+
+            await act().ConfigureAwait(true);
+            await ScalarAsync(database, other => new("NOTIFY yaf_outbox, 'end'", other)).ConfigureAwait(true);
+            while (!received.Contains("end"))
+            {
+                (await connection.WaitAsync(s_timeout, _ct).ConfigureAwait(true)).Should().BeTrue();
+            }
+
+            return received[..received.IndexOf("end")];
+        }
+    }
+
     // Commits one due row of a new tenant, as another instance's unit of work does.
     private async Task<Guid> InsertRowAsync(YafTestDatabase database)
     {
@@ -280,10 +457,7 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
     // returns the first column of its first row.
     private async Task<object?> ScalarAsync(YafTestDatabase database, Func<NpgsqlConnection, NpgsqlCommand> create)
     {
-        var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(postgres.ConnectionString)
-        {
-            Database = new NpgsqlConnectionStringBuilder(database.RuntimeConnectionString).Database,
-        }.ConnectionString);
+        var connection = new NpgsqlConnection(SuperuserConnectionString(database));
         await using (connection.ConfigureAwait(true))
         {
             await connection.OpenAsync(_ct).ConfigureAwait(true);
@@ -295,10 +469,19 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         }
     }
 
-    // Completes Measured once the relay has measured its backlog, which it does after the cycles of a wake-up and before it waits again.
+    // The server's superuser on the test database, which sees every session and every tenant's rows.
+    private string SuperuserConnectionString(YafTestDatabase database) => new NpgsqlConnectionStringBuilder(postgres.ConnectionString)
+    {
+        Database = new NpgsqlConnectionStringBuilder(database.RuntimeConnectionString).Database,
+    }.ConnectionString;
+
+    // Completes Measured once the relay has measured its backlog, which it does after the cycles of a wake-up and before it waits again. With
+    // Hold, the relay claims nothing, so that another host's relay takes the rows.
     private sealed class MeasureProbe
     {
         public TaskCompletionSource Measured { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Hold { get; init; }
 
         public IOutboxStore Watch(IOutboxStore store) => new Store(store, this);
 
@@ -306,7 +489,8 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         {
             public void Add(OutboxMessage message) => inner.Add(message);
 
-            public ValueTask<IReadOnlyList<OutboxMessage>> ClaimAsync(OutboxClaim claim, CancellationToken ct) => inner.ClaimAsync(claim, ct);
+            public ValueTask<IReadOnlyList<OutboxMessage>> ClaimAsync(OutboxClaim claim, CancellationToken ct)
+                => probe.Hold ? ValueTask.FromResult<IReadOnlyList<OutboxMessage>>([]) : inner.ClaimAsync(claim, ct);
 
             public ValueTask MarkPublishedAsync(MessageId id, CancellationToken ct) => inner.MarkPublishedAsync(id, ct);
 
@@ -324,7 +508,13 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         }
     }
 
-    // Counts the notifications sent through IOutboxSignal, as the notifier of T9 would send them.
+    // The context of a scope when a test gives one; otherwise the scope's context is the one its entry point began, as the relay's is.
+    private sealed class RequestContext
+    {
+        public FakeExecutionContext? Context { get; set; }
+    }
+
+    // Counts the notifications sent through IOutboxSignal.
     private sealed class CountingSignal : IOutboxSignal
     {
         private int _count;

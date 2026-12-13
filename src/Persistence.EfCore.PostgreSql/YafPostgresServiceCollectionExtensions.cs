@@ -7,6 +7,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using YAF.Application.Messaging;
+using YAF.Infrastructure.Messaging.Outbox;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Migrator;
@@ -54,7 +56,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// outbox relay when another instance commits a row: on <c>ConnectionStrings:&lt;connectionName&gt;-direct</c>, a connection that
     /// bypasses any transaction-mode pooler, it sends <c>LISTEN yaf_outbox</c> and wakes the relay on each notification. Without that
     /// connection string the relay polls every <c>Outbox:PollInterval</c>. Log event <c>OutboxWakeUpMode</c> says at start which mode is
-    /// active. The listener does not run in a migrator host.
+    /// active. The listener does not run in a migrator host. When that connection string is set when this method is called, it also replaces
+    /// the <see cref="IOutboxSignal"/>, whichever of this method and <c>AddYafMessaging</c> is called first: after a commit that wrote an
+    /// outbox row it wakes the local relay at once and sends <c>NOTIFY yaf_outbox</c> in the background on a short-lived connection from
+    /// the direct connection string, one for the commits made while one is being sent. A notification that fails is dropped and fails no
+    /// command; the other instances find the rows at their next poll.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -165,6 +171,13 @@ public static class YafPostgresServiceCollectionExtensions
             var descriptors = builder.Services;
             builder.Services.AddHostedService(services => new OutboxListener(
                 services, connectionName, configuration.GetConnectionString($"{connectionName}-direct"), descriptors.Any(IsMigratorWorker)));
+
+            // Replace, not TryAdd: the messaging registration adds IOutboxSignal with TryAdd, so the notifier wins in either call order.
+            if (configuration.GetConnectionString($"{connectionName}-direct") is { Length: > 0 } direct)
+            {
+                builder.Services.Replace(ServiceDescriptor.Singleton<IOutboxSignal>(services => new OutboxNotifier(
+                    services.GetKeyedService<IOutboxSignal>(OutboxServiceKeys.LocalSignal), direct)));
+            }
         }
 
         return builder;
