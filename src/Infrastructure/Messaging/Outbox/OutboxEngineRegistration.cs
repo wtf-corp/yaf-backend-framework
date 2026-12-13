@@ -19,6 +19,10 @@ internal static class OutboxEngineRegistration
         services.TryAddSingleton<OutboxSignal>();
         services.TryAddSingleton<IOutboxSignal>(provider => provider.GetRequiredService<OutboxSignal>());
 
+        // The relay's local signal alone, for the listener of a direct connection (plan 0028, T8): IOutboxSignal may be replaced by a
+        // notifier that tells the other instances, which a notification received from them must not do.
+        services.TryAddKeyedSingleton<IOutboxSignal>(OutboxServiceKeys.LocalSignal, (provider, _) => provider.GetRequiredService<OutboxSignal>());
+
         // The descriptors are read when the container is built, so a migrator worker added after AddYafMessaging is seen.
         services.AddHostedService(provider => new OutboxRelay(provider, MigratorHost.IsMigrator(services)));
     }

@@ -50,7 +50,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// <para>
     /// For a context that implements <see cref="IOutboxDbContext"/> it also registers the scoped <see cref="IOutboxClaims"/>, unless one is
     /// registered already: one <c>UPDATE</c> in a transaction of its own that locks its candidate rows with <c>FOR UPDATE SKIP LOCKED</c> in
-    /// the order of their ids and takes at most the first open row of each partition key.
+    /// the order of their ids and takes at most the first open row of each partition key. It also registers the hosted listener that wakes the
+    /// outbox relay when another instance commits a row: on <c>ConnectionStrings:&lt;connectionName&gt;-direct</c>, a connection that
+    /// bypasses any transaction-mode pooler, it sends <c>LISTEN yaf_outbox</c> and wakes the relay on each notification. Without that
+    /// connection string the relay polls every <c>Outbox:PollInterval</c>. Log event <c>OutboxWakeUpMode</c> says at start which mode is
+    /// active. The listener does not run in a migrator host.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -60,7 +64,8 @@ public static class YafPostgresServiceCollectionExtensions
     /// <returns>The same builder, for chaining.</returns>
     /// <remarks>
     /// When the host starts it fails with an <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> naming the key if the
-    /// connection string is missing or, outside Development, does not set <c>SSL Mode=VerifyFull</c>. Development allows any SSL mode.
+    /// connection string is missing or, outside Development, does not set <c>SSL Mode=VerifyFull</c>; the same holds for
+    /// <c>ConnectionStrings:&lt;connectionName&gt;-direct</c> when it is set. Development allows any SSL mode.
     /// <para>
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already
     /// registered without it, by <see cref="YafDbContextServiceCollectionExtensions.AddYafDbContext{TContext}"/> or a plain
@@ -122,6 +127,10 @@ public static class YafPostgresServiceCollectionExtensions
                 _ => development || configuration.GetConnectionString(connectionName) is not { Length: > 0 } connectionString
                     || new NpgsqlConnectionStringBuilder(connectionString).SslMode == SslMode.VerifyFull,
                 $"{key} must set SSL Mode=VerifyFull outside Development.")
+            .Validate(
+                _ => development || configuration.GetConnectionString($"{connectionName}-direct") is not { Length: > 0 } direct
+                    || new NpgsqlConnectionStringBuilder(direct).SslMode == SslMode.VerifyFull,
+                $"{key}-direct must set SSL Mode=VerifyFull outside Development.")
             .ValidateOnStart();
         builder.Services.AddYafDbContext<TContext>(options =>
         {
@@ -151,10 +160,20 @@ public static class YafPostgresServiceCollectionExtensions
         {
             builder.Services.TryAddScoped<IOutboxClaims>(services => new SkipLockedOutboxClaims(
                 services.GetRequiredService<TContext>(), services.GetRequiredService<TimeProvider>()));
+
+            // The descriptors are read when the container is built, so a migrator worker added after this call is seen.
+            var descriptors = builder.Services;
+            builder.Services.AddHostedService(services => new OutboxListener(
+                services, connectionName, configuration.GetConnectionString($"{connectionName}-direct"), descriptors.Any(IsMigratorWorker)));
         }
 
         return builder;
     }
+
+    private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
+        descriptor.ServiceType == typeof(IHostedService)
+        && descriptor is { IsKeyedService: false, ImplementationType: { IsGenericType: true } type }
+        && type.GetGenericTypeDefinition() == typeof(MigratorWorker<>);
 
     // Registered once per context type by AddYafPostgres; a registration of the context without it was made some other way.
     private sealed class Registered<TContext>;
