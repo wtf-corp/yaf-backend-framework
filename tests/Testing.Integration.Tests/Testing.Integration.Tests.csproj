@@ -17,6 +17,12 @@
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
+  <!-- The client YafRabbitMqFixtureTests connects with: Testcontainers.RabbitMq does not bring it (specs/0028-messaging-rabbitmq/research.md
+       §7). Test projects may reference it (ADR-0044). -->
+  <ItemGroup>
+    <PackageReference Include="RabbitMQ.Client" />
+  </ItemGroup>
+
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the fixtures get both here as an app gets them from the
        package (specs/0009-domain/research.md §6). -->
   <ItemGroup>
