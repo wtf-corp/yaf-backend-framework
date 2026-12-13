@@ -35,6 +35,28 @@ jobs:
       # Packs YAF.Core (with the analyzers) and runs package validation; no baseline until M14 (plan specs/0006-core/plan.md#T25).
       - run: dotnet pack YAF.slnx -c Release --no-build
 
+  # The sample's two services over one transport, once per value of CONFERENCE_TEST_TRANSPORT (06 §8 item 6; plan specs/0028-messaging-rabbitmq/plan.md#T22).
+  sample-transports:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [InMemory, RabbitMq]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+      - run: dotnet restore samples/conference/tests/Messaging.IntegrationTests
+      - run: dotnet build samples/conference/tests/Messaging.IntegrationTests -c Release --no-restore
+      - run: dotnet test --project samples/conference/tests/Messaging.IntegrationTests -c Release --no-build
+        env:
+          CONFERENCE_TEST_TRANSPORT: ${{ matrix.transport }}
+
   pr-title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
