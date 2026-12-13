@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Infrastructure.Messaging;
+using YAF.Messaging.RabbitMq;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
@@ -28,8 +29,9 @@ public static class InfrastructureModule
     /// </para>
     /// <para>
     /// It adds integration messaging with the outbox in <see cref="CatalogDbContext"/>: the event types of <c>Conference.Contracts.Catalog</c>,
-    /// the integration event handlers of the application layer and the transport that <c>Messaging:Transport</c> names. The API does not start
-    /// without <c>Messaging:App</c>, <c>Messaging:Service</c> and <c>Messaging:Transport</c>; the migrator needs none of them.
+    /// the integration event handlers of the application layer and the transport that <c>Messaging:Transport</c> names: <c>InMemory</c>, which
+    /// the Development settings choose for a service run on its own, or <c>RabbitMq</c>, on the broker of <c>ConnectionStrings:rabbit</c>. The
+    /// API does not start without <c>Messaging:App</c>, <c>Messaging:Service</c> and <c>Messaging:Transport</c>; the migrator needs none of them.
     /// </para>
     /// <para>
     /// In the Development environment only, it registers <see cref="DevelopmentPrivilegeSource"/>, which grants what the section
@@ -53,6 +55,7 @@ public static class InfrastructureModule
             .UseOutbox<CatalogDbContext>()
             .PublishEventsFrom(typeof(SessionPublishedV1).Assembly)
             .AddHandlersFrom<CreateSessionCommand>()
+            .AddRabbitMq()
             .UseTransportFromConfiguration());
 
         // A Development-only stand-in (ADR-0015): the Catalog service keeps no grants of its own.
