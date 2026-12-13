@@ -11,6 +11,7 @@ using YAF.Application;
 using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Messaging;
+using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Consuming;
 using YAF.Infrastructure.Messaging.InMemory;
@@ -94,7 +95,8 @@ public sealed class PublishedEventNamesTests
         return host.Services.GetFakeLogCollector().GetSnapshot();
     }
 
-    // A host of the service conference.<service> with an inbox and, when asked, an outbox, in Development.
+    // A host of the service conference.<service> with an inbox and, when asked, an outbox, in Development. The relay of the outbox registers
+    // its heartbeat when it starts, so the host has the registry that AddYafInfrastructure would register (#1615).
     private static HostApplicationBuilder Builder(bool outbox, string service = "catalog")
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
@@ -106,6 +108,7 @@ public sealed class PublishedEventNamesTests
         ]);
         builder.Logging.AddFakeLogging();
         builder.Services.AddYafApplication(_ => { });
+        builder.Services.AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(TimeProvider.System));
         var inbox = new InMemoryInboxStore(new FakeUnitOfWork());
         builder.Services.AddSingleton<IUnitOfWork>(inbox).AddSingleton<IInboxStore>(inbox).AddScoped(inbox.DeadLettersOf);
         if (outbox)
