@@ -131,7 +131,7 @@ file sealed class TransportStartupCheck(IServiceProvider provider, bool isMigrat
         }
         catch (InvalidOperationException)
         {
-            // A value the binder cannot convert; the binder's message quotes it, and MessagingOptionsValidation reports it by key.
+            // A value the binder cannot convert; the binder's message quotes it, and the validation of the section reports it by key.
             return ValueTask.FromResult(StartupCheckResult.Ok());
         }
 
