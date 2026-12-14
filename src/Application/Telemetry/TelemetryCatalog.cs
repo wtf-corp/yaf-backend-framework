@@ -234,6 +234,12 @@ public static class TelemetryCatalog
     /// <summary>Log event: the connection to the message broker recovered.</summary>
     public const int BrokerConnectionRecovered = 6002;
 
+    /// <summary>
+    /// Log event: settling a delivery failed, typically on a channel the broker closed, with the exception's type and the queue; the broker
+    /// returns the message to the queue.
+    /// </summary>
+    public const int BrokerSettlementFailed = 6003;
+
     /// <summary>The event-id range of each owner, first and last id included.</summary>
     public static IReadOnlyDictionary<string, (int First, int Last)> EventIdRanges { get; } = new Dictionary<string, (int First, int Last)>
     {
@@ -322,6 +328,7 @@ public static class TelemetryCatalog
         Log(PublishedEventOffTopic, nameof(PublishedEventOffTopic), InfrastructureSource),
         Log(BrokerConnectionLost, nameof(BrokerConnectionLost), "YAF.Messaging.RabbitMq"),
         Log(BrokerConnectionRecovered, nameof(BrokerConnectionRecovered), "YAF.Messaging.RabbitMq"),
+        Log(BrokerSettlementFailed, nameof(BrokerSettlementFailed), "YAF.Messaging.RabbitMq"),
     ];
 
     private static TelemetryCatalogEntry Log(int eventId, string name, string owner) => new("log", name, owner, eventId: eventId);

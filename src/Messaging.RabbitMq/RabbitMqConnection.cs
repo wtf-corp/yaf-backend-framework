@@ -15,6 +15,9 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
     private volatile bool _blocked;
     private int _disposed;
 
+    // The adapter's logger, which its subscriptions log through too (plan 0030, T10).
+    public ILogger Logger => logger;
+
     // Whether the connection is open and the broker does not block it; false before the first use.
     public bool IsOpen => Volatile.Read(ref _connection) is { IsOpen: true } && !_blocked;
 

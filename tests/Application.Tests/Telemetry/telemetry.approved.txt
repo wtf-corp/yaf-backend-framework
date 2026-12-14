@@ -72,3 +72,4 @@ log 5012 TopologyChecked
 log 5013 PublishedEventOffTopic
 log 6001 BrokerConnectionLost
 log 6002 BrokerConnectionRecovered
+log 6003 BrokerSettlementFailed

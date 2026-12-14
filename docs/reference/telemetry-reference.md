@@ -104,6 +104,7 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 5013 | `PublishedEventOffTopic` | `YAF.Infrastructure` |
 | 6001 | `BrokerConnectionLost` | `YAF.Messaging.RabbitMq` |
 | 6002 | `BrokerConnectionRecovered` | `YAF.Messaging.RabbitMq` |
+| 6003 | `BrokerSettlementFailed` | `YAF.Messaging.RabbitMq` |
 
 ## Event-id ranges
 

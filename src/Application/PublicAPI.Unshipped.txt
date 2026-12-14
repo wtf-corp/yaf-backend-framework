@@ -653,3 +653,4 @@ const YAF.Application.Telemetry.TelemetryCatalog.OutboxListenerFailed = 2014 -> 
 const YAF.Application.Telemetry.TelemetryCatalog.PublishedEventOffTopic = 5013 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.BrokerConnectionLost = 6001 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.BrokerConnectionRecovered = 6002 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.BrokerSettlementFailed = 6003 -> int
