@@ -19,10 +19,9 @@ A host that calls `AddYafMessaging` with `UseTransportFromConfiguration()` uses 
 }
 ```
 
-The transport starts empty. A host publishes to its topic `<App>.<Service>.events` and subscribes with the queue `<App>.<Service>`, bound to the topics of the event types its handlers take. Topics exist only once the host provisions them at start, so the host sets `Messaging:Topology` to `Provision`:
+The transport starts empty. A host publishes to its topic `<App>.<Service>.events` and subscribes with the queue `<App>.<Service>`, bound to the topics of the event types its handlers take. Topics exist only once the host provisions them at start, so the host keeps `Messaging:Topology` at `Provision`, the default in every environment:
 
-- A host in Development that does not set the key provisions.
-- In `Validate`, the default elsewhere, the transport reports its own topic missing and the start fails, naming `Messaging:Topology`.
+- In `Validate` the transport reports its own topic missing and the start fails, naming `Messaging:Topology`.
 - In `None` the start checks nothing, and the first publish throws an `InvalidOperationException` that names the missing topic.
 
 `YafWebApplicationFactory` sets `Messaging:Transport` to `InMemory` and `Messaging:Topology` to `Provision` for the app it starts.
@@ -56,7 +55,7 @@ The transport has hooks for tests: wait until it is idle (`WaitForIdleAsync`), r
 ## Rules
 
 1. Use the in-memory transport for tests and for a service that runs alone, never for services that exchange events between processes: nothing leaves the host.
-2. Set `Messaging:Topology` to `Provision` in every environment but Development, where it is the default when the key is not set.
+2. Keep `Messaging:Topology` at `Provision`, its default: in `Validate` or `None` the in-memory transport has no topic.
 3. Test a consumer with `factory.Messaging`, not with a mock of `IMessageTransport`: the in-memory transport runs the envelope, the retries and the inbox as a broker transport does.
 4. Wait for messages with `factory.Messaging.WaitForIdleAsync()`, never with a fixed delay.
 
@@ -65,7 +64,7 @@ The transport has hooks for tests: wait until it is idle (`WaitForIdleAsync`), r
 | Key | Default | Meaning |
 |---|---|---|
 | `Messaging:Transport` | none | `InMemory` selects this transport |
-| `Messaging:Topology` | `Validate`; `Provision` in Development when not set | `Provision` creates the host's topics at start |
+| `Messaging:Topology` | `Provision` | `Provision` creates the host's topics at start |
 | `Messaging:InMemory:MaxDeliveries` | `5` | How often a message is delivered before it is dead-lettered; at least 1 |
 | `Messaging:MaxConcurrency` | `8` | How many messages of the subscription are handled at once |
 | `Messaging:ShutdownGrace` | `00:00:20` | How long handlers in flight may run on once the host stops |
