@@ -40,7 +40,7 @@ Facts of Aspire 17.0.1 that shape the placement (`specs/0028-messaging-rabbitmq/
    | Package (licence, nuspec) | May be referenced by | Ticket |
    |---|---|---|
    | `Aspire.Hosting` (MIT), `Aspire.Hosting.RabbitMQ` (MIT) | `YAF.Aspire.Hosting` (`src/Aspire.Hosting`) | T11 |
-   | `Aspire.Hosting.AppHost` (MIT), `Aspire.Hosting.PostgreSQL` (MIT), `Aspire.Hosting.Dotnet` (MIT) | The sample's AppHost (`samples/conference/src/AppHost`) only | T27 |
+   | `Aspire.Hosting.AppHost` (MIT), `Aspire.Hosting.PostgreSQL` (MIT), `Aspire.Hosting.Dotnet` (MIT) | The sample's AppHost (`samples/conference/src/AppHost`) and, later, the AppHost a template generates (`spec/14-dev-host-and-templates.md` §3) only | T27 |
    | `Aspire.Hosting.Testing` (MIT) | The sample's end-to-end tests (`samples/conference/tests/EndToEnd`) only | T28 |
 
    No package under `src/` and no project under `tests/` references `Aspire.Hosting.AppHost`. `YAF.Aspire.Hosting` is a development-time package for an app's AppHost, not a core package; ADR-0003's allow-list is unchanged.
