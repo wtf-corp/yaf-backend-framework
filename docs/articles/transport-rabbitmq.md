@@ -48,7 +48,7 @@ The transport's name is `rabbitmq`. It declares the capabilities `Ordering` and 
 
 | Concern | What the RabbitMQ transport does |
 |---|---|
-| Connection | One per host, opened on first use, with the client's automatic recovery of the connection and its topology. Log events `BrokerConnectionLost` (6001) and `BrokerConnectionRecovered` (6002) name the reason's type, never the URI |
+| Connection | One per host, opened on first use, with the client's automatic recovery of the connection and its topology. Log events `BrokerConnectionLost` (6001) and `BrokerConnectionRecovered` (6002) name the reason's type, never the URI. A settlement that fails, such as an acknowledgement on a channel the broker closed, logs `BrokerSettlementFailed` (6003) with the exception's type and the queue; the message returns to the queue |
 | Publish | To the host's exchange, routing key the wire name, persistent, with `message_id`, `type`, `content_type` and the header `yaf-partition`. It returns once the broker has confirmed the message; a nack or a broken channel throws, and the relay counts a failed attempt |
 | Envelope | Structured mode: the CloudEvents envelope is the body, content type `application/cloudevents+json` |
 | Batch | `PublishBatchAsync` sends every message on one channel, then awaits every confirmation |

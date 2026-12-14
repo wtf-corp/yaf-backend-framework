@@ -110,6 +110,27 @@ public sealed class RabbitMqShutdownTests(YafRabbitMqFixture broker) : IClassFix
         (await CountAsync("conference.ignoring", ct)).Should().Be(0u);
     }
 
+    // Plan 0030, T10 (item 59): the cancel is best effort. One that times out still lets the disposal wait for the handler of a, close the
+    // channel, and return b to the queue.
+    [Fact]
+    public async Task CancelThatFails_StillDrainsAndCloses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var subscription = (RabbitMqSubscription)Subscribe("cancel-fails", HoldingA(Settlement.Ack));
+        subscription.BeforeCancel = () => throw new TimeoutException();
+        await PublishAsync("conference.cancel-fails", ["a", "b"], ct);
+        await _entered.Task.WaitAsync(s_timeout, ct);
+
+        var disposing = subscription.DisposeAsync().AsTask();
+        await Task.Delay(s_held, ct);
+        disposing.IsCompleted.Should().BeFalse("the handler of a is still in flight");
+        _release.SetResult();
+        await disposing.WaitAsync(s_timeout, ct);
+
+        subscription.Channel.IsOpen.Should().BeFalse();
+        (await NextAsync("cancel-fails", ct)).Should().Equal(("b", 2));
+    }
+
     // Releases the handlers held, then disposes what the test opened, the last first.
     public async ValueTask DisposeAsync()
     {
