@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The sample's end-to-end tests (15 §2; ADR-0019 decision 7; plan 0028, T28): they start the sample's AppHost, with PostgreSQL,
+       RabbitMQ, both migrators and both APIs, and drive the APIs over HTTP. The project references Aspire.Hosting.Testing and the AppHost
+       project, and is no AppHost itself (research §3). Every test needs Docker and carries Category=E2E and Category=Docker. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>YAF.Samples.Conference.EndToEnd.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="AwesomeAssertions" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the tests get both here as an app gets them from the
+       YAF.Core package (specs/0009-domain/research.md §6). -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../../src/Testing.Integration/Testing.Integration.csproj" />
+    <ProjectReference Include="../../src/AppHost/Conference.AppHost.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
