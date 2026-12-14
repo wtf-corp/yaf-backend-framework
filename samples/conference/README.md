@@ -63,12 +63,14 @@ dotnet run -e ASPNETCORE_ENVIRONMENT=Development
 
 ```bash
 dotnet user-jwts create --project samples/conference/src/AppHost --audience catalog --name organiser   # prints a token
+dotnet user-jwts create --project samples/conference/src/AppHost --audience registrations --name organiser   # prints a second token
 dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:0" "sessions.manage"
 dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:1" "sessions.publish"
+dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:2" "sessions.view"
 dotnet run --project samples/conference/src/AppHost                                                    # prints the dashboard's URL
 ```
 
-The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Do not commit the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. Then, with that token in `TOKEN`, the tenant in `TENANT` and Catalog's URL in `CATALOG`:
+The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Do not commit the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. Then, with the first token in `TOKEN`, the second in `REGISTRATIONS_TOKEN`, the tenant in `TENANT`, Catalog's URL in `CATALOG` and Registrations' in `REGISTRATIONS`:
 
 ```bash
 curl -X POST "$CATALOG/api/v1/sessions" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT" \
@@ -76,10 +78,10 @@ curl -X POST "$CATALOG/api/v1/sessions" -H "Authorization: Bearer $TOKEN" -H "X-
 curl -X POST "$CATALOG/api/v1/sessions/<id>/publish" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT"            # 204
 ```
 
-Registrations has no endpoint for its summaries yet, so read the summary it keeps of the published session with `psql` in the PostgreSQL container (`docker ps` names it `pg-…`), as the server's administrator:
+Registrations keeps a summary of the published session once it has consumed `SessionPublishedV1`. Read it with the permission `sessions.view` (`404` until the event has arrived):
 
 ```bash
-docker exec <pg container> sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -U postgres -d registrations -c "SELECT session_id, title FROM session_summaries"'
+curl "$REGISTRATIONS/api/v1/session-summaries/<id>" -H "Authorization: Bearer $REGISTRATIONS_TOKEN" -H "X-Tenant-Id: $TENANT"   # its id, title, start and capacity
 ```
 
 Each migrator connects as the server's administrator, migrates its database and grants the role `<service>_runtime`; each API connects as that role, which is no superuser and has no `BYPASSRLS`, so row-level security binds it. The AppHost creates both roles when the container initialises its data, with passwords that, like the administrator's, are Aspire's generated parameters: no secret is in a committed file.

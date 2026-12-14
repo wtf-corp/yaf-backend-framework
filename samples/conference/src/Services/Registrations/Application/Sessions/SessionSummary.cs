@@ -8,4 +8,4 @@ namespace YAF.Samples.Conference.Registrations.Application.Sessions;
 /// <param name="Title">The title, as the published programme shows it.</param>
 /// <param name="StartsAt">When the session starts; <see langword="null"/> while it has no schedule.</param>
 /// <param name="Capacity">How many attendees fit.</param>
-public sealed record SessionSummary(SessionId SessionId, [property: PublicData] string Title, DateTimeOffset? StartsAt, int Capacity);
+public sealed partial record SessionSummary(SessionId SessionId, [property: PublicData] string Title, DateTimeOffset? StartsAt, int Capacity);
