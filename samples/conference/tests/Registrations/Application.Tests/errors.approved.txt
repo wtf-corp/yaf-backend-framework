@@ -27,3 +27,4 @@ registrations.attendee.not_found | NotFound | The attendee was not found.
 registrations.register_attendee_validator.dietary_note_too_long | Validation | An attendee's dietary note has at most {MaxLength} characters.
 registrations.register_attendee_validator.family_name_too_long | Validation | An attendee's family name has at most {MaxLength} characters.
 registrations.register_attendee_validator.given_name_too_long | Validation | An attendee's given name has at most {MaxLength} characters.
+registrations.session_summary.not_found | NotFound | The session was not found.

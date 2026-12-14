@@ -7,4 +7,7 @@ public sealed class Capabilities : ICapabilityCatalog
 {
     /// <summary>The conference's attendees: <c>view</c> reads them, and <c>manage</c> registers them.</summary>
     public static readonly Feature Attendees = Feature.Define("attendees", Permission.Define("view"), Permission.Define("manage"));
+
+    /// <summary>The summaries Registrations keeps of the sessions Catalog published: <c>view</c> reads them.</summary>
+    public static readonly Feature Sessions = Feature.Define("sessions", Permission.Define("view"));
 }

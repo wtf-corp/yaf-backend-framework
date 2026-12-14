@@ -20,7 +20,7 @@ public static class InfrastructureModule
 {
     /// <summary>
     /// Adds <see cref="RegistrationsDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:registrations</c> and the
-    /// attendee repository, the attendee read model and the store of session summaries. Calling it again registers nothing.
+    /// attendee repository, the attendee read model, the store of session summaries and their read model. Calling it again registers nothing.
     /// <para>
     /// It adds integration messaging with the inbox in <see cref="RegistrationsDbContext"/>. The API does not start without
     /// <c>Messaging:App</c>, <c>Messaging:Service</c> and <c>Messaging:Transport</c>; the migrator needs none of them.
@@ -40,6 +40,7 @@ public static class InfrastructureModule
         builder.Services.TryAddScoped<IAttendeeRepository, AttendeeRepository>();
         builder.Services.TryAddScoped<IAttendeeReadModel, AttendeeReadModel>();
         builder.Services.TryAddScoped<ISessionSummaries, SessionSummaries>();
+        builder.Services.TryAddScoped<ISessionSummaryReadModel, SessionSummaryReadModel>();
         builder.AddRegistrationsMessaging();
 
         // A Development-only stand-in (ADR-0015): the Registrations service keeps no grants of its own.
