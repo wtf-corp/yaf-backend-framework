@@ -2,7 +2,7 @@
 
 `YAF.Testing` holds the helpers of tests that need no host: assertions on results, approval files, memento round trips, raised events, aggregate invariants and state machines, a clock the test moves by hand, fakes of the application ports, deterministic ids, synthetic personal data, the approval of an error catalogue and the architecture rules. A domain or application test project references `YAF.Testing` and, through it, `YAF.Application`, `YAF.Domain` and `YAF.Core`. It needs no host, no container and no database.
 
-`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container, a web application factory that runs the app in memory over a database of its own, a test issuer whose tokens the app validates, the operations on the app's messages, the security test pack and the transport conformance suite. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
+`YAF.Testing.Integration` holds the helpers of tests that start the app: a PostgreSQL container, a RabbitMQ container, a web application factory that runs the app in memory over a database of its own, a test issuer whose tokens the app validates, the operations on the app's messages, the security test pack and the transport conformance suite. It brings ASP.NET Core's test host, EF Core and Testcontainers, so only an integration test project references it.
 
 The helpers depend on no test framework and no assertion library. When an assertion fails they throw <xref:YAF.Testing.YafAssertionException>, which any test framework reports as a failed test. Its message names what was expected and what was found by error codes, type names, ids and member paths, never by error messages or values, which may contain personal data. The approval helper is the one that shows text: it lists the lines that differ, which is why an approved file holds codes and names, never personal data.
 
@@ -166,7 +166,7 @@ The factory collects what the app writes, from its start until it stops. Reading
 
 ### Messages
 
-The factory runs the app on the [in-memory transport](transport-in-memory.md): it sets `Messaging:Transport` to `InMemory` and `Messaging:Topology` to `Provision`. The app calls `AddYafMessaging` with `UseTransportFromConfiguration()`. `factory.Messaging` gives the operations on that transport; reading it starts the app, and it throws when the app has no transport or its own configuration names another one.
+The factory runs the app on the [in-memory transport](transport-in-memory.md): it sets `Messaging:Transport` to `InMemory` and `Messaging:Topology` to `Provision`, unless a derived factory names another transport (see [A broker in a container](#a-broker-in-a-container)). The app calls `AddYafMessaging` with `UseTransportFromConfiguration()`. `factory.Messaging` gives the operations on that transport; reading it starts the app, and it throws when the app has no transport or its own configuration names another one.
 
 - `WaitForIdleAsync(ct)` waits until the app is idle: its outbox relay has published every row that is due and not parked, and no message is queued or in a handler, including what a handler published in turn. The relay is woken instead of awaited for its poll interval, so the test clock need not move. The wait does not end while a row waits for its backoff after a failed publish, or while a message waits for its not-before time, both on the app's clock, or while a row is held behind a parked row of its tenant and partition key; pass a `ct` with a timeout where a test may leave one.
 - `Published<T>()` returns the events of type `T` the app published, in order. Call `WaitForIdleAsync` first, so that the relay has published what the app committed.
@@ -180,9 +180,25 @@ The transport is per host, so a test proves each side of an exchange on its own 
 
 <xref:YAF.Testing.Integration.Eventually>`.Async(assert, timeout, ct)` runs an assertion about work that completes in the background, such as a projection, until it passes. For messages on the in-memory transport, `factory.Messaging.WaitForIdleAsync()` is the wait. The assertion runs at least once and then every 50 milliseconds; once the timeout has passed, the failure of the last attempt is thrown as it was. A zero timeout runs it once, and a negative one throws. The wait is real time, not the factory's `Clock`: moving the test clock does not shorten it. Cancelling `ct` stops the polling with an `OperationCanceledException`.
 
+### A broker in a container
+
+<xref:YAF.Testing.Integration.YafRabbitMqFixture> starts one RabbitMQ container, image `rabbitmq:4.4`, for the tests that share it, usually an xUnit class or collection fixture. `ConnectionString` is the broker's AMQP URI once the fixture has started. The broker user's password is generated for each fixture, and the container is removed when the fixture is disposed. Tests that share the broker keep apart by the names of their exchanges and queues. Docker must be running.
+
+To run an app on another transport, derive the factory and override `MessagingConfiguration()`. It returns the messaging settings the factory gives the app, by default `Messaging:Transport` `InMemory` and `Messaging:Topology` `Provision`. An override returns the transport's key and every setting the transport reads, such as `ConnectionStrings:rabbit` from the fixture; a setting it leaves out is not given, so it returns `Messaging:Topology` too. The app registers the transport itself, as the sample's services do with `AddRabbitMq()`. On another transport `factory.Messaging` throws: the test reads what the app did through its endpoints, its database or the broker.
+
+### The sample across services
+
+The sample's `samples/conference/tests/Messaging.IntegrationTests` starts Catalog and Registrations, each in a factory of its own with its own database, and checks that a session published through Catalog's API reaches Registrations' summary, and that a second delivery changes it once. The environment variable `CONFERENCE_TEST_TRANSPORT` chooses the transport, `InMemory` by default or `RabbitMq`; the CI job runs the tests once per value. Only the settings differ:
+
+[!code-csharp[](../../samples/conference/tests/Messaging.IntegrationTests/ConferenceBroker.cs)]
+
+On `RabbitMq` the broker carries the event, and Registrations starts first, so that its queue exists before Catalog publishes. On `InMemory` two hosts cannot talk, so the test hands what Catalog published to Registrations with `factory.Messaging`, as a broker would.
+
+The sample's end-to-end tests, `samples/conference/tests/EndToEnd`, start the whole sample under its Aspire AppHost: PostgreSQL, RabbitMQ, both migrators and both APIs on the RabbitMQ transport. The collection fixture starts the AppHost once through `DistributedApplicationTestingBuilder` of `Aspire.Hosting.Testing`, gives it a signing key generated for the run and the grants of its test users, and waits until both APIs are healthy. The tests drive the APIs over HTTP only: a session created and published through Catalog is read back from Registrations through `GET /api/v1/session-summaries/{id}`, polled with `Eventually.Async`. They carry `Category=E2E` and `Category=Docker`.
+
 ## The transport conformance suite
 
-<xref:YAF.Testing.Integration.TransportConformance> is an abstract xUnit suite that every transport's test project derives from, and so can an app's own transport. Its cases are the publish and receive round trip, redelivery after a handler's failure, dead-lettering after the delivery limit, the poison message, order per partition key, delay, topology validation and provisioning, the health check, graceful shutdown, and that the transport has exactly the capabilities the class declares. The suite carries `[Control("C-RS-1")]`.
+<xref:YAF.Testing.Integration.TransportConformance> is an abstract xUnit suite that every transport's test project derives from, and so can an app's own transport. Its cases are the publish and receive round trip, redelivery after a handler's failure, dead-lettering after the delivery limit, the poison message, order per partition key, delay, topology validation and provisioning, the health check, graceful shutdown, that disposal returns only after the last settlement is recorded, and that the transport has exactly the capabilities the class declares. The suite carries `[Control("C-RS-1")]`.
 
 The suite starts no container and references no broker package. The deriving class gives:
 
@@ -195,6 +211,8 @@ The suite starts no container and references no broker package. The deriving cla
 The in-memory transport derives it with a host of its own per case, built as an app builds one, and resolves the transport by its key:
 
 [!code-csharp[](../../tests/Conformance.InMemory.Tests/InMemoryTransportConformance.cs)]
+
+The RabbitMQ transport derives it in `tests/Conformance.RabbitMq.Tests` over the broker of `YafRabbitMqFixture`, and reads the dead letters from the queue `<queue>.dead` (see [Testing it](transport-rabbitmq.md#testing-it)).
 
 The analyzer `YAF6001` reports a use of `IMessageTransport` outside `YAF.Infrastructure` and the transport packages. A use inside a class that derives from `TransportConformance` is not reported (its rule 3), so an app's own conformance class may resolve and call its transport; a helper class next to it may not (see [`YAF6001`](analyzers.md#yaf6001)).
 
@@ -265,6 +283,6 @@ Other failures of an unconfigured Production host, such as a missing connection 
 
 ## Testing it
 
-Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval, `RecordingIntegrationEventPublisher`, `ContractAssert` and the architecture rules are tested there too. `LogAssert` is tested there with a failing case for each place a value can hide and a passing one. The container fixture, the web application factory with its telemetry and `factory.Messaging` (`FactoryMessagingTests`), `Eventually` and the log leak and startup guard suites are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. The conformance suite runs over the in-memory transport in `tests/Conformance.InMemory.Tests`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
+Each helper has tests of its own in `tests/Testing.Tests`, with a passing case and a failing one. The failing cases of the result, memento and event assertions also check that the message carries no error message and no value. One approval test compares with the committed `sample.approved.txt`, so the CI run of every pull request proves that the calling file is found under a CI build. The fakes, the generated round trip, the error catalogue approval, `RecordingIntegrationEventPublisher`, `ContractAssert` and the architecture rules are tested there too. `LogAssert` is tested there with a failing case for each place a value can hide and a passing one. The container fixture, the web application factory with its telemetry and `factory.Messaging` (`FactoryMessagingTests`), `Eventually` and the log leak and startup guard suites are tested in `tests/Testing.Integration.Tests` against a small app in `tests/Fixtures/IntegrationTestApp`; those tests carry the trait `Category=Docker`. `YafRabbitMqFixture` is tested in `tests/Testing.Integration.Tests/YafRabbitMqFixtureTests.cs`, and a derived factory's `MessagingConfiguration()` in `FactoryMessagingTests`. The conformance suite runs over the in-memory transport in `tests/Conformance.InMemory.Tests` and over RabbitMQ in `tests/Conformance.RabbitMq.Tests`. The domain package uses the helpers in `tests/Domain.Tests`, whose round-trip test covers a memento member of every allowed type:
 
 [!code-csharp[](../../tests/Domain.Tests/Mementos/OrderMementoTests.cs#round-trip-test)]
