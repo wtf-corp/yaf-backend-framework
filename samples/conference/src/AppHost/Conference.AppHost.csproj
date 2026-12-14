@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The sample's Aspire AppHost (specs/0000-framework/14-dev-host-and-templates.md §1, in part; plan 0028, T27): PostgreSQL,
+       RabbitMQ, both migrators and both APIs, for running the whole sample by hand. The direct reference to Aspire.Hosting.AppHost makes
+       it an AppHost, which needs the Aspire CLI bundle at build: an aspire command on PATH, otherwise dnx fetches aspire.cli 17.0.1
+       (research §3). Never packed. The UserSecretsId holds no secret: it names the store of the dotnet user-jwts key the APIs are given. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>YAF.Samples.Conference.AppHost</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <UserSecretsId>3f6c1d2a-7b4e-4c59-9a1e-5d8f2b0c6e47</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+  </ItemGroup>
+
+  <!-- The four executables AddDotnetProject starts, referenced so that building the AppHost builds them. -->
+  <ItemGroup>
+    <ProjectReference Include="../Services/Catalog/Api/Catalog.Api.csproj" />
+    <ProjectReference Include="../Services/Catalog/Migrator/Catalog.Migrator.csproj" />
+    <ProjectReference Include="../Services/Registrations/Api/Registrations.Api.csproj" />
+    <ProjectReference Include="../Services/Registrations/Migrator/Registrations.Migrator.csproj" />
+    <!-- A library, not a resource: without IsAspireProjectResource="false" it gives ASPIRE004, which warnings as errors fail (research §3). -->
+    <ProjectReference Include="../../../../src/Aspire.Hosting/Aspire.Hosting.csproj" IsAspireProjectResource="false" />
+  </ItemGroup>
+
+</Project>

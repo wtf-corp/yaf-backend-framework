@@ -84,6 +84,13 @@
          2026-12-12 (specs/0028-messaging-rabbitmq/research.md §1, §3). -->
     <PackageVersion Include="Aspire.Hosting" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.RabbitMQ" Version="17.0.1" />
+    <!-- The sample's AppHost only (ADR-0045; plan 0028, T27): Aspire.Hosting.AppHost makes the project that references it directly an
+         AppHost, Aspire.Hosting.Dotnet gives AddDotnetProject, which replaces the obsolete
+         AddProject, and Aspire.Hosting.PostgreSQL gives its PostgreSQL resource. Licence MIT (nuspec). Latest stable on nuget.org, checked
+         2026-12-12 (specs/0028-messaging-rabbitmq/research.md §1, §3). -->
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.1" />
   </ItemGroup>
 
 </Project>
