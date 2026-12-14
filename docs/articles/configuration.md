@@ -4,9 +4,9 @@ A YAF service reads its settings through typed options classes, and nothing else
 
 The types live in `YAF.Application`, in the namespace `YAF.Application.Configuration`. The startup dump of the effective options is in `YAF.Infrastructure`. Every key the YAF packages read is listed in the generated [configuration reference](../reference/configuration-reference.md).
 
-Not built yet: feature flags (`IFeatureFlags`, `Features:<name>`), the other providers chosen by configuration as keyed services (`Storage:Provider`, `Encryption:KeyProvider`), the connection strings `<name>-direct` and `<name>-maintenance`, the analyzer that makes every `string` member of an options class carry a classification, and the template test that finds a secret in a committed `appsettings*.json`.
+Not built yet: feature flags (`IFeatureFlags`, `Features:<name>`), the other providers chosen by configuration as keyed services (`Storage:Provider`, `Encryption:KeyProvider`), the analyzer that makes every `string` member of an options class carry a classification, and the template test that finds a secret in a committed `appsettings*.json`.
 
-The message transport is chosen by configuration: `Messaging:Transport` names the keyed transport the host uses (see [messaging](messaging.md)).
+The message transport is chosen by configuration: `Messaging:Transport` names the keyed transport the host uses, `InMemory` or `RabbitMq` (see [messaging](messaging.md) and [the RabbitMQ transport](transport-rabbitmq.md)). Beside the connection string `ConnectionStrings:<name>` of a database, `AddYafPostgres` reads `ConnectionStrings:<name>-direct`, which wakes the outbox relays of other instances (see [Waking the other instances](messaging.md#waking-the-other-instances)), and `ConnectionStrings:<name>-maintenance` (see [Persistence](persistence.md)). Connection strings are not options: they have no line in the configuration reference.
 
 ## Options classes and `AddYafOptions`
 

@@ -11,7 +11,7 @@ In the sample, Catalog publishes `SessionPublishedV1` when a session is publishe
 
 The types live in `YAF.Core` (`YAF.Core.Messaging`, the contracts), `YAF.Application` (`YAF.Application.Messaging`, publishing and handling), `YAF.Infrastructure` (`YAF.Infrastructure.Messaging`, the engines and the options) and `YAF.Persistence.EfCore` (`YAF.Persistence.EfCore.Messaging`, the tables).
 
-Not built yet: broker transports (the only one is the [in-memory transport](transport-in-memory.md), which does not leave the process), the claim check for large payloads, PostgreSQL `LISTEN/NOTIFY` to wake the relay, the jobs that delete old outbox and inbox rows, and an endpoint or command line for parked rows.
+There are two transports: the [in-memory transport](transport-in-memory.md), which does not leave the process, and the [RabbitMQ transport](transport-rabbitmq.md). Not built yet: the claim check for large payloads, the jobs that delete old outbox and inbox rows, and an endpoint or command line for parked rows.
 
 ## Setting it up
 
@@ -27,6 +27,7 @@ Not built yet: broker transports (the only one is the [in-memory transport](tran
 | `UseInbox<TContext>()` | Keeps the inbox in the context. A host with handlers does not start without it |
 | `PublishEventsFrom(assembly)` | Registers the event types of a contracts assembly. Publishing an unregistered type throws |
 | `AddHandlersFrom<TMarker>()` | Registers the integration event handlers of the marker's assembly, and the event types they handle |
+| `AddRabbitMq()` | Registers the [RabbitMQ transport](transport-rabbitmq.md) under the key `RabbitMq`, from the package `YAF.Messaging.RabbitMq`. The in-memory transport needs no call |
 | `UseTransportFromConfiguration()` | Uses the transport that `Messaging:Transport` names |
 
 A host has one outbox and one inbox, both in the context its unit of work runs on; `UseOutbox` and `UseInbox` refuse another context.
@@ -43,7 +44,7 @@ A contract is a record that implements <xref:YAF.Core.Messaging.IIntegrationEven
 
 [!code-csharp[](../../samples/conference/src/Contracts/Conference.Contracts.Catalog/SessionPublishedV1.cs)]
 
-**The name on the wire** is the attribute's name and version, `conference.catalog.session-published.v1`. The class name is never sent, so the class can be renamed or moved. Start the name with the producer's `Messaging:App` and `Messaging:Service`: the producer sends to the topic `<App>.<Service>.events`, and a consumer subscribes to the topic made of the first two segments of the name. If they differ, the event is never delivered.
+**The name on the wire** is the attribute's name and version, `conference.catalog.session-published.v1`. The class name is never sent, so the class can be renamed or moved. Start the name with the producer's `Messaging:App` and `Messaging:Service`: the producer sends to the topic `<App>.<Service>.events`, and a consumer subscribes to the topic made of the first two segments of the name. If they differ, the event is never delivered. A host with an outbox logs the warning `PublishedEventOffTopic` (5013) at start for each event type it registers and does not handle itself whose name is under another service, naming the wire name and both topics. The start does not fail.
 
 **The JSON** is written with the source-generated context of the contracts project. Add each new event to it, or the first publish throws:
 
@@ -80,7 +81,7 @@ Publish with `IIntegrationEventPublisher`, usually from a domain event handler. 
 
 ## The relay and parked rows
 
-The outbox relay runs in every host with an outbox, except a migrator host. It wakes every `Outbox:PollInterval`, and at once after a commit in its own process that wrote a row. Each time it claims due rows, sends them one by one and marks each published once the broker has confirmed it. Several instances of a service may run: a claimed row is skipped by the others until the claim ends. If an instance stops between sending and marking, the row is sent again.
+The outbox relay runs in every host with an outbox, except a migrator host. It wakes every `Outbox:PollInterval`, at once after a commit in its own process that wrote a row and, with a direct connection, after such a commit in another instance (see [Waking the other instances](#waking-the-other-instances)). Each time it claims due rows, sends them one by one and marks each published once the broker has confirmed it. Several instances of a service may run: a claimed row is skipped by the others until the claim ends. If an instance stops between sending and marking, the row is sent again.
 
 The relay reads the rows of every tenant, so it runs as the system principal `outbox-relay` under one standing [elevation](authorization.md#elevation), recorded when the host starts.
 
@@ -96,6 +97,18 @@ The relay reads the rows of every tenant, so it runs as the system principal `ou
 Both work on the rows the caller may see: an operator who works across tenants opens an elevation first. They fail with `core.outbox.not_found` or `core.outbox.not_parked`. YAF maps no endpoint for them; a service that wants one writes a command with a permission.
 
 By default a parked row holds back the later rows of its partition key, so that their order is kept. Where order does not matter for an event type, set `OnParked = OnParked.SkipAndContinue` in its `[IntegrationEvent]`, or `Outbox:OnParked:<wire name>` in the configuration. A row without a partition key holds back nothing.
+
+### Waking the other instances
+
+A commit wakes the relay of its own instance only. The others find the row at their next poll, unless the service has a direct connection to PostgreSQL: the connection string `ConnectionStrings:<name>-direct`, beside the `ConnectionStrings:<name>` that `AddYafPostgres<TContext>(name)` reads, pointing at the server itself and never through a transaction-mode pooler.
+
+- For a context that implements `IOutboxDbContext`, `AddYafPostgres` registers a listener. With the direct connection it holds one connection open with `LISTEN yaf_outbox`, and wakes the relay on each notification. It does not run in a migrator host.
+- After a commit that wrote an outbox row, the host wakes its own relay, then sends `NOTIFY yaf_outbox` in the background on a short-lived connection from the direct connection string. A notification that fails is dropped and fails no command; the other instances find the row at their next poll.
+- Without the direct connection the relay only polls. The listener uses no other connection string, because `LISTEN` needs a session of its own, which a transaction-mode pooler does not give, and no connection string shows whether a pooler is in between.
+- At start the log event `OutboxWakeUpMode` (2013) says which mode is active and names the key. When the listener's connection fails, `OutboxListenerFailed` (2014) names the exception's type; it listens again after a poll interval, and the relay polls meanwhile.
+- Outside Development the direct connection string must set `SSL Mode=VerifyFull`, as the main one must; otherwise the start fails, naming the key.
+
+So the mode depends only on whether the direct connection string is set, with a pooler or without one. YAF's tests of the wake-up run without a pooler.
 
 ## Consuming
 
@@ -118,7 +131,7 @@ A service has one queue, `<App>.<Service>`. For each message the runtime:
 | One failed or threw | Its changes and its inbox row roll back, and the message is delivered again. The handlers that succeeded are then skipped |
 | One returned `MessagingErrors.Poison` | Dead-lettered at once |
 
-How often a message is delivered before it is dead-lettered is the transport's limit. `yaf_inbox_dead` and `Inbox:MaxDeliveries` are for a transport that keeps no dead letters of its own; the in-memory one does.
+How often a message is delivered before it is dead-lettered is the transport's limit. `yaf_inbox_dead` and `Inbox:MaxDeliveries` are for a transport that keeps no dead letters of its own; the in-memory and the RabbitMQ transport do.
 
 The inbox removes a second delivery of the *same* message. Two different messages may still tell the same fact, so a handler is safe to run for both. The unit of work may also run a handler again after a transient database failure, so a handler has no effect outside it: no HTTP call, no email.
 
@@ -131,6 +144,22 @@ A handler may work on repositories directly, or send a request through the dispa
 [!code-csharp[](../../samples/conference/src/Services/Registrations/Application/Sessions/RefreshSessionSummary/RefreshSessionSummaryCommand.cs)]
 
 The request joins the handler's transaction. Return its result: a failure you drop is a message acknowledged with half its work done. [Entry points that are not requests](application-pipeline.md#entry-points-that-are-not-requests) describes the steps around a handler.
+
+## Topology
+
+The names of topics and queues come from the configuration and the contracts; none is configured, and nothing has to exist on the broker before a host starts:
+
+- A host publishes to its topic, `<App>.<Service>.events`.
+- A host with handlers has one queue, `<App>.<Service>`, bound to the topic of each event type its handlers take, `<app>.<context>.events` from the first two segments of the wire name, with those types as the filter.
+
+A transport creates or checks them at two moments, both before the host has started:
+
+1. The start check `messaging-topology` runs before any hosted service starts. It asks the transport for the publishing side, `EnsureTopologyAsync`: the host's own topic.
+2. The consumer subscribes when it starts. The transport creates or checks the consuming side then, in `Subscribe`: the queue, the topics it is bound to and the bindings. A failure throws, naming what failed, and the host's start fails.
+
+`Messaging:Topology` says what both do. `Provision`, the default in every environment, creates what is missing. `Validate` creates nothing and fails the start when something is missing, for a broker managed elsewhere or an account that may not create anything; what a transport checks in `Validate` is on its page. `None` asks the broker nothing.
+
+On a broker a queue exists from the consuming service's first start. A message published before then reaches no queue and is not kept; from then on the queue keeps messages while the service is stopped.
 
 ## The envelope
 
@@ -165,7 +194,7 @@ A message is a CloudEvents 1.0 event in JSON. The outbox stores it whole, built 
 
 ## Order
 
-Events are in order only within one tenant and partition key, and only on a transport that keeps order, as the in-memory one does. Use the aggregate's id as the key, as Catalog does. The relay compares the keys of one tenant, across event types, so one tenant's open or parked event does not hold back another tenant's, but a key such as `"default"` would make all of one tenant's events wait for each other. The transport gets `<tenant id>:<key>` as the message's partition key; the envelope's `yafpartition` and `MessageContext.PartitionKey` keep the key you gave.
+Events are in order only within one tenant and partition key, and only on a transport that keeps order, as the in-memory and the RabbitMQ transport do. Use the aggregate's id as the key, as Catalog does. The relay compares the keys of one tenant, across event types, so one tenant's open or parked event does not hold back another tenant's, but a key such as `"default"` would make all of one tenant's events wait for each other. The transport gets `<tenant id>:<key>` as the message's partition key; the envelope's `yafpartition` and `MessageContext.PartitionKey` keep the key you gave.
 
 - The relay sends an event only when every earlier event of its key is published or discarded. A failing event holds back the rest of its key.
 - It claims at most one event of a key at a time, and claims again at once after a batch that was full or sent or parked an event, so a burst under one key leaves without waiting for the poll interval. A batch that settled nothing, because its events failed, waits for the poll interval or the next commit.
@@ -176,7 +205,7 @@ Events are in order only within one tenant and partition key, and only on a tran
 
 Readiness is unhealthy when the broker is, and degraded while a row is parked or the oldest open row is older than `Outbox:LagThreshold`. The spans, metrics and log events are in [Observability](observability.md#messaging).
 
-When the host stops, the relay gives its claims back and the subscription takes no new message. Handlers in flight have `Messaging:ShutdownGrace` to finish; after that they are cancelled, and their messages are delivered again.
+When the host stops, the relay gives its claims back and the subscription takes no new message. Handlers in flight have `Messaging:ShutdownGrace` to finish; after that they are cancelled, and their messages are delivered again. A transport never abandons a handler: the subscription closes only once the last handler has returned and its settlement is recorded. A handler that ignores cancellation holds the stop until the host's shutdown timeout, and a broker then returns its message.
 
 ## Rules
 
@@ -196,8 +225,8 @@ When the host stops, the relay gives its claims back and the subscription takes 
 |---|---|---|
 | `Messaging:App` | none, required | The application, the first part of topic and queue names |
 | `Messaging:Service` | none, required | This service, the second part |
-| `Messaging:Transport` | none, required | The transport: `InMemory` |
-| `Messaging:Topology` | `Validate`; `Provision` in Development when not set | Whether the start creates missing topics and queues (`Provision`), fails on one (`Validate`) or does not look (`None`) |
+| `Messaging:Transport` | none, required | The transport: `InMemory`, or `RabbitMq` with `AddRabbitMq()` |
+| `Messaging:Topology` | `Provision` | Whether the start creates missing topics and queues (`Provision`), fails on one (`Validate`) or does not look (`None`) |
 | `Messaging:MaxConcurrency` | `8` | How many messages are handled at once |
 | `Messaging:ShutdownGrace` | `00:00:20` | How long handlers in flight may run on at a stop |
 | `Outbox:PollInterval` | `00:00:02` | How long the relay waits between two polls |
@@ -209,14 +238,16 @@ When the host stops, the relay gives its claims back and the subscription takes 
 | `Outbox:Retention` | `7.00:00:00` | How long a published row is kept. Nothing deletes rows yet |
 | `Inbox:Retention` | `14.00:00:00` | How long an inbox row is kept. Nothing deletes rows yet |
 | `Inbox:MaxDeliveries` | `10` | The delivery limit on a transport without dead letters |
+| `ConnectionStrings:<name>-direct` | none | A connection to PostgreSQL that bypasses any pooler. When set, instances wake each other's relay; when not, the relay polls |
 
-The options classes are <xref:YAF.Infrastructure.Messaging.MessagingOptions>, <xref:YAF.Infrastructure.Messaging.Outbox.OutboxOptions> and <xref:YAF.Infrastructure.Messaging.Consuming.InboxOptions>. A value out of range fails the start. Every key is in the [configuration reference](../reference/configuration-reference.md).
+The options classes are <xref:YAF.Infrastructure.Messaging.MessagingOptions>, <xref:YAF.Infrastructure.Messaging.Outbox.OutboxOptions> and <xref:YAF.Infrastructure.Messaging.Consuming.InboxOptions>. A value out of range fails the start. The RabbitMQ transport's keys are on [its page](transport-rabbitmq.md#configuration). Every key is in the [configuration reference](../reference/configuration-reference.md).
 
 ## Testing it
 
 - **The publisher**, without a host: give the domain event handler a `RecordingIntegrationEventPublisher` (see [Application fakes](testing.md#application-fakes)) and check the event and its partition key.
 - **The consumer**, without a host: call `HandleAsync` with the event and a `MessageContext`, as the sample's `KeepSessionSummaryTests` does.
 - **Each side over a running app**: `factory.Messaging` publishes, delivers, redelivers and waits, as [Messages](testing.md#messages) describes. Catalog's `SessionPublishedTests` checks that a refused command publishes nothing; Registrations' `SessionSummaryTests` checks that a message delivered twice changes state once, and that a failing one leaves no inbox row.
+- **Both sides over a broker**: the sample's `SessionSummaryAcrossServicesTests` starts Catalog and Registrations in process, on the transport `CONFERENCE_TEST_TRANSPORT` names, and its end-to-end tests run both under the AppHost on RabbitMQ (see [The sample across services](testing.md#the-sample-across-services)).
 - **The contracts**: one approval test per contracts project (see [Integration event contracts](testing.md#integration-event-contracts)).
 - **Who a consumer runs as**: derive the [`AsyncIdentity`](testing.md#the-security-test-pack) suite of the security test pack.
 - Wait with `factory.Messaging.WaitForIdleAsync()`, never with a fixed delay.
