@@ -55,6 +55,10 @@
          0013, Q3). Licence Apache-2.0 (nuspec). Latest stable on nuget.org, checked 2026-11-26 (specs/0013-thin-slice/research.md §2). -->
     <PackageVersion Include="TngTech.ArchUnitNET" Version="0.13.5" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
+    <!-- Transitive pin (ADR-0032 decision 3; ADR-0035 decision 4) against GHSA-jhxf-6qff-p2jg: comes through
+         Microsoft.AspNetCore.Authentication.JwtBearer -> Microsoft.IdentityModel.Tokens 8.19.2, which asks for 10.0.2. Patched version
+         from the advisory, checked 2026-12-14 (specs/0030-m7-followups/research.md §4). Licence MIT (nuspec). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <!-- BindConfiguration in YAF.Application's AddYafOptions (ADR-0003 row YAF.Application, Microsoft.Extensions.*). Licence MIT (nuspec).
          Latest stable on nuget.org, checked 2026-12-04 (specs/0020-configuration-observability/research.md §2). -->
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.0" />
