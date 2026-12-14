@@ -100,7 +100,8 @@ public sealed class RabbitMqOrderTests(YafRabbitMqFixture broker) : IClassFixtur
             s_timeout, ct);
     }
 
-    // The relay gives <tenant id>:<key>, so one key of two tenants is two keys.
+    // The relay gives <tenant id>:<key>, so one key of two tenants is two keys. Tenant 2's message is published only once t1-1 is
+    // recorded and held, so the test asserts no order between the two keys' handlers.
     [Fact]
     public async Task KeysOfTwoTenants_DoNotWaitForEachOther()
     {
@@ -117,10 +118,11 @@ public sealed class RabbitMqOrderTests(YafRabbitMqFixture broker) : IClassFixtur
         }, maxConcurrency: 2);
 
         await PublishAsync("tenants", "tenant-1:k", ["t1-1", "t1-2"], ct);
+        await Eventually.Async(() => Task.FromResult(_handled.Should().Contain("t1-1#1")), s_timeout, ct);
         await PublishAsync("tenants", "tenant-2:k", ["t2-1"], ct);
         await Eventually.Async(() => Task.FromResult(_handled.Should().Contain("t2-1#1")), s_timeout, ct);
 
-        _handled.Should().Equal("t1-1#1", "t2-1#1");
+        _handled.Should().NotContain("t1-2#1");
         _release.TrySetResult();
         await Eventually.Async(() => Task.FromResult(_handled.Should().Contain("t1-2#1")), s_timeout, ct);
     }
