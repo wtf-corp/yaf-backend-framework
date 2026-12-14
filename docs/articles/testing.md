@@ -198,7 +198,9 @@ The sample's end-to-end tests, `samples/conference/tests/EndToEnd`, start the wh
 
 ## The transport conformance suite
 
-<xref:YAF.Testing.Integration.TransportConformance> is an abstract xUnit suite that every transport's test project derives from, and so can an app's own transport. Its cases are the publish and receive round trip, redelivery after a handler's failure, dead-lettering after the delivery limit, the poison message, order per partition key, delay, topology validation and provisioning, the health check, graceful shutdown, that disposal returns only after the last settlement is recorded, and that the transport has exactly the capabilities the class declares. The suite carries `[Control("C-RS-1")]`.
+<xref:YAF.Testing.Integration.TransportConformance> is an abstract xUnit suite that every transport's test project derives from, and so can an app's own transport. Its cases are the publish and receive round trip, redelivery after a handler's failure, dead-lettering after the delivery limit, the poison message, order per partition key, delay, topology validation and provisioning, the health check, graceful shutdown, and that the transport has exactly the capabilities the class declares. The suite carries `[Control("C-RS-1")]`.
+
+A further case checks that disposing of a subscription returns only after the last settlement is recorded.
 
 The suite starts no container and references no broker package. The deriving class gives:
 
