@@ -255,6 +255,23 @@ public sealed class OutboxRelayTests : IDisposable
         logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
     }
 
+    // 06 §7: the release of the claims while the host stops fails; 12 §2 rule 3: it is logged by the exception's type, never its message.
+    [Fact]
+    public async Task ReleaseFailingDuringStop_IsLoggedByTypeOnly()
+    {
+        _store.FailRelease = new InvalidOperationException("attendee-0001@example.test");
+        await StartAsync().ConfigureAwait(true);
+        await _store.UntilAsync(store => store.Claims >= 1, Ct).ConfigureAwait(true);
+
+        await _host!.StopAsync(Ct).ConfigureAwait(true);
+
+        var logs = _host.Services.GetFakeLogCollector().GetSnapshot();
+        var record = logs.Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.OutboxRelayFailed).Subject;
+        (record.Level, record.GetStructuredStateValue("ExceptionType")).Should().Be((LogLevel.Error, typeof(InvalidOperationException).ToString()));
+        record.Message.Should().Be("A run of the outbox relay failed with System.InvalidOperationException; the relay has stopped");
+        logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
+    }
+
     [Fact]
     public async Task DelayedRow_IsHeldUntilNotBefore()
     {

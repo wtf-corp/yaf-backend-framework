@@ -17,6 +17,9 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
 
     public Exception? FailNextClaim { get; set; }
 
+    // Thrown by each release of the claims, as by a store that fails while the relay stops.
+    public Exception? FailRelease { get; set; }
+
     public int Claims
     {
         get
@@ -104,6 +107,11 @@ internal sealed class InMemoryOutboxStore(TimeProvider time) : IOutboxStore
     {
         lock (_gate)
         {
+            if (FailRelease is { } failure)
+            {
+                throw failure;
+            }
+
             _claimedUntil.Clear();
             Changed();
         }
