@@ -188,7 +188,6 @@ None: no third-party behaviour is new to this plan.
 | 2026-12-11 | An unregistered type is counted as `unknown` | The text is the publisher's; a metric needs a bounded set (`12` §5) | Planner |
 | 2026-12-11 | T1 is one ticket: the specification and plan 0027 together, one approval | Plan 0026's T7 did the same; no code in it | Planner |
 | 2026-12-11 | Ticket keys written with "plan 0026's" or "plan 0027's" are those plans' | `plan-check.mjs` reads keys by their text | Planner |
-| 2026-12-14 | **Correction to "The sealer's lock" and T7:** the suites that move the clock of the collection's `CatalogApiHost`, and so can start a run of the app's sealer, are the security pack's in the same collection, `CatalogCrossTenantRequests` and `CatalogPrivilegeRevocation`. `SecurityEventStoreTests` takes `CatalogApiHost` as a class fixture of its own, with its own container, so its clock never reaches the collection's database | T7's evidence on #1560 (comment 7635438902) and its closing comment; checked at d67fe35. Recorded by plan 0030, T1 | Planner of plan 0030 |
 
 ## Deviations from the specification
 
