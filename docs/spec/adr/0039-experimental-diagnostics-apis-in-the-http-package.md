@@ -1,6 +1,6 @@
 # ADR-0039 — Experimental diagnostics APIs suppressed in the HTTP package
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0037, its guidance "Never suppress an experimental-API diagnostic of the package or its dependencies", for the two diagnostics named here; the rest of 0037 stands

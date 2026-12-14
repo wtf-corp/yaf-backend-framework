@@ -1,6 +1,6 @@
 # ADR-0032 — NuGet restore without lock files
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-11
 > **Deciders** maintainers
 

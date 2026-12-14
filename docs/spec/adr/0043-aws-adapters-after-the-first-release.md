@@ -1,6 +1,6 @@
 # ADR-0043 — AWS adapters after the first release
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0012 decision 11 and its CI matrix's SNS/SQS rows; in 0003, 0006, 0011, 0018 and 0019 the parts that put an AWS adapter or LocalStack into the first release (Decision, item 6)

@@ -1,6 +1,6 @@
 # ADR-0040 — `Microsoft.Gen.Logging` replaces the `[LoggerMessage]` generator in YAF and its apps
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 
