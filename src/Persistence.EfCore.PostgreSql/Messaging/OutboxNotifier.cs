@@ -8,7 +8,7 @@ namespace YAF.Persistence.EfCore.PostgreSql.Messaging;
 // short-lived connection of its own data source over ConnectionStrings:<name>-direct, never on the listener's, which sits in a wait. Calls
 // made while a notification is being sent mark one more to send, no more. It never blocks or throws: a notification that fails or is dropped
 // costs the other instances at most one poll interval. Without the relay's local signal (a host without messaging) it only notifies.
-internal sealed class OutboxNotifier(IOutboxSignal? local, string directConnectionString) : IOutboxSignal, IAsyncDisposable
+internal sealed class OutboxNotifier(IOutboxSignal? local, string directConnectionString) : IOutboxSignal, IDisposable, IAsyncDisposable
 {
     private const int Idle = 0;
     private const int Sending = 1;
@@ -21,17 +21,36 @@ internal sealed class OutboxNotifier(IOutboxSignal? local, string directConnecti
     // Completes when the notifications requested so far, by the calls of one thread, have been sent or have failed.
     internal Task Sent => Volatile.Read(ref _sent);
 
+    // Called by Notify between its two compare-exchanges; null outside the tests of Persistence.EfCore.PostgreSql.Tests, which hold the call
+    // there until the sending loop has ended.
+    internal Action? BetweenCompareExchanges { get; set; }
+
     public void Notify()
     {
         local?.Notify();
-        if (Interlocked.CompareExchange(ref _state, Sending, Idle) == Idle)
+
+        // A loop that ends between the two compare-exchanges leaves Idle, and this call then starts the next one (item 39).
+        while (true)
         {
-            Volatile.Write(ref _sent, Task.Run(SendAsync));
+            if (Interlocked.CompareExchange(ref _state, Sending, Idle) == Idle)
+            {
+                Volatile.Write(ref _sent, Task.Run(SendAsync));
+                return;
+            }
+
+            BetweenCompareExchanges?.Invoke();
+            if (Interlocked.CompareExchange(ref _state, SendAgain, Sending) != Idle)
+            {
+                return;
+            }
         }
-        else
-        {
-            Interlocked.CompareExchange(ref _state, SendAgain, Sending);
-        }
+    }
+
+    // For a provider disposed synchronously (item 40); waits for the notifications requested so far, as DisposeAsync does.
+    public void Dispose()
+    {
+        Sent.GetAwaiter().GetResult();
+        _dataSource.Dispose();
     }
 
     public async ValueTask DisposeAsync()
