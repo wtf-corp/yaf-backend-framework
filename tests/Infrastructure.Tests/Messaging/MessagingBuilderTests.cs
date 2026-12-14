@@ -1,11 +1,13 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using Infrastructure.Tests.Messaging.Fixtures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using YAF.Infrastructure;
 using YAF.Infrastructure.Messaging;
+using YAF.Infrastructure.Messaging.Outbox;
 
 namespace Infrastructure.Tests.Messaging;
 
@@ -83,6 +85,23 @@ public sealed class MessagingBuilderTests
 
         (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(true))
             .Which.Failures.Should().ContainSingle().Which.Should().StartWith("Messaging:App");
+    }
+
+    // The binder's message quotes the value; only the section's own validation reports it, by key (item 35 of plan 0030).
+    [Fact]
+    public async Task UnconvertibleMessagingValue_FailsTheStartNamingTheKeyOnly()
+    {
+        var builder = Builder(
+            ("Messaging:App", "conference"), ("Messaging:Service", "catalog"), ("Messaging:Transport", "InMemory"), ("Messaging:MaxConcurrency", "eight"));
+        builder.Services.AddSingleton<IOutboxStore>(new InMemoryOutboxStore(TimeProvider.System));
+        builder.AddYafMessaging(messaging => messaging.UseTransportFromConfiguration());
+        using var host = builder.Build();
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        var failures = (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(true)).Which.Failures;
+        failures.Should().ContainSingle(failure => failure.Contains("Messaging:MaxConcurrency", StringComparison.Ordinal));
+        failures.Should().NotContain(failure => failure.Contains("eight", StringComparison.Ordinal));
     }
 
     [Fact]

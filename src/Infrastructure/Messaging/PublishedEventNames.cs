@@ -24,9 +24,19 @@ internal sealed partial class PublishedEventNames(IServiceProvider services, boo
             return ValueTask.FromResult(StartupCheckResult.Ok());
         }
 
-        var options = new OptionsFactory<MessagingOptions>(
-            services.GetServices<IConfigureOptions<MessagingOptions>>(), services.GetServices<IPostConfigureOptions<MessagingOptions>>(), [])
-            .Create(Options.DefaultName);
+        MessagingOptions options;
+        try
+        {
+            options = new OptionsFactory<MessagingOptions>(
+                services.GetServices<IConfigureOptions<MessagingOptions>>(), services.GetServices<IPostConfigureOptions<MessagingOptions>>(), [])
+                .Create(Options.DefaultName);
+        }
+        catch (InvalidOperationException)
+        {
+            // A value the binder cannot convert; the binder's message quotes it, and the validation of the section reports it by key.
+            return ValueTask.FromResult(StartupCheckResult.Ok());
+        }
+
         if (string.IsNullOrWhiteSpace(options.App) || string.IsNullOrWhiteSpace(options.Service))
         {
             return ValueTask.FromResult(StartupCheckResult.Ok());
