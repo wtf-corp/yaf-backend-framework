@@ -23,7 +23,7 @@ The client's API at tag `v7.3.0` (connection factory, channels with publisher co
 1. The envelope, the settlement, the topology rules and the delivery guarantees stay YAF's (ADR-0012 decisions 3, 8, 9). The broker library must not bring a handler model, a pipeline or an outbox of its own.
 2. Permissive licences only (ADR-0003, licence policy).
 3. The vendor dependency reaches only an app that references the adapter (ADR-0006).
-4. Publisher confirms, quorum queues, TLS and automatic recovery are needed (`spec/06-messaging.md` §5, §6.1).
+4. Publisher confirms, quorum queues and TLS are needed (`spec/06-messaging.md` §5, §6.1), and automatic recovery of the connection (`specs/0028-messaging-rabbitmq/research.md` §2).
 5. Few transitive packages.
 
 ## Options considered
@@ -68,6 +68,7 @@ The client's API at tag `v7.3.0` (connection factory, channels with publisher co
 | `Directory.Packages.props` and the plan's `factory:delta` `dependencies` | The pin is the declared one; another version or package is an undeclared delta (ADR-0034) |
 | `PublicAPI.Shipped.txt` / `PublicAPI.Unshipped.txt` of the adapter | No client type in the public API (rule 2), checked by review of the API file |
 | NuGet audit and `dependency-review` (ADR-0020, ADR-0032) | Known vulnerabilities of the client and its dependencies |
+| Review | That no sample's or template's production code references `RabbitMQ.Client` (Guidance). No test checks the projects under `samples/` or `templates/` for it |
 | CI licence check (ADR-0003, "Enforcement") | Not built yet; no workflow runs one (plan 0028, Q4). Until it exists the licences above are checked by hand, here and in research §1 |
 
 ## Guidance for agents

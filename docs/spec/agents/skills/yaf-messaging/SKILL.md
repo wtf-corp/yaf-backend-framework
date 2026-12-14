@@ -109,7 +109,7 @@ The URI is `ConnectionStrings:rabbit` (the name the Aspire resource injects; `Me
 
 Built today: in-memory and RabbitMQ (`YAF.Messaging.RabbitMq`). SNS/SQS and Azure Service Bus come after 1.0 (ADR-0043). The transport contract and the conformance suite already allow for them.
 
-What order costs on RabbitMQ: every queue is a quorum queue with single active consumer, so one instance of a service consumes at a time; more instances add failover, not throughput. That instance runs up to `Messaging:MaxConcurrency` messages at once, one per partition key, with a prefetch of `MaxConcurrency` × 4: a key held by a slow or retrying message blocks the other keys once its messages fill that window. A retry holds its delivery for `Messaging:RabbitMq:RetryDelay`, up to `MaxDeliveries`, then goes to `<queue>.dead`.
+What order costs on RabbitMQ: every consuming queue is a quorum queue with single active consumer, so one instance of a service consumes at a time; more instances add failover, not throughput. That instance runs up to `Messaging:MaxConcurrency` messages at once, one per partition key, with a prefetch of `MaxConcurrency` × 4: a key held by a slow or retrying message blocks the other keys once its messages fill that window. A retry holds its delivery for `Messaging:RabbitMq:RetryDelay`, up to `MaxDeliveries`, then goes to `<queue>.dead`.
 
 Operational notes:
 
