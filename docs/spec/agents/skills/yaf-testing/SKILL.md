@@ -29,7 +29,8 @@ First match wins.
 | A handler, validator, middleware, process manager step | Application | `tests/<Svc>/Application.Tests` | fakes |
 | A framework package against real PostgreSQL or a broker | Component | `tests/<Package>.Tests` | Docker |
 | An endpoint, authorization, tenancy, persistence, the whole pipeline | API integration | `tests/<Svc>/Api.IntegrationTests` | Docker |
-| Services talking through a real broker | End-to-end | `samples/conference/tests/EndToEnd.Tests` | Docker, nightly |
+| Services talking through a real broker, in process | API integration (broker) | `samples/conference/tests/Messaging.IntegrationTests` | Docker |
+| The whole sample under its AppHost, over HTTP | End-to-end | `samples/conference/tests/EndToEnd` (`Aspire.Hosting.Testing`, the only test project that may) | Docker, nightly |
 | A rule about structure (layers, visibility, markers) | Architecture | `tests/Architecture.Tests` / the service's | nothing |
 | An analyzer or generator | Analyzer | `tests/Analyzers.Tests` | in-memory compilation |
 | A transport or HTTP style adapter | Conformance | derive from the abstract suite in `YAF.Testing.Integration` | Docker for transports |
@@ -53,7 +54,9 @@ Two test packages: `YAF.Testing` holds the pure helpers (memento and result asse
 13. **REQUIRED** "Done" means you ran the commands in *Verify* and can quote the output.
 14. **RECOMMENDED** Names: `Method_Scenario_Expected` or `Should_Expected_When_Scenario`; one behaviour per test; Arrange / Act / Assert separated by blank lines; no logic (loops, ifs) in tests.
 15. **RECOMMENDED** Test builders ("mothers") per aggregate in the test project; no shared mutable fixtures.
-16. **RECOMMENDED** Put slow suites behind traits (`Docker`, `Broker:<name>`, `Templates`, `E2E`) so the default run needs no Docker. Service tests use the in-memory transport, which `YafWebApplicationFactory` configures; a host built without the factory gets the same operations from `MessagingOperations.For(host.Services)`. Broker conformance suites come with their adapters (RabbitMQ: plan 0028).
+16. **RECOMMENDED** Put slow suites behind traits (`Docker`, `Broker:RabbitMq`, `Templates`, `E2E`) so the default run needs no Docker; a broker test carries `Docker` and `Broker:RabbitMq`, an end-to-end test `E2E` and `Docker`. Service tests use the in-memory transport, which `YafWebApplicationFactory` configures; a host built without the factory gets the same operations from `MessagingOperations.For(host.Services)`.
+17. **REQUIRED** A test that needs a broker takes it from `YafRabbitMqFixture` (`YAF.Testing.Integration`, image `rabbitmq:4.4`): `IClassFixture<YafRabbitMqFixture>` on the test class, not a public collection class (CA1515). Never start an AppHost or reference an Aspire package from a test project, except the sample's end-to-end tests (ADR-0045). Tests sharing a broker keep apart by their own exchange and queue names.
+18. **REQUIRED** To run an app on the broker, derive from its factory and override `MessagingConfiguration()`: return `Messaging:Transport` `RabbitMq`, `Messaging:Topology` and `ConnectionStrings:rabbit` set to the fixture's `ConnectionString`; a key left out is not given. On a broker `factory.Messaging` throws: assert through endpoints, the database or the broker.
 
 ## How to
 

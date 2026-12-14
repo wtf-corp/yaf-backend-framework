@@ -41,12 +41,12 @@ Inside a context: domain events, in the transaction. Across contexts: integratio
 7. **REQUIRED** Handlers return `Result`. A failed result or exception rolls back the handler's effects *and* its inbox row, and the message is retried, then dead-lettered.
 8. **REQUIRED** Give every consumer a stable name: `[Consumer("catalog.reserve-seat")]`. The inbox key is `(consumer, message id)`.
 9. **REQUIRED** Handlers tolerate different messages about the same fact and out-of-order arrival; the inbox only removes duplicates of the same message. Carry a version or sequence in the event when order matters.
-10. **REQUIRED** Use `PublishOptions.PartitionKey` (usually the aggregate id) when per-entity order matters. The startup check for a transport without `Ordering`, with `Messaging:AllowUnordered`, comes with the second transport (plan 0028).
+10. **REQUIRED** Use `PublishOptions.PartitionKey` (usually the aggregate id) when per-entity order matters. Both 1.0 transports declare `Ordering`; `Messaging:AllowUnordered` is not built.
 11. **REQUIRED** A consumer has no effect outside its unit of work. External calls go in a job scheduled by the handler. A consumer may dispatch requests through `IDispatcher`, and only `[SystemOnly]` ones.
 12. **REQUIRED** The contracts of a contracts project are approved in one file, `contracts.approved.txt`, through `ContractAssert.MatchesApproved([typeof(SomeEventV1).Assembly])` (`YAF.Testing`) in a test project: one line per member, `<wire name> | <json name> | <json type> | required or optional | classification`. An added line is an additive change; a changed or removed line means a new `…V2`. There is no JSON schema file per event.
-13. **REQUIRED** Topology mode is `Provision` only in Development and tests; elsewhere `Validate` (default) or `None`.
+13. **REQUIRED** Topology is by convention (ADR-0046): the producer's topic is `<Messaging:App>.<Messaging:Service>.events`, a consumer's source topics are the first two segments of each wire name it handles, its queue is `<app>.<service>`, bound once per wire name. Never configure a name or create anything before a host starts: `Messaging:Topology` defaults to `Provision` in every environment. Set `Validate` (or `None`) only for a broker managed elsewhere or an account that may not create anything. `Validate` checks only that the exchanges and queues exist, not the bindings or a queue's arguments: whoever manages the broker owns those.
 14. **REQUIRED** A new transport adapter derives its tests from the transport conformance suite in `YAF.Testing.Integration` and passes them against the real broker in a container; it declares honest `TransportCapabilities`.
-15. **RECOMMENDED** Keep payloads small (ids and the facts consumers need). There is no claim check yet (plan 0028 decides): a payload above the broker's limit fails the publish.
+15. **RECOMMENDED** Keep payloads small (ids and the facts consumers need). The claim check comes after 1.0 (ADR-0046): a payload above the transport's limit (`Messaging:RabbitMq:MaxMessageBytes`) fails the publish, and the row parks after its attempts.
 16. **RECOMMENDED** Return a result carrying `MessagingErrors.Poison` for a message that can never succeed, instead of burning retries.
 17. **REQUIRED** A consumer runs as the service's system principal (`Actor`) in the tenant of the envelope (`yaftenant`). The user who caused the event arrives as `Initiator` (envelope attribute `yafinitiator`) for stamps, audit and correlation; it grants nothing. Never decide access on it, and never treat an envelope value as proof of a user's rights.
 18. **REQUIRED** Payloads are checked like commands (control characters and invalid Unicode are refused, nothing is rewritten). A payload with classified members is encrypted in the outbox at rest by the framework; that is no reason to put more personal data in it.
@@ -91,26 +91,30 @@ internal sealed class ReserveSeatOnRegistration(ISessionRepository sessions, IIn
 }
 ```
 
-Switching transport is configuration plus a package reference:
+Selecting a transport: reference `YAF.Messaging.RabbitMq`, add `.AddRabbitMq()` before `.UseTransportFromConfiguration()` in the registration above, and pick it in configuration. On another transport `AddRabbitMq()` opens no connection and checks nothing.
 
 ```json
-{ "Messaging": { "Transport": "RabbitMq", "Topology": "Validate" } }
+{ "Messaging": { "Transport": "RabbitMq" }, "ConnectionStrings": { "rabbit": "amqps://…" } }
 ```
+
+The URI is `ConnectionStrings:rabbit` (the name the Aspire resource injects; `Messaging:RabbitMq:ConnectionName` changes it). The start fails when it is missing, is not `amqps://` outside Development, or when `Inbox:Retention` is not longer than `Messaging:RabbitMq:MaxDeliveries` × `Messaging:RabbitMq:RetryDelay`.
 
 ## Transport cheat sheet
 
 | | Ordering | Dedup | Native delay | Dead letter | Local run |
 |---|---|---|---|---|---|
 | In-memory | yes | yes | yes | in-memory list | built in; what tests use |
-| RabbitMQ | consistent hash / single active consumer | inbox only | held by the relay | DLX + `x-delivery-limit` | container; the AppHost default |
+| RabbitMQ | single active consumer | inbox only | held by the relay | `<queue>.dead`, `x-delivery-limit` as backstop | container; the AppHost default |
 | AWS SNS + SQS | FIFO (`MessageGroupId`) | FIFO | up to 15 min, longer held by the relay | redrive policy | LocalStack, opt-in (needs an account token) |
 
-Built today: the in-memory transport. RabbitMQ comes with plan 0028; SNS/SQS and Azure Service Bus come after 1.0 (ADR-0043). The transport contract and the conformance suite already allow for them.
+Built today: in-memory and RabbitMQ (`YAF.Messaging.RabbitMq`). SNS/SQS and Azure Service Bus come after 1.0 (ADR-0043). The transport contract and the conformance suite already allow for them.
+
+What order costs on RabbitMQ: every queue is a quorum queue with single active consumer, so one instance of a service consumes at a time; more instances add failover, not throughput. That instance runs up to `Messaging:MaxConcurrency` messages at once, one per partition key, with a prefetch of `MaxConcurrency` × 4: a key held by a slow or retrying message blocks the other keys once its messages fill that window. A retry holds its delivery for `Messaging:RabbitMq:RetryDelay`, up to `MaxDeliveries`, then goes to `<queue>.dead`.
 
 Operational notes:
 
 - A parked outbox row (after `Outbox:MaxAttempts`, security event `outbox.parked`) blocks later rows with the same partition key, degrades readiness and raises `yaf.outbox.parked`, until an operator acts through `IOutboxAdmin`: `ReleaseAsync(messageId, ct)` retries it from attempt 0; `DiscardAsync(messageId, reason, ct)` sets `discarded_at`, keeps the row as evidence, unblocks the key and records `outbox.discarded` with the actor and the reason. Both see only the rows row-level security lets the caller see. Set `OnParked = SkipAndContinue` (attribute or `Outbox:OnParked:<type>`) only when the type's order does not matter.
-- The relay polls every `Outbox:PollInterval` and is woken in process after a commit that wrote a row. `LISTEN/NOTIFY` and the direct connection come with plan 0028.
+- The relay is woken in process after a commit that wrote a row. Other instances are woken only through `ConnectionStrings:<name>-direct`, a session-mode connection that bypasses any transaction-mode pooler (`SSL Mode=VerifyFull` outside Development): `LISTEN`/`NOTIFY yaf_outbox` run there, never on the main connection. Without it they find the rows at their next `Outbox:PollInterval`; log event `OutboxWakeUpMode` says at start which mode is active.
 
 ## Anti-patterns
 
@@ -123,7 +127,7 @@ Operational notes:
 | Handler that sends an email directly | Runs again on redelivery | Schedule a job |
 | "Already handled?" check with a `SELECT` then insert | Races under concurrent delivery | Rely on the inbox unique row in the same transaction |
 | Assuming V1 arrives before V2 or A before B | Only per-key order, and only if supported | Partition key + version check |
-| `Topology: Provision` in production | App identity needs broker admin rights | IaC provisions; app validates |
+| Creating exchanges, queues or bindings before a host can start, or configuring their names | Drifts from the convention; `Validate` would not see a wrong binding | Leave `Messaging:Topology` at `Provision`; `Validate` only for a broker managed elsewhere |
 | Mocking `IMessageTransport` in tests | Skips envelope, retry, inbox | In-memory transport with `WaitForIdleAsync()` |
 
 ## Verify
@@ -131,13 +135,13 @@ Operational notes:
 - `dotnet build YAF.slnx`; the host starts (a `[SecretData]` contract member stops it).
 - `dotnet test --project <service>/tests/Application.Tests` and the API/integration tests: rollback publishes nothing; duplicate delivery is idempotent; the service derives the `AsyncIdentity` suite of the security pack, which proves that a consumer runs as the system principal and stamps with the envelope's initiator.
 - `contracts.approved.txt` updated on purpose (`ContractAssert`).
-- For an adapter: its conformance suite green against the real broker.
+- For an adapter: its conformance suite green against the real broker (RabbitMQ: `tests/Conformance.RabbitMq.Tests`, category `Broker:RabbitMq`).
 - Health: no parked outbox rows after the test run (`yaf.outbox.parked`).
 
 ## References
 
 - `docs/articles/messaging.md` — outbox relay, inbox, envelope fields, capabilities, configuration keys.
-- `docs/articles/transports/<broker>.md` — per-broker setup and limits; read before configuring one.
-- `adr/0012-messaging-outbox-inbox-and-transports.md`.
+- `docs/articles/transport-<broker>.md` — per-broker setup and limits; read before configuring one.
+- `adr/0012-messaging-outbox-inbox-and-transports.md`; `adr/0046-topology-wake-up-and-claim-check-for-the-first-release.md`.
 - `samples/conference/` — `Contracts.*` projects, Catalog `EventHandlers/`, Registrations `IntegrationEvents/`.
 - Skills: `yaf-jobs-and-processes`, `yaf-privacy-and-data-classification`.
