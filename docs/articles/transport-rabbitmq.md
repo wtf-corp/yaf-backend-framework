@@ -22,7 +22,7 @@ In an Aspire AppHost, `AddYafRabbitMq(name)` of `YAF.Aspire.Hosting` adds a Rabb
 - a value of `Messaging:RabbitMq` out of range;
 - `Inbox:Retention` not longer than `Messaging:RabbitMq:MaxDeliveries` × `Messaging:RabbitMq:RetryDelay`.
 
-A migrator host is not checked. The connection is opened at the start's topology check, so a broker that cannot be reached fails the start too.
+A migrator host is not checked. With `Messaging:Topology` `Provision` or `Validate` the connection is opened at the start's topology check, so a broker that cannot be reached fails the start too. With `None` that check asks the broker nothing: a host that only publishes starts, and fails readiness (`yaf.messaging.transport`) while the broker cannot be reached.
 
 ## Topology by convention
 
@@ -71,7 +71,7 @@ Its prefetch window is four times `Messaging:MaxConcurrency`, 32 by default. A m
 
 A handler that fails, throws or asks for a retry gets the same message again after `Messaging:RabbitMq:RetryDelay`. The transport holds the delivery meanwhile, so no later message of its key passes it. The delivery count is the broker's `x-delivery-count` plus one, raised by each retry.
 
-At `Messaging:RabbitMq:MaxDeliveries`, or at once when the runtime dead-letters a message (a poison message, an unreadable envelope), the transport publishes a copy to `<queue>.dead` with the header `yaf-dead-letter-reason`, awaits the broker's confirmation, then acknowledges the original. The reason of a message that reached the limit is `Messaging:RabbitMq:MaxDeliveries`. If the copy is not confirmed, the message goes back to the queue, and the queue's `x-delivery-limit` makes the broker dead-letter it to `<queue>.dead` itself, without a reason. `Inbox:MaxDeliveries` does not apply on this transport. Dead letters stay in `<queue>.dead`; the transport does not read them.
+At `Messaging:RabbitMq:MaxDeliveries`, or at once when the runtime dead-letters a message (a poison message, an unreadable envelope), the transport publishes a copy to `<queue>.dead` with the header `yaf-dead-letter-reason`, awaits the broker's confirmation, then acknowledges the original. The reason of a message that reached the limit is `Messaging:RabbitMq:MaxDeliveries`. If the copy is not confirmed, the message goes back to the queue, and the queue's `x-delivery-limit` makes the broker dead-letter it to `<queue>.dead` itself, without a reason. Its key is freed meanwhile, so a later message of the same key may be handled before it. `Inbox:MaxDeliveries` does not apply on this transport. Dead letters stay in `<queue>.dead`; the transport does not read them.
 
 Each retry holds an unacknowledged delivery. RabbitMQ's `consumer_timeout`, 30 minutes by default, closes the channel of a delivery not acknowledged in time and returns its messages. Keep `MaxDeliveries` × `RetryDelay`, with the handler's own time, far below it: by default 10 × 5 seconds.
 

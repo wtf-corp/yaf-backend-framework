@@ -330,6 +330,7 @@ Otherwise it drops the month of `yaf_audit_seals` and the month of `yaf_audit` i
 | `Paging:MaxLimit` | `200` | The largest page a list query returns. A value that is not a whole number of at least 1 fails startup, naming the key |
 | `Audit:SealInterval` | `00:00:05` | How long the sealer waits between two runs. Registered for a context that implements `IAuditDbContext`; a value that is not a positive time span of at most `49.17:02:47` fails startup, naming the key |
 | `Audit:SealLagThreshold` | `00:01:00` | How old the oldest unsealed audit row may be before readiness is degraded and `audit.seal_lag` is recorded. Validated as `Audit:SealInterval` |
+| `ConnectionStrings:<name>-direct` | none | For a context that implements `IOutboxDbContext`: a connection that bypasses any transaction-mode pooler, on which the host listens for and sends the outbox's wake-up, `NOTIFY yaf_outbox`. Without it the relay polls every `Outbox:PollInterval`. When it is set, startup fails, naming the key, if outside `Development` it does not set `SSL Mode=VerifyFull` |
 | `ConnectionStrings:<name>-maintenance` | none | The maintenance role's connection string, which only `IPartitionMaintenance` reads. Checked at its first call: missing, or outside `Development` without `SSL Mode=VerifyFull`, it throws naming the key |
 | `Postgres:Roles:<name>:Maintenance` | none | The name of the maintenance role the migrator grants and checks. Only the migrator reads it; without it the maintenance role gets nothing |
 
