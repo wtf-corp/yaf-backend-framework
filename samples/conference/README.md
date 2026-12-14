@@ -62,15 +62,14 @@ dotnet run -e ASPNETCORE_ENVIRONMENT=Development
 `src/AppHost` starts the whole sample with Docker: PostgreSQL with a database per service, RabbitMQ, each service's migrator, and each API after its migrator has completed, on the RabbitMQ transport (`Messaging:Transport=RabbitMq`). The first build downloads the Aspire CLI with `dnx`, unless an `aspire` command is on `PATH`. Until the development issuer comes, the AppHost passes the `dotnet user-jwts` key and the grants under `DevelopmentPrivileges` from its own user secrets to both APIs, which run in Development. From the repository root:
 
 ```bash
-dotnet user-jwts create --project samples/conference/src/AppHost --audience catalog --name organiser   # prints a token
-dotnet user-jwts create --project samples/conference/src/AppHost --audience registrations --name organiser   # prints a second token
+dotnet user-jwts create --project samples/conference/src/AppHost --audience catalog --audience registrations --name organiser   # prints a token
 dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:0" "sessions.manage"
 dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:1" "sessions.publish"
 dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPrivileges:<user id>:<tenant id>:2" "sessions.view"
 dotnet run --project samples/conference/src/AppHost                                                    # prints the dashboard's URL
 ```
 
-The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Git ignores the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`, and the `aspire.config.json` there. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. Then, with the first token in `TOKEN`, the second in `REGISTRATIONS_TOKEN`, the tenant in `TENANT`, Catalog's URL in `CATALOG` and Registrations' in `REGISTRATIONS`:
+The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Git ignores the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`, and the `aspire.config.json` there. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. The token carries both audiences, so both APIs accept it. Then, with the token in `TOKEN`, the tenant in `TENANT`, Catalog's URL in `CATALOG` and Registrations' in `REGISTRATIONS`:
 
 ```bash
 curl -X POST "$CATALOG/api/v1/sessions" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT" \
@@ -81,7 +80,7 @@ curl -X POST "$CATALOG/api/v1/sessions/<id>/publish" -H "Authorization: Bearer $
 Registrations keeps a summary of the published session once it has consumed `SessionPublishedV1`. Read it with the permission `sessions.view` (`404` until the event has arrived):
 
 ```bash
-curl "$REGISTRATIONS/api/v1/session-summaries/<id>" -H "Authorization: Bearer $REGISTRATIONS_TOKEN" -H "X-Tenant-Id: $TENANT"   # its id, title, start and capacity
+curl "$REGISTRATIONS/api/v1/session-summaries/<id>" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT"   # its id, title, start and capacity
 ```
 
 Each migrator connects as the server's administrator, migrates its database and grants the role `<service>_runtime`; each API connects as that role, which is no superuser and has no `BYPASSRLS`, so row-level security binds it. The AppHost creates both roles when the container initialises its data, with passwords that, like the administrator's, are Aspire's generated parameters: no secret is in a committed file.
