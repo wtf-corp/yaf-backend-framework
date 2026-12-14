@@ -11,6 +11,7 @@ namespace YAF.Messaging.RabbitMq;
 internal sealed partial class RabbitMqConnection(string connectionString, ILogger<RabbitMqConnection> logger) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _disposing = new();
     private IConnection? _connection;
     private volatile bool _blocked;
     private int _disposed;
@@ -21,6 +22,9 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
     // Whether the connection is open and the broker does not block it; false before the first use.
     public bool IsOpen => Volatile.Read(ref _connection) is { IsOpen: true } && !_blocked;
 
+    // A test's hook, awaited with each connection this opens, before the disposal is checked; null outside tests (plan 0031, T4).
+    internal Func<IConnection, Task>? Opened { get; init; }
+
     // Opens the connection on the first call; a failed attempt throws, and the next call tries again. Once the disposal has begun it throws
     // ObjectDisposedException, and a connection it was opening meanwhile is closed.
     public async ValueTask<IConnection> GetAsync(CancellationToken ct)
@@ -30,7 +34,7 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
             return open;
         }
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        await WaitForGateAsync(ct).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
@@ -41,6 +45,11 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
 
             var factory = new ConnectionFactory { Uri = new Uri(connectionString), AutomaticRecoveryEnabled = true, TopologyRecoveryEnabled = true };
             var connection = await factory.CreateConnectionAsync(ct).ConfigureAwait(false);
+            if (Opened is { } opened)
+            {
+                await opened(connection).ConfigureAwait(false);
+            }
+
             if (Volatile.Read(ref _disposed) == 1)
             {
                 await connection.DisposeAsync().ConfigureAwait(false);
@@ -60,7 +69,7 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
         }
     }
 
-    // Waits for a first use in progress, then closes the connection; a second call does nothing.
+    // Waits for a first use in progress, then closes the connection; a second call does nothing. Every caller queued behind it then throws.
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
@@ -68,6 +77,7 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
             return;
         }
 
+        await _disposing.CancelAsync().ConfigureAwait(false);
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -80,6 +90,23 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
         {
             _gate.Release();
             _gate.Dispose();
+            _disposing.Dispose();
+        }
+    }
+
+    // The disposal cancels the wait of every caller queued for the gate before it disposes the gate, which would drop them without waking
+    // them (plan 0031, research §1); a caller whose wait the disposal cancelled throws ObjectDisposedException, as does one that comes after
+    // the disposal, from the disposed token source or gate.
+    private async Task WaitForGateAsync(CancellationToken ct)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposing.Token);
+        try
+        {
+            await _gate.WaitAsync(waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ObjectDisposedException(nameof(RabbitMqConnection));
         }
     }
 
