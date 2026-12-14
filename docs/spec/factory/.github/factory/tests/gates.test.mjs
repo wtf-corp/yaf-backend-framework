@@ -45,6 +45,16 @@ test('findGuardChanges_PragmaInADocsArticle_IsAFinding', () => {
   assert.equal(findGuardChanges(d('docs/articles/x.md', [`+${pragma}`])).length, 1);
 });
 
+test('findGuardChanges_ControlTagInAnArticle_IsNoFinding', () => {
+  const lines = ['-Tag the type with `[Control("AC-3")]`.', '+Tag the request type with `[Control("AC-3")]`.'];
+  assert.equal(findGuardChanges(d('docs/articles/authorization.md', lines)).length, 0);
+});
+
+test('findGuardChanges_RemovedControlTagInCode_IsAFinding', () => {
+  const findings = findGuardChanges(d('src/Core/A.cs', ['-[Control("AC-3")]']));
+  assert.deepEqual(findings.map((f) => f.what), ['removed [Control] tag']);
+});
+
 test('a moved test is not a removed test; a deleted one is', () => {
   const moved = d('tests/Core.Tests/A.cs', ['-    [Fact]', '+    [Fact]']);
   assert.equal(dropMovedTests(findGuardChanges(moved), moved).length, 0);

@@ -27,6 +27,8 @@ const APPROVED = ['**/*.approved.*'];
 const BANNED = ['**/BannedSymbols.txt', 'BannedSymbols.txt'];
 // The prose of specs and plans configures nothing; it may quote a setting (plan 0015, T22).
 const PROSE = ['specs/**/*.md'];
+// Articles quote the tag in prose; the tag in code stays guarded. Added suppressions in articles still count (plan 0030, T2).
+const ARTICLES = ['docs/articles/**/*.md'];
 
 /** diff: Map<file, { added, removed }> → [{ file, what, line }] */
 export function findGuardChanges(diff) {
@@ -35,9 +37,11 @@ export function findGuardChanges(diff) {
     if (matchesAny(file, PROSE)) continue;
     for (const line of change.added) for (const [re, what] of ADDED_PATTERNS) if (re.test(line)) findings.push({ file, what, line: line.trim() });
     const isTest = /(^|\/)tests\//.test(file);
+    const isArticle = matchesAny(file, ARTICLES);
     for (const line of change.removed) {
       for (const [re, what] of REMOVED_PATTERNS) {
         if (what === 'removed test' && !isTest) continue;
+        if (what === 'removed [Control] tag' && isArticle) continue;
         if (re.test(line)) findings.push({ file, what, line: line.trim() });
       }
     }
