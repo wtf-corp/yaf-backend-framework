@@ -149,6 +149,8 @@ It reads the connection string `ConnectionStrings:<connectionName>` and configur
 
 It also registers the context's migrator (see [Migrations](#migrations)).
 
+A host has one outbox context: the unit-of-work context that implements `IOutboxDbContext` and that `UseOutbox` names. For it `AddYafPostgres` registers the outbox's claims, its listener and its notifier. A second call for another context that implements `IOutboxDbContext` throws `InvalidOperationException`, naming both contexts, and registers nothing for the second one. A context without an outbox can be registered beside it.
+
 `AddYafPostgres` calls <xref:YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions>`.AddYafDbContext<TContext>(configure)`, which is independent of the database. It registers the context per scope with the conventions, the four interceptors and the model check, the unit of work, the query transaction and the paging options. Call `AddYafApplication` first: the context needs its execution context accessor, and the unit of work its aggregate tracker and domain event publisher. The unit of work and the security event recorder log and count, so the host must register logging and metrics, as every .NET host builder does. A `TimeProvider` is added when none is registered. Register a context with one of the two methods only: either throws `InvalidOperationException`, naming the context, when the context is already registered some other way, such as by a plain `AddDbContext`. Calling the same method again for the same context registers nothing.
 
 ## Health checks
