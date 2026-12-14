@@ -102,6 +102,19 @@ public sealed class RabbitMqOptionsTests
         failure.Failures.Should().ContainSingle().Which.Should().StartWith("Messaging:RabbitMq:").And.Contain("MaxDeliveries");
     }
 
+    // The binder's message quotes the value; only the Messaging section's validation reports it, by key (item 35 of plan 0030).
+    [Fact]
+    public async Task UnconvertibleMessagingValue_IsReportedByKeyOnly()
+    {
+        using var host = Host(Environments.Production, ("ConnectionStrings:rabbit", TlsUri), ("Messaging:MaxConcurrency", "eight"));
+
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        var failures = (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures;
+        failures.Should().ContainSingle(failure => failure.Contains("Messaging:MaxConcurrency", StringComparison.Ordinal));
+        failures.Should().NotContain(failure => failure.Contains("eight", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task MigratorHost_ChecksNothing()
     {

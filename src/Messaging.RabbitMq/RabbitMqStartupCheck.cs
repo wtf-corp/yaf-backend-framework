@@ -40,10 +40,20 @@ internal sealed class RabbitMqStartupCheck(IServiceProvider services, Func<strin
 
     private StartupCheckResult Check()
     {
-        // Messaging:Transport is built without its validators, which report a missing or invalid section themselves.
-        var transport = new OptionsFactory<MessagingOptions>(
-            services.GetServices<IConfigureOptions<MessagingOptions>>(), services.GetServices<IPostConfigureOptions<MessagingOptions>>(), [])
-            .Create(Options.DefaultName).Transport;
+        // Messaging:Transport is built without its validators, which report a missing or invalid section themselves, also a value the binder
+        // cannot convert, whose message quotes it.
+        string? transport;
+        try
+        {
+            transport = new OptionsFactory<MessagingOptions>(
+                services.GetServices<IConfigureOptions<MessagingOptions>>(), services.GetServices<IPostConfigureOptions<MessagingOptions>>(), [])
+                .Create(Options.DefaultName).Transport;
+        }
+        catch (InvalidOperationException)
+        {
+            return StartupCheckResult.Ok();
+        }
+
         if (migratorHost || !string.Equals(transport, TransportKey, StringComparison.Ordinal))
         {
             return StartupCheckResult.Ok();
