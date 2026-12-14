@@ -120,11 +120,21 @@ file sealed class TransportStartupCheck(IServiceProvider provider, bool isMigrat
 
     public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct)
     {
-        var key = isMigrator
-            ? null
-            : new OptionsFactory<MessagingOptions>(
-                provider.GetServices<IConfigureOptions<MessagingOptions>>(), provider.GetServices<IPostConfigureOptions<MessagingOptions>>(), [])
-                .Create(Options.DefaultName).Transport;
+        string? key;
+        try
+        {
+            key = isMigrator
+                ? null
+                : new OptionsFactory<MessagingOptions>(
+                    provider.GetServices<IConfigureOptions<MessagingOptions>>(), provider.GetServices<IPostConfigureOptions<MessagingOptions>>(), [])
+                    .Create(Options.DefaultName).Transport;
+        }
+        catch (InvalidOperationException)
+        {
+            // A value the binder cannot convert; the binder's message quotes it, and MessagingOptionsValidation reports it by key.
+            return ValueTask.FromResult(StartupCheckResult.Ok());
+        }
+
         return ValueTask.FromResult(
             string.IsNullOrWhiteSpace(key) || provider.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(IMessageTransport), key)
                 ? StartupCheckResult.Ok()

@@ -13,8 +13,8 @@ public static class YafRabbitMqMessagingExtensions
     /// <summary>
     /// Registers the RabbitMQ transport under the key <c>RabbitMq</c>, its settings <see cref="RabbitMqTransportOptions"/>, bound from the section
     /// <c>Messaging:RabbitMq</c>, and its start checks. The host uses it when <c>Messaging:Transport</c> is <c>RabbitMq</c> and
-    /// <see cref="YafMessagingBuilder.UseTransportFromConfiguration"/> is called; on another transport it opens no connection and checks
-    /// nothing. Calling it again registers nothing twice.
+    /// <see cref="YafMessagingBuilder.UseTransportFromConfiguration"/> is called; on another transport it opens no connection, and the
+    /// values of <c>Messaging:RabbitMq</c> are still validated at start. Calling it again registers nothing twice.
     /// </summary>
     /// <remarks>
     /// Call it inside <see cref="YafMessagingExtensions.AddYafMessaging"/>, which binds <c>Messaging:App</c>, <c>Messaging:Service</c> and
@@ -25,8 +25,9 @@ public static class YafRabbitMqMessagingExtensions
     /// when that connection string is not set or not an AMQP URI, when it does not use TLS (<c>amqps://</c>) outside Development, when a
     /// value of <c>Messaging:RabbitMq</c> is out of range, or when <c>Inbox:Retention</c> is not longer than
     /// <c>Messaging:RabbitMq:MaxDeliveries</c> × <c>Messaging:RabbitMq:RetryDelay</c>. The connection is opened when the transport is first
-    /// used, at the start's topology check; a broker that cannot be reached then fails the start, and later fails readiness
-    /// (<c>yaf.messaging.transport</c>), naming the exception's type only.
+    /// used. With <c>Messaging:Topology</c> <c>Provision</c> or <c>Validate</c> that is the start's topology check, and a broker that
+    /// cannot be reached fails the start. With <c>None</c> a host that only publishes starts. Once the host runs, an unreachable broker fails
+    /// readiness (<c>yaf.messaging.transport</c>), naming the exception's type only.
     /// </para>
     /// </remarks>
     /// <param name="builder">The host's messaging builder.</param>

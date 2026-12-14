@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
+using YAF.Application.Telemetry;
 using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Messaging.RabbitMq;
@@ -20,8 +22,11 @@ namespace YAF.Messaging.RabbitMq;
 // delivery starts and a retry's wait ends, waits until each handler in flight has returned and its settlement is recorded, and only then
 // closes the channel, which returns every unsettled delivery to the queue. A handler that ignores the token holds the disposal. Checked
 // against RabbitMQ.Client 7.3.0 (XML docs and source, research §2): BasicCancelAsync with noWait false awaits basic.cancel-ok; it does not
-// wait for handlers, which run outside the client's callback.
-internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage)
+// wait for handlers, which run outside the client's callback. A delivery's time and a retry's delay come from the host's clock (plan 0030, T9).
+// The cancel is best effort: one that fails still lets the disposal drain and close. A settlement that fails, such as an acknowledgement on a
+// channel the broker closed, logs 6003 with the exception's type and the queue; the delivery is returned when the channel closes (plan 0030, T10).
+internal sealed partial class RabbitMqSubscription(
+    IChannel channel, SubscriptionSpec spec, RabbitMqTransportOptions options, TimeProvider time, ILogger logger, MessageHandler onMessage)
     : IAsyncDisposable
 {
     private const string PartitionHeader = "yaf-partition";
@@ -48,11 +53,18 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
     private string? _consumerTag;
     private bool _stopped;
 
+    // Test hooks (plan 0030, T10): the subscription's channel, which a test closes under a handler, and a step run just before basic.cancel,
+    // which a test makes throw; null outside tests.
+    internal IChannel Channel => channel;
+
+    internal Action? BeforeCancel { get; set; }
+
     public static async ValueTask<RabbitMqSubscription> OpenAsync(
-        IConnection connection, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage, CancellationToken ct)
+        IConnection connection, SubscriptionSpec spec, RabbitMqTransportOptions options, TimeProvider time, ILogger logger, MessageHandler onMessage,
+        CancellationToken ct)
     {
         var channel = await connection.CreateChannelAsync(s_confirmed, ct).ConfigureAwait(false);
-        var subscription = new RabbitMqSubscription(channel, spec, options, onMessage);
+        var subscription = new RabbitMqSubscription(channel, spec, options, time, logger, onMessage);
         try
         {
             var prefetch = (long)spec.MaxConcurrency * (spec.Ordered ? OrderedPrefetchFactor : 1);
@@ -105,18 +117,22 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
 
     private async Task CancelConsumerAsync()
     {
-        if (_consumerTag is not { } tag)
+        // On a closed channel there is nothing to cancel, and RabbitMQ.Client 7.3.0's basic.cancel there leaves a faulted task of its own
+        // unobserved besides the AlreadyClosedException it throws.
+        if (_consumerTag is not { } tag || !channel.IsOpen)
         {
             return;
         }
 
         try
         {
+            BeforeCancel?.Invoke();
             await channel.BasicCancelAsync(tag, noWait: false, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (OperationInterruptedException)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // The channel is closed already (AlreadyClosedException included): no delivery can start.
+            // The channel is closed already (AlreadyClosedException included), or the cancel failed otherwise, a timeout for one: closing the
+            // channel after the drain stops the deliveries in any case.
         }
     }
 
@@ -126,7 +142,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
         var key = spec.Ordered ? PartitionKey(args.BasicProperties) : null;
         lock (_gate)
         {
-            _waiting.Add(new Delivery(args.DeliveryTag, args.BasicProperties, args.RoutingKey, args.Body.ToArray(), key, TimeProvider.System.GetUtcNow()));
+            _waiting.Add(new Delivery(args.DeliveryTag, args.BasicProperties, args.RoutingKey, args.Body.ToArray(), key, time.GetUtcNow()));
         }
 
         Schedule();
@@ -170,7 +186,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
             var settlement = await HandleAsync(properties, delivery.RoutingKey, body, count, delivery.ReceivedAt).ConfigureAwait(false);
             while (settlement.Kind == SettlementKind.Retry && count < options.MaxDeliveries)
             {
-                await Task.Delay(options.RetryDelay, TimeProvider.System, _stopping.Token).ConfigureAwait(false);
+                await Task.Delay(options.RetryDelay, time, _stopping.Token).ConfigureAwait(false);
                 settlement = await HandleAsync(properties, delivery.RoutingKey, body, ++count, delivery.ReceivedAt).ConfigureAwait(false);
             }
 
@@ -181,6 +197,12 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
         {
             // Stopped while handling, waiting, or settling on the closed channel (a token or channel already disposed): the delivery stays
             // unsettled, and closing the channel returns it to the queue.
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Outside a stop, what escapes is a failed settlement, such as an acknowledgement on a channel the broker closed: the delivery
+            // stays unsettled, and the broker returns it to the queue once the channel is gone.
+            Log.SettlementFailed(logger, exception.GetType().FullName ?? exception.GetType().Name, spec.Queue);
         }
         finally
         {
@@ -278,6 +300,13 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
     // The key the publisher gave (<tenant id>:<key>), which arrives as an AMQP long string, a byte array; null for none.
     private static string? PartitionKey(IReadOnlyBasicProperties properties) =>
         properties.Headers?.TryGetValue(PartitionHeader, out var key) == true && key is byte[] bytes ? Encoding.UTF8.GetString(bytes) : null;
+
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = TelemetryCatalog.BrokerSettlementFailed, EventName = nameof(TelemetryCatalog.BrokerSettlementFailed),
+            Level = LogLevel.Warning, Message = "Settling a delivery on queue {Queue} failed with {ExceptionType}; the broker returns the message to the queue")]
+        public static partial void SettlementFailed(ILogger logger, string exceptionType, string queue);
+    }
 
     private sealed record Delivery(ulong Tag, IReadOnlyBasicProperties Properties, string RoutingKey, byte[] Body, string? Key, DateTimeOffset ReceivedAt);
 }

@@ -60,7 +60,10 @@ public static class YafPostgresServiceCollectionExtensions
     /// the <see cref="IOutboxSignal"/>, whichever of this method and <c>AddYafMessaging</c> is called first: after a commit that wrote an
     /// outbox row it wakes the local relay at once and sends <c>NOTIFY yaf_outbox</c> in the background on a short-lived connection from
     /// the direct connection string, one for the commits made while one is being sent. A notification that fails is dropped and fails no
-    /// command; the other instances find the rows at their next poll.
+    /// command; the other instances find the rows at their next poll. A host has one outbox context, the one
+    /// <see cref="YafMessagingPersistenceExtensions.UseOutbox{TContext}"/> names: the call throws <see cref="InvalidOperationException"/>,
+    /// naming both contexts, when another context that implements <see cref="IOutboxDbContext"/> is registered with this method already,
+    /// and registers nothing for the second one.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -111,6 +114,14 @@ public static class YafPostgresServiceCollectionExtensions
             throw new InvalidOperationException(
                 $"{typeof(TContext).FullName} is already registered without AddYafPostgres, so its connection string would not be checked "
                 + "at startup: register it with AddYafPostgres alone.");
+        }
+
+        if (typeof(IOutboxDbContext).IsAssignableFrom(typeof(TContext))
+            && builder.Services.FirstOrDefault(IsOutboxContext) is { } outbox)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(TContext).FullName} implements IOutboxDbContext, but {outbox.ServiceType.GetGenericArguments()[0].FullName} is "
+                + "registered with AddYafPostgres as an outbox context already: a host has one outbox, in the context UseOutbox names.");
         }
 
         builder.Services.AddSingleton(new Registered<TContext>());
@@ -182,6 +193,11 @@ public static class YafPostgresServiceCollectionExtensions
 
         return builder;
     }
+
+    private static bool IsOutboxContext(ServiceDescriptor descriptor) =>
+        descriptor.ServiceType is { IsGenericType: true } type
+        && type.GetGenericTypeDefinition() == typeof(Registered<>)
+        && typeof(IOutboxDbContext).IsAssignableFrom(type.GetGenericArguments()[0]);
 
     private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
         descriptor.ServiceType == typeof(IHostedService)

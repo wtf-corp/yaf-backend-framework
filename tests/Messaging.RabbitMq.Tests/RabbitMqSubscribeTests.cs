@@ -41,7 +41,7 @@ public sealed class RabbitMqSubscribeTests(YafRabbitMqFixture broker) : IClassFi
 
         var start = () => StartHostAsync("validated", ct, TopologyMode.Validate);
 
-        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*queue conference.validated *Validate*");
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*could not find queue conference.validated for*Validate*");
     }
 
     [Fact]
@@ -104,7 +104,8 @@ public sealed class RabbitMqSubscribeTests(YafRabbitMqFixture broker) : IClassFi
             .Should().ThrowAsync<OperationInterruptedException>().Where(exception => exception.ShutdownReason!.ReplyCode == 404);
     }
 
-    // RabbitMQ 4.4 fails a declaration with other values for any of these arguments (PRECONDITION_FAILED), so this one proves them.
+    // RabbitMQ 4.4 fails a declaration with other values for any of these arguments (PRECONDITION_FAILED), so this one proves them; the
+    // redeclaration of <queue>.dead proves it is a quorum queue too, as RabbitMqTopology declares it.
     [Fact]
     public async Task ServiceQueue_IsAQuorumQueueWithItsArguments()
     {
@@ -123,6 +124,8 @@ public sealed class RabbitMqSubscribeTests(YafRabbitMqFixture broker) : IClassFi
             ["x-overflow"] = "reject-publish",
         }, cancellationToken: ct);
         await channel.QueueDeclarePassiveAsync("conference.quorum.dead", ct);
+        await channel.QueueDeclareAsync("conference.quorum.dead", durable: true, exclusive: false, autoDelete: false,
+            new Dictionary<string, object?> { ["x-queue-type"] = "quorum" }, cancellationToken: ct);
     }
 
     [Fact]
@@ -167,7 +170,8 @@ public sealed class RabbitMqSubscribeTests(YafRabbitMqFixture broker) : IClassFi
         new($"conference.{service}", [$"{source}.events"], [$"{source}.session-published.v1"], 1, ordered) { Topology = mode };
 
     private static RabbitMqTransport Transport(RabbitMqConnection connection, string service, string app = "conference") =>
-        new(connection, Options.Create(new MessagingOptions { App = app, Service = service, Transport = "RabbitMq" }));
+        new(connection, Options.Create(new MessagingOptions { App = app, Service = service, Transport = "RabbitMq" }),
+            Options.Create(new RabbitMqTransportOptions()), TimeProvider.System);
 
     private void Subscribe(SubscriptionSpec spec, MessageHandler handler) => _owned.Push(Transport(Connect(), "subscriber").Subscribe(spec, handler));
 

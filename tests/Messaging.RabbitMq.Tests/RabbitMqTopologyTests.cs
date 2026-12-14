@@ -96,7 +96,8 @@ public sealed class RabbitMqTopologyTests(YafRabbitMqFixture broker) : IClassFix
     }
 
     private static RabbitMqTransport Transport(RabbitMqConnection connection, string service) =>
-        new(connection, Options.Create(new MessagingOptions { App = "tests", Service = service, Transport = "RabbitMq" }));
+        new(connection, Options.Create(new MessagingOptions { App = "tests", Service = service, Transport = "RabbitMq" }),
+            Options.Create(new RabbitMqTransportOptions()), TimeProvider.System);
 
     private RabbitMqConnection Connect(string connectionString, FakeLogCollector? logs = null)
     {

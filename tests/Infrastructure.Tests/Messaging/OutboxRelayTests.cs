@@ -231,6 +231,7 @@ public sealed class OutboxRelayTests : IDisposable
         var logs = _host!.Services.GetFakeLogCollector().GetSnapshot();
         var record = logs.Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.OutboxRelayFailed).Subject;
         (record.Level, record.GetStructuredStateValue("ExceptionType")).Should().Be((LogLevel.Error, typeof(InvalidOperationException).ToString()));
+        record.Message.Should().Be("A run of the outbox relay failed with System.InvalidOperationException; the next run claims again");
         logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
     }
 
@@ -250,6 +251,7 @@ public sealed class OutboxRelayTests : IDisposable
         var logs = _host.Services.GetFakeLogCollector().GetSnapshot();
         var record = logs.Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.OutboxRelayFailed).Subject;
         (record.Level, record.GetStructuredStateValue("ExceptionType")).Should().Be((LogLevel.Error, typeof(InvalidOperationException).ToString()));
+        record.Message.Should().Be("A run of the outbox relay failed with System.InvalidOperationException; the relay has stopped");
         logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
     }
 

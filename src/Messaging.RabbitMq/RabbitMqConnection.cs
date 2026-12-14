@@ -13,11 +13,16 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IConnection? _connection;
     private volatile bool _blocked;
+    private int _disposed;
+
+    // The adapter's logger, which its subscriptions log through too (plan 0030, T10).
+    public ILogger Logger => logger;
 
     // Whether the connection is open and the broker does not block it; false before the first use.
     public bool IsOpen => Volatile.Read(ref _connection) is { IsOpen: true } && !_blocked;
 
-    // Opens the connection on the first call; a failed attempt throws, and the next call tries again.
+    // Opens the connection on the first call; a failed attempt throws, and the next call tries again. Once the disposal has begun it throws
+    // ObjectDisposedException, and a connection it was opening meanwhile is closed.
     public async ValueTask<IConnection> GetAsync(CancellationToken ct)
     {
         if (Volatile.Read(ref _connection) is { } open)
@@ -28,6 +33,7 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
             if (_connection is { } existing)
             {
                 return existing;
@@ -35,10 +41,16 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
 
             var factory = new ConnectionFactory { Uri = new Uri(connectionString), AutomaticRecoveryEnabled = true, TopologyRecoveryEnabled = true };
             var connection = await factory.CreateConnectionAsync(ct).ConfigureAwait(false);
+            if (Volatile.Read(ref _disposed) == 1)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+                throw new ObjectDisposedException(nameof(RabbitMqConnection));
+            }
+
             connection.ConnectionShutdownAsync += OnShutdownAsync;
             connection.RecoverySucceededAsync += OnRecoveredAsync;
-            connection.ConnectionBlockedAsync += (_, _) => SetBlocked(true);
-            connection.ConnectionUnblockedAsync += (_, _) => SetBlocked(false);
+            connection.ConnectionBlockedAsync += OnBlockedAsync;
+            connection.ConnectionUnblockedAsync += OnUnblockedAsync;
             Volatile.Write(ref _connection, connection);
             return connection;
         }
@@ -48,14 +60,27 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
         }
     }
 
+    // Waits for a first use in progress, then closes the connection; a second call does nothing.
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _connection, null) is { } connection)
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            return;
         }
 
-        _gate.Dispose();
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Interlocked.Exchange(ref _connection, null) is { } connection)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
     }
 
     private Task OnShutdownAsync(object sender, ShutdownEventArgs args)
@@ -68,11 +93,17 @@ internal sealed partial class RabbitMqConnection(string connectionString, ILogge
         return Task.CompletedTask;
     }
 
-    private Task OnRecoveredAsync(object sender, AsyncEventArgs args)
+    // The recovered connection is a new one, which may never get the unblock sent to the one the broker blocked (plan 0030, research §3).
+    internal Task OnRecoveredAsync(object sender, AsyncEventArgs args)
     {
+        _blocked = false;
         Log.ConnectionRecovered(logger);
         return Task.CompletedTask;
     }
+
+    internal Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs args) => SetBlocked(true);
+
+    private Task OnUnblockedAsync(object sender, AsyncEventArgs args) => SetBlocked(false);
 
     private Task SetBlocked(bool blocked)
     {

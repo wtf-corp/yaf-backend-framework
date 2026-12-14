@@ -1,12 +1,17 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
+using YAF.Application.Telemetry;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Transports;
 using YAF.Messaging.RabbitMq;
+using YAF.Testing;
 using YAF.Testing.Integration;
 
 namespace Messaging.RabbitMq.Tests;
@@ -42,6 +47,34 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
         var (first, second) = (deliveries.First(), deliveries.Last());
         (first.Count, second.Count).Should().Be((1, 2));
         Stopwatch.GetElapsedTime(first.At, second.At).Should().BeGreaterThanOrEqualTo(delay);
+    }
+
+    // The retry's wait and the delivery's time come from the host's clock (src/AGENTS.md; plan 0030 items 45, 48). The fake clock moves in steps
+    // of ten seconds until the message comes again, which on that clock is at least RetryDelay after the first delivery.
+    [Fact]
+    public async Task Retry_WaitsForTheHostsClock()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new TestClock();
+        var start = clock.Now;
+        var deliveries = new ConcurrentQueue<(DateTimeOffset EnqueuedAt, DateTimeOffset HandledAt)>();
+        Subscribe("clock", (message, _) =>
+        {
+            deliveries.Enqueue((message.EnqueuedAt, clock.Now));
+            return ValueTask.FromResult(deliveries.Count == 1 ? Settlement.Retry : Settlement.Ack);
+        }, retryDelay: TimeSpan.FromMinutes(1), clock: clock.TimeProvider);
+        await PublishAsync("conference.clock", "a", ct);
+        await Eventually.Async(() => Task.FromResult(deliveries.Should().ContainSingle()), s_timeout, ct);
+
+        await Eventually.Async(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            return Task.FromResult(deliveries.Should().HaveCount(2));
+        }, s_timeout, ct);
+
+        var (first, second) = (deliveries.First(), deliveries.Last());
+        (first.EnqueuedAt, second.EnqueuedAt).Should().Be((start, start));
+        (second.HandledAt - first.HandledAt).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(1));
     }
 
     [Fact]
@@ -131,6 +164,59 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
             s_timeout, ct);
     }
 
+    // Plan 0030, T10 (item 57): the broker's channel closes while the handler holds a message, and its acknowledgement fails. The failure is
+    // logged once, by type and queue, and no task faults unobserved. A fault of the client's family (OperationInterruptedException and
+    // AlreadyClosedException) that no one observes would reach TaskScheduler.UnobservedTaskException once its task is finalized; the test
+    // abandons a faulted task of its own after the disposal and collects until the event has reported it, so the subscription's tasks,
+    // finished before, have been finalized by then too.
+    [Fact]
+    public async Task SettlementOnABrokenChannel_IsLoggedByType()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var unobserved = new ConcurrentQueue<AggregateException>();
+        void Record(object? sender, UnobservedTaskExceptionEventArgs args) => unobserved.Enqueue(args.Exception);
+        TaskScheduler.UnobservedTaskException += Record;
+        try
+        {
+            var logs = new FakeLogCollector();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var subscription = (RabbitMqSubscription)Subscribe("broken", async (_, _) =>
+            {
+                entered.TrySetResult();
+                await _release.Task.ConfigureAwait(false);
+                return Settlement.Ack;
+            }, disposedByTheTest: true, logs: logs);
+            await PublishAsync("conference.broken", "a", ct);
+            await entered.Task.WaitAsync(s_timeout, ct);
+
+            await subscription.Channel.CloseAsync(ct);
+            _release.SetResult();
+            await Eventually.Async(
+                () => Task.FromResult(logs.GetSnapshot().Should().Contain(log => log.Id.Id == TelemetryCatalog.BrokerSettlementFailed)), s_timeout, ct);
+            await subscription.DisposeAsync().AsTask().WaitAsync(s_timeout, ct);
+
+            var failed = logs.GetSnapshot().Should().ContainSingle(log => log.Id.Id == TelemetryCatalog.BrokerSettlementFailed).Subject;
+            failed.Id.Name.Should().Be(nameof(TelemetryCatalog.BrokerSettlementFailed));
+            failed.Level.Should().Be(LogLevel.Warning);
+            failed.Message.Should().Contain(typeof(AlreadyClosedException).FullName).And.Contain("conference.broken");
+            (await ReturnedAsync("conference.broken", ct)).Should().Be(1u);
+
+            var marker = new InvalidOperationException("The test's own unobserved fault.");
+            Abandon(marker);
+            await Eventually.Async(() =>
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                return Task.FromResult(unobserved.SelectMany(fault => fault.InnerExceptions).Should().Contain(marker));
+            }, s_timeout, ct);
+            unobserved.SelectMany(fault => fault.Flatten().InnerExceptions).OfType<OperationInterruptedException>().Should().BeEmpty();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Record;
+        }
+    }
+
     // Releases the handlers held, then disposes what the test opened, the last first.
     public async ValueTask DisposeAsync()
     {
@@ -140,6 +226,10 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
             await owned.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    // Faults a task no one observes; not inlined, so that nothing on the test's stack keeps it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Abandon(Exception fault) => _ = Task.FromException(fault);
 
     // A subscription that settles message a as given, and holds message b in its handler until it stops or the test ends.
     private IAsyncDisposable SubscribeHoldingB(string service, Settlement settlement, out TaskCompletionSource holding)
@@ -161,10 +251,11 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
 
     // A subscription the test disposes itself is not disposed again.
     private IAsyncDisposable Subscribe(string service, MessageHandler handler, int maxConcurrency = 1, int maxDeliveries = 10, TimeSpan? retryDelay = null,
-        bool disposedByTheTest = false)
+        bool disposedByTheTest = false, TimeProvider? clock = null, FakeLogCollector? logs = null)
     {
-        var transport = new RabbitMqTransport(Connect(), Options.Create(new MessagingOptions { App = "conference", Service = service, Transport = "RabbitMq" }),
-            Options.Create(new RabbitMqTransportOptions { MaxDeliveries = maxDeliveries, RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }));
+        var transport = new RabbitMqTransport(Connect(logs), Options.Create(new MessagingOptions { App = "conference", Service = service, Transport = "RabbitMq" }),
+            Options.Create(new RabbitMqTransportOptions { MaxDeliveries = maxDeliveries, RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }),
+            clock ?? TimeProvider.System);
         var spec = new SubscriptionSpec($"conference.{service}", ["settle.catalog.events"], ["settle.catalog.session-published.v1"], maxConcurrency, false);
         var subscription = transport.Subscribe(spec, handler);
         if (!disposedByTheTest)
@@ -175,9 +266,9 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
         return subscription;
     }
 
-    private RabbitMqConnection Connect()
+    private RabbitMqConnection Connect(FakeLogCollector? logs = null)
     {
-        var connection = new RabbitMqConnection(broker.ConnectionString, new FakeLogger<RabbitMqConnection>());
+        var connection = new RabbitMqConnection(broker.ConnectionString, new FakeLogger<RabbitMqConnection>(logs ?? new FakeLogCollector()));
         _owned.Push(connection);
         return connection;
     }

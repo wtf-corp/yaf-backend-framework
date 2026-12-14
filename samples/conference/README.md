@@ -70,7 +70,7 @@ dotnet user-secrets set --project samples/conference/src/AppHost "DevelopmentPri
 dotnet run --project samples/conference/src/AppHost                                                    # prints the dashboard's URL
 ```
 
-The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Do not commit the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. Then, with the first token in `TOKEN`, the second in `REGISTRATIONS_TOKEN`, the tenant in `TENANT`, Catalog's URL in `CATALOG` and Registrations' in `REGISTRATIONS`:
+The `<user id>` is the id YAF derives from the issuer `dotnet-user-jwts` and the subject `organiser` ([Authentication](../../docs/articles/authentication.md), "The user id"); the `<tenant id>` is any UUID you choose. Git ignores the `appsettings.Development.json` that `dotnet user-jwts` writes into `src/AppHost`, and the `aspire.config.json` there. The dashboard shows `pg`, `rabbit`, both migrators finished with exit code 0 and both APIs healthy, with the URL of each API. Then, with the first token in `TOKEN`, the second in `REGISTRATIONS_TOKEN`, the tenant in `TENANT`, Catalog's URL in `CATALOG` and Registrations' in `REGISTRATIONS`:
 
 ```bash
 curl -X POST "$CATALOG/api/v1/sessions" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT" \

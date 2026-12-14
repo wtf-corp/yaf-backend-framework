@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using YAF.Application;
+using YAF.Application.Configuration;
 using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Messaging;
@@ -84,6 +85,22 @@ public sealed class PublishedEventNamesTests
         var logs = await StartAsync(builder).ConfigureAwait(true);
 
         logs.Should().NotContain(record => record.Id.Id == TelemetryCatalog.PublishedEventOffTopic);
+    }
+
+    // The section's validation reports the value by key; this check neither logs nor fails (item 35 of plan 0030).
+    [Fact]
+    public async Task UnconvertibleMessagingValue_LogsNothing()
+    {
+        var builder = Builder(outbox: true);
+        builder.Configuration.AddInMemoryCollection([KeyValuePair.Create("Messaging:MaxConcurrency", (string?)"eight")]);
+        builder.AddYafMessaging(messaging => messaging.PublishEventsFrom(EventAssembly("conference.registrations.seat-held")).UseTransportFromConfiguration());
+        using var host = builder.Build();
+
+        var result = await host.Services.GetServices<IStartupCheck>().OfType<PublishedEventNames>().Single()
+            .RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        result.IsSuccess.Should().BeTrue();
+        host.Services.GetFakeLogCollector().GetSnapshot().Should().NotContain(record => record.Id.Id == TelemetryCatalog.PublishedEventOffTopic);
     }
 
     // Starts and stops the host; returns what it logged.

@@ -4,7 +4,7 @@
 
 ## Approach
 
-The owner asked on 2026-12-14 for M7's follow-ups to be addressed (decision log). There was no triage before this plan: for every item it proposes a verdict (now, with its ticket; later, and where; or drop, and why), and the owner's approval of this plan's pull request is the triage. Every item was checked against `main` at d67fe35 ("Where each item goes"). An item that no longer holds is dropped with what fixed it. Fourteen tickets:
+The owner asked on 2026-12-14 for M7's follow-ups to be addressed (decision log). There was no triage before this plan: for every item it proposes a verdict (now, with its ticket; later, and where; or drop, and why), and the owner's approval of this plan's pull request is the triage. Every item was checked against `main` at d67fe35 ("Where each item goes"). An item that no longer holds is dropped with what fixed it. Fifteen tickets; T15 was added by an amendment of the same day (decision log):
 
 1. **The records (T1).** The specification, plans 0028 and 0029, ADR-0044 and ADR-0045 and one line of the skill `yaf-messaging` say what M7 decided and built: the decisions of the owner of 2026-12-13, the plan text the reviews found stale, pointers between `06`'s sections and its amendments. One pull request, so the owner reviews the bundle's text once.
 2. **The guard check (T2).** `factory/guards` reads a rewritten line of an article that quotes `[Control(` as a removed control tag (#1639). The prose of `docs/articles/` configures nothing, like that of `specs/`, which the check already skips.
@@ -13,13 +13,14 @@ The owner asked on 2026-12-14 for M7's follow-ups to be addressed (decision log)
 5. **The PostgreSQL wake-up (T6, T7).** A second context with an outbox in one host gets a second listener, whose heartbeat registration stops the host, and a notifier that replaces the first; the claims come from whichever context was registered first. A host has one outbox, in its unit-of-work context, so `AddYafPostgres` refuses a second one (T6). The notifier can lose a wake-up between its two compare-exchanges, and a provider disposed synchronously throws on it (T7).
 6. **The RabbitMQ adapter (T9–T12).** The subscription reads `TimeProvider.System` (T9). A failed `basic.cancel` other than `OperationInterruptedException` leaves the drain and the channel's close undone, and an acknowledgement that fails on a broken channel is an unobserved task exception that nothing logs (T10). The connection's "blocked" flag survives a recovery, and a disposal racing the first use leaks the connection (T11). The adapter's tests lack a publisher's nack and the dead queue's type, and one wildcard matches the wrong message (T12).
 7. **The sample and the articles (T13, T14).** The AppHost's local files are not ignored by git (T13). Three articles and one XML doc say what is no longer true (T14).
+8. **A dependency's advisory (T15).** Every restore warns NU1903: `Microsoft.Bcl.Cryptography` 10.0.2 has a known high-severity vulnerability, GHSA-jhxf-6qff-p2jg (#1513). It comes through one path, `YAF.Http` → `Microsoft.AspNetCore.Authentication.JwtBearer` 11.0.0 → `Microsoft.IdentityModel.*` 8.19.2 → `Microsoft.Bcl.Cryptography` 10.0.2, into 22 projects of `YAF.slnx`. No newer parent asks for a patched version, so T15 pins `Microsoft.Bcl.Cryptography` 11.0.1 in `Directory.Packages.props`, where transitive pinning applies it (ADR-0032 decision 3; research §4).
 
 **The flaky tests.** What the code says; neither cause is proven yet.
 
 - **`OutboxRelayTelemetryTests.Pending_AndLag_FollowTheBacklog`** threw a `NullReferenceException` once in CI (#1573). `InMemoryOutboxStore.MeasureAsync` counts a measurement before it returns, and `Cycle.MeasureAsync` hands the result to `telemetry.Measured` only after that (`OutboxRelay.cs:199–200`). The test waits for the count, then reads `pending.LastMeasurement!`, which is null when the gauge has nothing yet. The second read has the same race and would see the old values.
 - **`RabbitMqOrderTests.KeysOfTwoTenants_DoNotWaitForEachOther`** failed once in CI (#1637) with the two tenants' messages in the other order. `RabbitMqSubscription.Schedule` starts each delivery with `Task.Run`, so the handlers of `t1-1` and `t2-1` may begin in either order; the test asserts an order between two keys that are meant not to wait for each other.
 
-Files read to decide: the files the tickets touch; also `MessagingTelemetry.cs`, `MessageDispatcher.cs`, `StartupChecks.cs`, `TopologyStartup.cs`, `OutboxListener.cs`, `OutboxRegistration.cs`, `RabbitMqPublisher.cs`, `Eventually.cs`, `InMemoryOutboxStore.cs`, `AuditTrailTests.cs`, `SecurityEventStoreTests.cs`, `CatalogCrossTenantRequests.cs`, `TransportConformance.cs`, `policy.json`, `guards.mjs`, `gates.test.mjs`, the sample's `README.md`, `.gitignore`; `06` (all), `10` §2, `18` §2, ADR-0012, ADR-0044, ADR-0045, ADR-0046; plans 0028 and 0029; #1574, #1640, every comment #1640 links, and the owner's decisions on #1592 (comment 7676349804) and #1597 (comment 7678094959).
+Files read to decide: the files the tickets touch; also `MessagingTelemetry.cs`, `MessageDispatcher.cs`, `StartupChecks.cs`, `TopologyStartup.cs`, `OutboxListener.cs`, `OutboxRegistration.cs`, `RabbitMqPublisher.cs`, `Eventually.cs`, `InMemoryOutboxStore.cs`, `AuditTrailTests.cs`, `SecurityEventStoreTests.cs`, `CatalogCrossTenantRequests.cs`, `TransportConformance.cs`, `policy.json`, `guards.mjs`, `gates.test.mjs`, the sample's `README.md`, `.gitignore`; `06` (all), `10` §2, `18` §2, ADR-0012, ADR-0044, ADR-0045, ADR-0046; plans 0028 and 0029; #1574, #1640, every comment #1640 links, and the owner's decisions on #1592 (comment 7676349804) and #1597 (comment 7678094959). For T15: `Directory.Packages.props`, `Directory.Build.props`, `global.json`, ADR-0003, ADR-0032, ADR-0035, #1513, and the output of `dotnet nuget why` and `dotnet list package --vulnerable` on `main` at 5090098.
 
 ### Where each item goes
 
@@ -105,6 +106,8 @@ Items of #1574 (1–9), of #1640's body (10–25) and of the ticket comments it 
 | T6: tie the listener, notifier and claims to the context `UseOutbox` names | `YAF.Persistence.EfCore.PostgreSql` would need to learn that context through a new internal service; one outbox per host is what `UseOutbox` already requires |
 | T10: drop the broker's `x-` headers from the dead letter's copy now | Nothing reads `<queue>.dead` in 1.0 (item 56) |
 | T11: keep the blocked flag across a recovery | It may never clear, and readiness then fails for good (research §3) |
+| T15: move up `Microsoft.AspNetCore.Authentication.JwtBearer` or the `Microsoft.IdentityModel` packages | JwtBearer 11.0.1 still asks for `Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.19.2, and every `Microsoft.IdentityModel.Tokens` up to 8.25.0, the latest, still asks for `Microsoft.Bcl.Cryptography` 10.0.2 (research §4). Pinning `Microsoft.IdentityModel.*` would add pins and fix nothing |
+| T15: pin `Microsoft.Bcl.Cryptography` 10.0.16, the patched version of the .NET 10 line | It has no `net11.0` assets, and the repository targets `net11.0`; 11.0.1 is the advisory's patched version for .NET 11 and has them, as the other `Microsoft.Extensions` pins at 11.0.1 do |
 
 ## Affected packages
 
@@ -115,7 +118,7 @@ Items of #1574 (1–9), of #1640's body (10–25) and of the ticket comments it 
 | Application | `YAF.Application` | The log name `BrokerSettlementFailed` (T10) |
 | Infrastructure | `YAF.Infrastructure` | The relay's log at a failed stop (T4); two start checks (T5) |
 | Persistence | `YAF.Persistence.EfCore.PostgreSql` | One outbox context per host (T6); the notifier (T7) |
-| Http | none | none |
+| Http | `YAF.Http` | Restores `Microsoft.Bcl.Cryptography` 11.0.1 through the transitive pin, and its packed nuspec names it, as do those of the packages that reference `YAF.Http` (T15; research §4). No code changes |
 | Adapters | `YAF.Messaging.RabbitMq` | Its start check (T5); the host's clock (T9); the subscription (T10); the connection (T11); an XML doc (T14) |
 | Testing (`Testing`, `Testing.Integration`) | none | none |
 | Analyzers | none | none |
@@ -131,7 +134,7 @@ Items of #1574 (1–9), of #1640's body (10–25) and of the ticket comments it 
 - **Removed** none.
 
 Breaking: no; nothing is released.
-New dependency: no.
+New dependency: no. T15 pins `Microsoft.Bcl.Cryptography`, a package already in the graph that ADR-0035 lists among those `Microsoft.AspNetCore.Authentication.JwtBearer` brings; the pin changes its version only. It is not written in `dependencies` on purpose: a declared `Id@Version` would let that pull request merge in tier medium, and the owner reviews a security fix to the authentication path's graph (decision log).
 
 ```factory:delta
 { "publicApi": ["const YAF.Application.Telemetry.TelemetryCatalog.BrokerSettlementFailed*"], "schema": [], "errorCodes": [], "contracts": [], "configuration": [], "telemetry": ["log 6003 BrokerSettlementFailed"], "dependencies": [], "editorconfig": [] }
@@ -156,8 +159,9 @@ None.
 | A failed cancel still drains and closes; a failed settlement is logged | `06` §7, `12` §2 | T10 | integration (RabbitMQ) | `Messaging.RabbitMq.Tests` |
 | Health is right after a recovery; no connection outlives a disposal | `06` §6 | T11 | integration (RabbitMQ) | `Messaging.RabbitMq.Tests` |
 | A nack fails the publish; the dead queue is a quorum queue | `06` §6.1 | T12 | integration (RabbitMQ) | `Messaging.RabbitMq.Tests` |
+| No restored package has a known vulnerability; the build has no NU1903 | ADR-0032 decision 3; ADR-0035 decision 4 | T15 | restore and NuGet audit | `YAF.slnx` |
 
-T1, T13 and T14 change no behaviour; each is checked by its greps and builds. T8 and T12 change tests of code that works: each changed test's failure is shown by a local break, reverted before the commit and named in the pull request.
+T1, T13 and T14 change no behaviour; each is checked by its greps and builds. T15 is checked by NuGet's audit before and after the pin, and by the solution's build and tests on the new version. T8 and T12 change tests of code that works: each changed test's failure is shown by a local break, reverted before the commit and named in the pull request.
 
 ## Risks and rollback
 
@@ -167,6 +171,7 @@ T1, T13 and T14 change no behaviour; each is checked by its greps and builds. T8
 | T6 refuses a host some test registers with two outbox contexts | Low | V2 runs the whole solution; such a host is broken today (item 37) | Revert T6 |
 | T11: a new connection that the broker blocks without telling it reads as healthy | Low | The relay's publish waits and fails, which its own telemetry reports | Revert T11 |
 | T10: the test hooks leak into production paths | Low | Internal, null outside tests, as plan 0028's T6 did | Revert T10 |
+| T15: `Microsoft.IdentityModel` 8.19.2 behaves differently on `Microsoft.Bcl.Cryptography` 11.0.1 | Low | On `net11.0` the cryptography it uses is in the shared framework; the solution's tests of the bearer scheme run on the pin (`Http.Tests`, the sample's API tests) | Revert T15 |
 
 ## Verification commands
 
@@ -203,7 +208,7 @@ The whole plan, on `main` after the last ticket: `node docs/spec/factory/.github
 
 ## Research
 
-[research.md](./research.md): §1 concurrent publishes on one channel in `RabbitMQ.Client` 7.3.0; §2 a publisher's nack from a full queue; §3 blocked connections.
+[research.md](./research.md): §1 concurrent publishes on one channel in `RabbitMQ.Client` 7.3.0; §2 a publisher's nack from a full queue; §3 blocked connections; §4 the advisory on `Microsoft.Bcl.Cryptography` (T15).
 
 ## Decision log
 
@@ -219,6 +224,9 @@ The whole plan, on `main` after the last ticket: `node docs/spec/factory/.github
 | 2026-12-14 | T1 is one ticket: the specification, two plans, two ADRs and one skill line, one approval | Plan 0029's T1 did the same; no code in it | Planner |
 | 2026-12-14 | Folder `0030-m7-followups`, branch `docs/1640-m7-followups-plan`, based on `origin/main` at d67fe35; written on Opus | The orchestrator's brief; `AGENTS.md`, "Token economy" | Planner |
 | 2026-12-14 | Ticket keys written with "plan 0028's" or "plan 0029's" are those plans' | `plan-check.mjs` reads keys by their text | Planner |
+| 2026-12-14 | **The NU1903 advisory on `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg, #1513) is fixed now, as new ticket T15 in an amendment of this plan**: "you can update it now" | The owner's words in the orchestrator session, recorded on epic #1642 (comment 7706543976). The change is to `Directory.Packages.props`, a guard file, so it needs a ticket from a plan | Owner, 2026-12-14 |
+| 2026-12-14 | T15 pins `Microsoft.Bcl.Cryptography` 11.0.1 as a transitive pin; it moves no parent package and needs no ADR | No parent version asks for a patched one (research §4); ADR-0032 decision 3 and ADR-0035 decision 4 say a transitive package is pinned for a security fix; the package is already in ADR-0035's list, so only its version changes. 11.0.1 rather than 10.0.16: the repository targets `net11.0` | Planner |
+| 2026-12-14 | T15's pin is left out of the `factory:delta` block's `dependencies`, so its pull request is tier high and waits for the owner | A declared pin would make `Directory.Packages.props` tier medium (ADR-0034); the owner reviews a security fix to the authentication path's graph. The amendment's branch is `docs/1642-bcl-cryptography-ticket`, written on Opus | Planner |
 
 ## Deviations from the specification
 
@@ -226,7 +234,7 @@ None of this plan's own. T1 records in `06` and in plan 0028 the deviations the 
 
 ## Tickets
 
-T1–T8, T11 and T13 depend on nothing. T9 follows T8, and T10 and T12 follow T9, because they change the same RabbitMQ files. T14 follows T6 and T10, which edit two of its articles first. Two tickets are tier high and wait for the owner: T1 and T2.
+T1–T8, T11 and T13 depend on nothing. T9 follows T8, and T10 and T12 follow T9, because they change the same RabbitMQ files. T14 follows T6 and T10, which edit two of its articles first. T15 depends on nothing and is the only ticket that touches `Directory.Packages.props`. Three tickets are tier high and wait for the owner: T1, T2 and T15. Once T15 has merged, V2's exception for NU1903 no longer applies.
 
 | Key | Title | Type | Area | Requirements | Depends on | Touches | Tier | Size | Failing test first | Verify |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -244,7 +252,8 @@ T1–T8, T11 and T13 depend on nothing. T9 follows T8, and T10 and T12 follow T9
 | T12 | test(messaging-rabbitmq): make the adapter's tests prove what they name | test | messaging-rabbitmq | `06` §6.1; plan 0028's test strategy ("a nack fails it"); items 46, 49, 50; research §2 | T9 | `tests/Messaging.RabbitMq.Tests/RabbitMqPublishTests.cs`, `tests/Messaging.RabbitMq.Tests/RabbitMqSubscribeTests.cs` | low | 70 | Each by a local break, reverted ("Test strategy"). `RabbitMqPublishTests.NackFromAFullQueue_FailsThePublish` (new): a classic queue the test declares with `x-max-length` 1 and `x-overflow` `reject-publish`, bound to the host's exchange and filled with one message; `PublishAsync` throws — the break: `RabbitMqPublisher` ignores the confirmation. `ValidateOnABrokerWithoutTheQueue_FailsTheStartNamingIt` expects the step's message (`*could not find queue conference.validated for*Validate*`) — the break: the step's message changes. The quorum-queue test also redeclares `<queue>.dead` with `x-queue-type=quorum`, which the broker refuses for a queue of another type — the break: declare it classic. No assertion is removed | `dotnet test --project tests/Messaging.RabbitMq.Tests -c Release` (Docker) → passes; the pull request names each break; V2; V1 |
 | T13 | chore(sample): keep the AppHost's local files out of git | chore | sample | `14` §1; items 20, 22 | — | `.gitignore`, `samples/conference/README.md` | low | 10 | `git check-ignore samples/conference/src/AppHost/appsettings.Development.json samples/conference/src/AppHost/aspire.config.json` exits 1 — fails: neither is ignored. `.gitignore` gains both paths with a comment. The implementer runs the README's two `dotnet user-jwts create --project samples/conference/src/AppHost` lines and checks that the written `appsettings.Development.json` lists the audiences `catalog` and `registrations`, then deletes it; the pull request says what it found. The README says the files are ignored instead of "do not commit" | `git check-ignore …` (both paths) exits 0; `git status --porcelain` is clean after the `user-jwts` run; V1 |
 | T14 | docs: correct what the articles say about M7's messaging | docs | docs | `06` §6, §6.1; `05` §10; items 15–17, 58, 60; T6, T10 | T6, T10 | `docs/articles/transport-in-memory.md`, `docs/articles/persistence.md`, `docs/articles/transport-rabbitmq.md`, `src/Messaging.RabbitMq/YafRabbitMqMessagingExtensions.cs` | low | 45 | Check first: `grep -c "the default elsewhere" docs/articles/transport-in-memory.md` prints 1 and `grep -c "\-direct" docs/articles/persistence.md` prints 0. `transport-in-memory.md` lines 25–27, 59 and 68: `Provision` is the default everywhere. `persistence.md`: a row for `ConnectionStrings:<name>-direct` (TLS outside Development, as `<name>`; the wake-up) (T6 has written the sentence on one outbox context). `transport-rabbitmq.md`: line 25 and the XML doc of `AddRabbitMq` say an unreachable broker fails the start with `Provision` or `Validate`, while with `None` a publishing host starts and fails readiness; line 74 says a requeued message may be passed by a later one of its key. The XML doc no longer says the adapter "checks nothing" on another transport: `Messaging:RabbitMq` is validated on every host that calls it. Each sentence is checked against `main` first | The greps print 0 and 1; `dotnet build YAF.slnx -c Release` has no new warning; `git diff $BASE...HEAD -- src` changes only `///` lines; V2; V1 |
+| T15 | fix(http): pin a patched Microsoft.Bcl.Cryptography against GHSA-jhxf-6qff-p2jg | fix | http | ADR-0032 decision 3; ADR-0035 decision 4; #1513; the owner's decision of 2026-12-14 (epic #1642); research §4 | — | `Directory.Packages.props` | high | 5 | Check first: `dotnet list YAF.slnx package --vulnerable --include-transitive` lists `Microsoft.Bcl.Cryptography` 10.0.2, High, GHSA-jhxf-6qff-p2jg, in 22 projects, and `dotnet restore YAF.slnx --force` warns NU1903 for it. `Directory.Packages.props` gains `<PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />` with a comment: a transitive pin (ADR-0032 decision 3) against GHSA-jhxf-6qff-p2jg, brought by `Microsoft.IdentityModel.Tokens` 8.19.2 through `Microsoft.AspNetCore.Authentication.JwtBearer`, patched version from the advisory, checked 2026-12-14. Nothing else changes: no project file, no other pin. After it the same command lists no vulnerable package, and `dotnet nuget why YAF.slnx Microsoft.Bcl.Cryptography` shows 11.0.1 | `dotnet restore YAF.slnx --force` → no NU1903; `dotnet list YAF.slnx package --vulnerable --include-transitive` → no project has a vulnerable package; `dotnet build YAF.slnx -c Release --no-restore` → 0 errors, 0 warnings; `dotnet test --solution YAF.slnx -c Release --no-build --filter-not-trait "Category=Docker"` → passes; V2; V1 |
 
 ## Closing summary
 
-#1574 and #1640 can close once this plan merges: every item has a ticket, a later milestone, an owner's action, or is dropped with its reason.
+#1574 and #1640 can close once this plan merges, and #1513 once T15 has merged: every item has a ticket, a later milestone, an owner's action, or is dropped with its reason.
