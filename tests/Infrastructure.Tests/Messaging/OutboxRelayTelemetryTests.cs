@@ -18,7 +18,8 @@ namespace Infrastructure.Tests.Messaging;
 
 // 12 §4 (row "Outbox publish": span send {topic}, producer, linked to the trace that wrote the row), §5 (the outbox counters by type and the
 // gauges by context, no tenant or user id as a dimension), §9 item 2; 06 §3.1 (metrics); research §2 and deviation 13 of plan 0027 (the
-// attribute names of the conventions' version 1.37.0); plan 0027, T20. Outbox:MaxAttempts is 2 here. Time is the test's clock; nothing sleeps.
+// attribute names of the conventions' version 1.37.0); plan 0027, T20. Outbox:MaxAttempts is 2 here. Time is the test's clock; nothing sleeps
+// but the read of the gauges, which waits in real time.
 public sealed class OutboxRelayTelemetryTests : IDisposable
 {
     private const string Booked = "conference.catalog.room-booked.v1";
@@ -125,13 +126,14 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
         using var lag = Collect<double>(TelemetryCatalog.OutboxLagMetric);
         await StartAsync().ConfigureAwait(true);
         await _store.UntilAsync(store => store.Measures >= 1, Ct).ConfigureAwait(true);
-        var before = Observe(pending, lag);
+        var before = await ObserveAsync(pending, lag, (1L, 30d, "catalog")).ConfigureAwait(true);
 
         _clock.Advance(TimeSpan.FromSeconds(4));
         await _store.UntilAsync(store => store.Published.Count == 1 && store.Measures >= 2, Ct).ConfigureAwait(true);
+        var after = await ObserveAsync(pending, lag, (0L, 0d, "catalog")).ConfigureAwait(true);
 
         before.Should().Be((1L, 30d, "catalog"));
-        Observe(pending, lag).Should().Be((0L, 0d, "catalog"));
+        after.Should().Be((0L, 0d, "catalog"));
     }
 
     [Fact]
@@ -188,12 +190,28 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
     private static List<(string Type, long Value)> Counted(MetricCollector<long> collector) =>
         [.. collector.GetMeasurementSnapshot().Select(m => ((string)m.Tags["type"]!, m.Value))];
 
-    private static (long Pending, double Lag, string Context) Observe(MetricCollector<long> pending, MetricCollector<double> lag)
+    // The store counts a measurement before the relay hands it to the gauges (OutboxRelay.Cycle.MeasureAsync, #1573), so the gauges may still
+    // report nothing, or the previous cycle's backlog: reads them until they report the awaited values, for at most 10 s, and returns the
+    // last reading.
+    private static async Task<(long Pending, double Lag, string? Context)?> ObserveAsync(
+        MetricCollector<long> pending, MetricCollector<double> lag, (long, double, string?) awaited)
+    {
+        var started = TimeProvider.System.GetTimestamp();
+        var seen = Observe(pending, lag);
+        while (seen != awaited && TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct).ConfigureAwait(false);
+            seen = Observe(pending, lag);
+        }
+
+        return seen;
+    }
+
+    private static (long Pending, double Lag, string? Context)? Observe(MetricCollector<long> pending, MetricCollector<double> lag)
     {
         pending.RecordObservableInstruments();
         lag.RecordObservableInstruments();
-        var count = pending.LastMeasurement!;
-        return (count.Value, lag.LastMeasurement!.Value, (string)count.Tags["context"]!);
+        return pending.LastMeasurement is { } count && lag.LastMeasurement is { } age ? (count.Value, age.Value, count.Tags["context"] as string) : null;
     }
 
     private MetricCollector<T> Collect<T>(string instrument)
