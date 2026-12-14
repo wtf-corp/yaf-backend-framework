@@ -108,6 +108,28 @@ public sealed class RabbitMqPublishTests(YafRabbitMqFixture broker) : IClassFixt
         await publish.Should().ThrowAsync<OperationInterruptedException>();
     }
 
+    // Research §2: a full classic queue with x-overflow reject-publish makes the broker nack the publish, and PublishAsync must throw.
+    [Fact]
+    public async Task NackFromAFullQueue_FailsThePublish()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var transport = await ProvisionedAsync("full", ct);
+        var channel = await TestChannelAsync(ct);
+        var queue = (await channel.QueueDeclareAsync(string.Empty, durable: false, exclusive: true, autoDelete: true, new Dictionary<string, object?>
+        {
+            ["x-queue-type"] = "classic",
+            ["x-max-length"] = 1,
+            ["x-overflow"] = "reject-publish",
+        }, cancellationToken: ct)).QueueName;
+        await channel.QueueBindAsync(queue, "tests.full.events", Type, cancellationToken: ct);
+        await transport.PublishAsync(new OutgoingMessage("id-1", Type, "{}"u8.ToArray()), ct);
+
+        var publish = async () => await transport.PublishAsync(new OutgoingMessage("id-2", Type, "{}"u8.ToArray()), ct).ConfigureAwait(false);
+
+        await publish.Should().ThrowAsync<PublishException>();
+        (await channel.MessageCountAsync(queue, ct)).Should().Be(1);
+    }
+
     // Disposes what the test opened, the last first.
     public async ValueTask DisposeAsync()
     {
@@ -141,12 +163,18 @@ public sealed class RabbitMqPublishTests(YafRabbitMqFixture broker) : IClassFixt
     // A queue of the test's own connection, bound to the exchange for the type, as a consuming service's queue is.
     private async Task<(IChannel Channel, string Queue)> BoundQueueAsync(string exchange, CancellationToken ct)
     {
+        var channel = await TestChannelAsync(ct).ConfigureAwait(false);
+        var queue = (await channel.QueueDeclareAsync(cancellationToken: ct).ConfigureAwait(false)).QueueName;
+        await channel.QueueBindAsync(queue, exchange, Type, cancellationToken: ct).ConfigureAwait(false);
+        return (channel, queue);
+    }
+
+    private async Task<IChannel> TestChannelAsync(CancellationToken ct)
+    {
         var connection = await new ConnectionFactory { Uri = new Uri(broker.ConnectionString) }.CreateConnectionAsync(ct).ConfigureAwait(false);
         _owned.Push(connection);
         var channel = await connection.CreateChannelAsync(cancellationToken: ct).ConfigureAwait(false);
         _owned.Push(channel);
-        var queue = (await channel.QueueDeclareAsync(cancellationToken: ct).ConfigureAwait(false)).QueueName;
-        await channel.QueueBindAsync(queue, exchange, Type, cancellationToken: ct).ConfigureAwait(false);
-        return (channel, queue);
+        return channel;
     }
 }
