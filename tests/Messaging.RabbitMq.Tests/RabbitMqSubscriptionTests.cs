@@ -19,6 +19,11 @@ namespace Messaging.RabbitMq.Tests;
 // 06 §4 step 5, §6 (settlement), §6.1 (retry in place, dead letter to <queue>.dead); plan 0028, T15, Q5, deviation 2. Each test has a queue of
 // its own. The consuming channel hands one delivery at a time to the handler, so once a later message is in the handler the earlier one is
 // settled; closing the channel returns every unsettled delivery at once.
+// SettlementOnABrokenChannel_IsLoggedByType watches the process-wide TaskScheduler.UnobservedTaskException, so a fault of another test
+// finalised while it runs could fail it: this class is a collection of its own that never runs in parallel with another test. It defines
+// that collection itself, as ErrorCatalogStartupTests does: a separate definition class must be public, which CA1515 refuses in a test project.
+[CollectionDefinition(DisableParallelization = true)]
+[Collection<RabbitMqSubscriptionTests>]
 [Trait("Category", "Docker")]
 [Trait("Category", "Broker:RabbitMq")]
 public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClassFixture<YafRabbitMqFixture>, IAsyncDisposable
