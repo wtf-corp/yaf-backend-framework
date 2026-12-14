@@ -35,6 +35,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
 {
     private const string Origin = "outbox-relay";
     private const string HeartbeatName = "yaf.outbox-relay";
+    private const string Running = "the next run claims again";
+    private const string Stopped = "the relay has stopped";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -66,7 +68,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             // message, which may hold a value of a row (12 §2 rule 3).
             if (exception is not OperationCanceledException)
             {
-                Log.Failed(services.GetRequiredService<ILogger<OutboxRelay>>(), exception.GetType().ToString());
+                Log.Failed(services.GetRequiredService<ILogger<OutboxRelay>>(), exception.GetType().ToString(), Stopped);
             }
         }
     }
@@ -185,7 +187,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
-                Log.Failed(logger, exception.GetType().ToString());
+                Log.Failed(logger, exception.GetType().ToString(), Running);
                 return false;
             }
         }
@@ -202,7 +204,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
-                Log.Failed(logger, exception.GetType().ToString());
+                Log.Failed(logger, exception.GetType().ToString(), Running);
             }
         }
 
@@ -215,7 +217,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                Log.Failed(logger, exception.GetType().ToString());
+                Log.Failed(logger, exception.GetType().ToString(), Stopped);
             }
         }
 
@@ -273,7 +275,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
         public static partial void Parked(ILogger logger, string messageId, string eventType, int attempts, string exceptionType);
 
         [LoggerMessage(EventId = TelemetryCatalog.OutboxRelayFailed, EventName = nameof(TelemetryCatalog.OutboxRelayFailed), Level = LogLevel.Error,
-            Message = "A run of the outbox relay failed with {ExceptionType}; the next run claims again")]
-        public static partial void Failed(ILogger logger, string exceptionType);
+            Message = "A run of the outbox relay failed with {ExceptionType}; {Then}")]
+        public static partial void Failed(ILogger logger, string exceptionType, string then);
     }
 }
