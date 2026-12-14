@@ -272,6 +272,45 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         received.Should().NotBeEmpty().And.HaveCountLessThan(commits);
     }
 
+    // A call that finds a notification being sent, and then finds the sending loop ended before it can ask for another, sends one itself
+    // (item 39). The hook holds the second call between its two compare-exchanges until the first call's loop has ended.
+    [Fact]
+    public async Task NotifyAsTheSendingEnds_SendsAnother()
+    {
+        var database = await CreateDatabaseAsync();
+        var notifier = new OutboxNotifier(null, database.RuntimeConnectionString);
+        await using (notifier)
+        {
+            var held = false;
+            var received = await NotificationsAsync(database, () =>
+            {
+                notifier.Notify();
+                notifier.BetweenCompareExchanges = () =>
+                {
+                    notifier.BetweenCompareExchanges = null;
+                    held = SpinWait.SpinUntil(() => notifier.Sent.IsCompleted, s_timeout);
+                };
+                notifier.Notify();
+                return notifier.Sent;
+            });
+
+            held.Should().BeTrue();
+            received.Should().HaveCount(2);
+        }
+    }
+
+    // A provider disposed synchronously disposes the notifier too (item 40).
+    [Fact]
+    public void SynchronousDisposal_DoesNotThrow()
+    {
+        using var host = ServiceHost(new YafTestDatabase("Host=localhost;Database=none", "Host=localhost;Database=none", "none"), direct: true);
+        host.Services.GetRequiredService<IOutboxSignal>().Should().BeOfType<OutboxNotifier>();
+
+        var dispose = () => ((IDisposable)host.Services).Dispose();
+
+        dispose.Should().NotThrow();
+    }
+
     [Fact]
     public void Notifier_WinsWhenPostgresIsAddedFirst()
     {
