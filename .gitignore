@@ -10,3 +10,7 @@ TestResults/
 
 # Approval output that was not accepted (tests/AGENTS.md rule 9)
 *.received.*
+
+# Local files of the sample's AppHost: written by dotnet user-jwts and by the Aspire CLI on the developer's machine
+samples/conference/src/AppHost/appsettings.Development.json
+samples/conference/src/AppHost/aspire.config.json
