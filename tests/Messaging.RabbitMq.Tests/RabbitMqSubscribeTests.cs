@@ -167,7 +167,8 @@ public sealed class RabbitMqSubscribeTests(YafRabbitMqFixture broker) : IClassFi
         new($"conference.{service}", [$"{source}.events"], [$"{source}.session-published.v1"], 1, ordered) { Topology = mode };
 
     private static RabbitMqTransport Transport(RabbitMqConnection connection, string service, string app = "conference") =>
-        new(connection, Options.Create(new MessagingOptions { App = app, Service = service, Transport = "RabbitMq" }));
+        new(connection, Options.Create(new MessagingOptions { App = app, Service = service, Transport = "RabbitMq" }),
+            Options.Create(new RabbitMqTransportOptions()), TimeProvider.System);
 
     private void Subscribe(SubscriptionSpec spec, MessageHandler handler) => _owned.Push(Transport(Connect(), "subscriber").Subscribe(spec, handler));
 

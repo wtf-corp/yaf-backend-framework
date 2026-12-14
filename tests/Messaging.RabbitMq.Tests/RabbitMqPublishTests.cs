@@ -121,7 +121,8 @@ public sealed class RabbitMqPublishTests(YafRabbitMqFixture broker) : IClassFixt
         received.BasicProperties.Headers?.TryGetValue(name, out var value) == true && value is byte[] bytes ? Encoding.UTF8.GetString(bytes) : null;
 
     private static RabbitMqTransport Transport(RabbitMqConnection connection, string service, RabbitMqTransportOptions rabbit) =>
-        new(connection, Options.Create(new MessagingOptions { App = "tests", Service = service, Transport = "RabbitMq" }), Options.Create(rabbit));
+        new(connection, Options.Create(new MessagingOptions { App = "tests", Service = service, Transport = "RabbitMq" }), Options.Create(rabbit),
+            TimeProvider.System);
 
     private async Task<RabbitMqTransport> ProvisionedAsync(string service, CancellationToken ct, int maxMessageBytes = 16_777_216)
     {

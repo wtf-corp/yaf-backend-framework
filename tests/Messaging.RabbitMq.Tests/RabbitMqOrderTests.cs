@@ -191,7 +191,7 @@ public sealed class RabbitMqOrderTests(YafRabbitMqFixture broker) : IClassFixtur
     private IAsyncDisposable Subscribe(string service, MessageHandler handler, int maxConcurrency, TimeSpan? retryDelay = null, bool disposedByTheTest = false)
     {
         var transport = new RabbitMqTransport(Connect(), Options.Create(new MessagingOptions { App = "conference", Service = service, Transport = "RabbitMq" }),
-            Options.Create(new RabbitMqTransportOptions { RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }));
+            Options.Create(new RabbitMqTransportOptions { RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }), TimeProvider.System);
         var spec = new SubscriptionSpec($"conference.{service}", ["order.catalog.events"], ["order.catalog.session-published.v1"], maxConcurrency, true);
         var subscription = transport.Subscribe(spec, handler);
         if (!disposedByTheTest)

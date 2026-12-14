@@ -20,9 +20,9 @@ namespace YAF.Messaging.RabbitMq;
 // delivery starts and a retry's wait ends, waits until each handler in flight has returned and its settlement is recorded, and only then
 // closes the channel, which returns every unsettled delivery to the queue. A handler that ignores the token holds the disposal. Checked
 // against RabbitMQ.Client 7.3.0 (XML docs and source, research §2): BasicCancelAsync with noWait false awaits basic.cancel-ok; it does not
-// wait for handlers, which run outside the client's callback.
-internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage)
-    : IAsyncDisposable
+// wait for handlers, which run outside the client's callback. A delivery's time and a retry's delay come from the host's clock (plan 0030, T9).
+internal sealed class RabbitMqSubscription(
+    IChannel channel, SubscriptionSpec spec, RabbitMqTransportOptions options, TimeProvider time, MessageHandler onMessage) : IAsyncDisposable
 {
     private const string PartitionHeader = "yaf-partition";
 
@@ -49,10 +49,10 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
     private bool _stopped;
 
     public static async ValueTask<RabbitMqSubscription> OpenAsync(
-        IConnection connection, SubscriptionSpec spec, RabbitMqTransportOptions options, MessageHandler onMessage, CancellationToken ct)
+        IConnection connection, SubscriptionSpec spec, RabbitMqTransportOptions options, TimeProvider time, MessageHandler onMessage, CancellationToken ct)
     {
         var channel = await connection.CreateChannelAsync(s_confirmed, ct).ConfigureAwait(false);
-        var subscription = new RabbitMqSubscription(channel, spec, options, onMessage);
+        var subscription = new RabbitMqSubscription(channel, spec, options, time, onMessage);
         try
         {
             var prefetch = (long)spec.MaxConcurrency * (spec.Ordered ? OrderedPrefetchFactor : 1);
@@ -126,7 +126,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
         var key = spec.Ordered ? PartitionKey(args.BasicProperties) : null;
         lock (_gate)
         {
-            _waiting.Add(new Delivery(args.DeliveryTag, args.BasicProperties, args.RoutingKey, args.Body.ToArray(), key, TimeProvider.System.GetUtcNow()));
+            _waiting.Add(new Delivery(args.DeliveryTag, args.BasicProperties, args.RoutingKey, args.Body.ToArray(), key, time.GetUtcNow()));
         }
 
         Schedule();
@@ -170,7 +170,7 @@ internal sealed class RabbitMqSubscription(IChannel channel, SubscriptionSpec sp
             var settlement = await HandleAsync(properties, delivery.RoutingKey, body, count, delivery.ReceivedAt).ConfigureAwait(false);
             while (settlement.Kind == SettlementKind.Retry && count < options.MaxDeliveries)
             {
-                await Task.Delay(options.RetryDelay, TimeProvider.System, _stopping.Token).ConfigureAwait(false);
+                await Task.Delay(options.RetryDelay, time, _stopping.Token).ConfigureAwait(false);
                 settlement = await HandleAsync(properties, delivery.RoutingKey, body, ++count, delivery.ReceivedAt).ConfigureAwait(false);
             }
 
