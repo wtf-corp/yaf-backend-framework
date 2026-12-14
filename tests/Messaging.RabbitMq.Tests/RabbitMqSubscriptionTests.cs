@@ -7,6 +7,7 @@ using RabbitMQ.Client;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Transports;
 using YAF.Messaging.RabbitMq;
+using YAF.Testing;
 using YAF.Testing.Integration;
 
 namespace Messaging.RabbitMq.Tests;
@@ -42,6 +43,34 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
         var (first, second) = (deliveries.First(), deliveries.Last());
         (first.Count, second.Count).Should().Be((1, 2));
         Stopwatch.GetElapsedTime(first.At, second.At).Should().BeGreaterThanOrEqualTo(delay);
+    }
+
+    // The retry's wait and the delivery's time come from the host's clock (src/AGENTS.md; plan 0030 items 45, 48). The fake clock moves in steps
+    // of ten seconds until the message comes again, which on that clock is at least RetryDelay after the first delivery.
+    [Fact]
+    public async Task Retry_WaitsForTheHostsClock()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new TestClock();
+        var start = clock.Now;
+        var deliveries = new ConcurrentQueue<(DateTimeOffset EnqueuedAt, DateTimeOffset HandledAt)>();
+        Subscribe("clock", (message, _) =>
+        {
+            deliveries.Enqueue((message.EnqueuedAt, clock.Now));
+            return ValueTask.FromResult(deliveries.Count == 1 ? Settlement.Retry : Settlement.Ack);
+        }, retryDelay: TimeSpan.FromMinutes(1), clock: clock.TimeProvider);
+        await PublishAsync("conference.clock", "a", ct);
+        await Eventually.Async(() => Task.FromResult(deliveries.Should().ContainSingle()), s_timeout, ct);
+
+        await Eventually.Async(() =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            return Task.FromResult(deliveries.Should().HaveCount(2));
+        }, s_timeout, ct);
+
+        var (first, second) = (deliveries.First(), deliveries.Last());
+        (first.EnqueuedAt, second.EnqueuedAt).Should().Be((start, start));
+        (second.HandledAt - first.HandledAt).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(1));
     }
 
     [Fact]
@@ -161,10 +190,11 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
 
     // A subscription the test disposes itself is not disposed again.
     private IAsyncDisposable Subscribe(string service, MessageHandler handler, int maxConcurrency = 1, int maxDeliveries = 10, TimeSpan? retryDelay = null,
-        bool disposedByTheTest = false)
+        bool disposedByTheTest = false, TimeProvider? clock = null)
     {
         var transport = new RabbitMqTransport(Connect(), Options.Create(new MessagingOptions { App = "conference", Service = service, Transport = "RabbitMq" }),
-            Options.Create(new RabbitMqTransportOptions { MaxDeliveries = maxDeliveries, RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }));
+            Options.Create(new RabbitMqTransportOptions { MaxDeliveries = maxDeliveries, RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }),
+            clock ?? TimeProvider.System);
         var spec = new SubscriptionSpec($"conference.{service}", ["settle.catalog.events"], ["settle.catalog.session-published.v1"], maxConcurrency, false);
         var subscription = transport.Subscribe(spec, handler);
         if (!disposedByTheTest)

@@ -137,7 +137,7 @@ public sealed class RabbitMqShutdownTests(YafRabbitMqFixture broker) : IClassFix
     private IAsyncDisposable Subscribe(string service, MessageHandler handler, TimeSpan? retryDelay = null)
     {
         var transport = new RabbitMqTransport(Connect(), Options.Create(new MessagingOptions { App = "conference", Service = service, Transport = "RabbitMq" }),
-            Options.Create(new RabbitMqTransportOptions { RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }));
+            Options.Create(new RabbitMqTransportOptions { RetryDelay = retryDelay ?? TimeSpan.FromMilliseconds(10) }), TimeProvider.System);
         var spec = new SubscriptionSpec($"conference.{service}", ["stop.catalog.events"], ["stop.catalog.session-published.v1"], 1, ordered: true);
         return transport.Subscribe(spec, handler);
     }
