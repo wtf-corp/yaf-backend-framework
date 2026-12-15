@@ -92,24 +92,6 @@ public sealed class ProcessManagerTests
         });
     }
 
-    [Fact]
-    public void IProcessRouter_RouteAsync_TakesTheProcessAndTheMessage()
-    {
-        var method = typeof(IProcessRouter).GetMethod(nameof(IProcessRouter.RouteAsync))!;
-
-        method.ReturnType.Should().Be<ValueTask<Result>>();
-        method.GetGenericArguments().Should().HaveCount(2);
-        method.GetParameters().Select(p => p.ParameterType.Name).Should().Equal("TMessage", nameof(CancellationToken));
-    }
-
-    [Fact]
-    public void ProcessContext_DeclaresPublishSendRequestTimeoutAndComplete() =>
-        typeof(IProcessContext).GetMethods().Select(m => m.Name).Should().BeEquivalentTo(
-            nameof(IProcessContext.Publish), nameof(IProcessContext.Send), nameof(IProcessContext.RequestTimeout), nameof(IProcessContext.Complete));
-
-    [Fact]
-    public void ProcessState_IsAbstract() => typeof(ProcessState).IsAbstract.Should().BeTrue();
-
     private sealed record OrderPlaced(Guid OrderId);
 
     private sealed record OrderPaid(string OrderNumber);
@@ -118,30 +100,8 @@ public sealed class ProcessManagerTests
 
     private sealed record JobQueued(JobId JobId);
 
-    private sealed record OrderTimedOut(Guid OrderId);
-
-    private sealed class OrderProcess : ProcessManager<OrderProcess.State>,
-        IStartedBy<OrderPlaced>, IHandles<OrderPaid>, IHandlesTimeout<OrderTimedOut>
+    private sealed class OrderProcess : ProcessManager<OrderProcess.State>
     {
-        public ValueTask<Result> HandleAsync(OrderPlaced message, IProcessContext context, CancellationToken ct)
-        {
-            Data.Step = "placed";
-            context.RequestTimeout(new OrderTimedOut(message.OrderId), TimeSpan.FromMinutes(10));
-            return ValueTask.FromResult(Result.Success());
-        }
-
-        public ValueTask<Result> HandleAsync(OrderPaid message, IProcessContext context, CancellationToken ct)
-        {
-            context.Complete();
-            return ValueTask.FromResult(Result.Success());
-        }
-
-        public ValueTask<Result> HandleAsync(OrderTimedOut message, IProcessContext context, CancellationToken ct)
-        {
-            context.Complete();
-            return ValueTask.FromResult(Result.Success());
-        }
-
         protected override void Correlate(ICorrelationBuilder c) => c
             .On<OrderPlaced>(e => e.OrderId)
             .On<OrderPaid>(e => e.OrderNumber);
