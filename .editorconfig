@@ -178,6 +178,10 @@ dotnet_diagnostic.CA1711.severity = none
 # CA1716: 04 §3 names the parameter next of IRequestMiddleware.InvokeAsync (a Visual Basic keyword). Plan 0013 T1 (specs/0013-thin-slice/plan.md, research §4).
 dotnet_diagnostic.CA1716.severity = none
 
+[src/Application/Processes/ICorrelationBuilder.cs]
+# CA1716: 04 §9 names the correlation method On; a VB keyword, YAF targets C# only. Plan 0032 T9 (specs/0032-jobs-cron-processes/plan.md); allowed by the owner on 2026-12-15, decision on #1700.
+dotnet_diagnostic.CA1716.severity = none
+
 [src/Application/Context/Principal.cs]
 # CA1724: 04 §7 names the type Principal (also the last part of System.Security.Principal). Plan 0013 T1 (specs/0013-thin-slice/plan.md, research §4).
 dotnet_diagnostic.CA1724.severity = none

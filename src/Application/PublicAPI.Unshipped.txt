@@ -786,3 +786,24 @@ YAF.Application.Scheduling.CronJobAttribute.DefaultSchedule.init -> void
 YAF.Application.Scheduling.CronJobAttribute.Name.get -> string!
 YAF.Application.Scheduling.ICronJob
 YAF.Application.Scheduling.ICronJob.ExecuteAsync(YAF.Application.Scheduling.CronContext! ctx, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+abstract YAF.Application.Processes.ProcessManager<TState>.Correlate(YAF.Application.Processes.ICorrelationBuilder! c) -> void
+YAF.Application.Processes.ICorrelationBuilder
+YAF.Application.Processes.ICorrelationBuilder.On<TMessage>(System.Func<TMessage, object!>! key) -> YAF.Application.Processes.ICorrelationBuilder!
+YAF.Application.Processes.IHandles<TMessage>
+YAF.Application.Processes.IHandles<TMessage>.HandleAsync(TMessage message, YAF.Application.Processes.IProcessContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Processes.IHandlesTimeout<TTimeout>
+YAF.Application.Processes.IHandlesTimeout<TTimeout>.HandleAsync(TTimeout timeout, YAF.Application.Processes.IProcessContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Processes.IProcessContext
+YAF.Application.Processes.IProcessContext.Complete() -> void
+YAF.Application.Processes.IProcessContext.Publish<TEvent>(TEvent integrationEvent) -> void
+YAF.Application.Processes.IProcessContext.RequestTimeout<TTimeout>(TTimeout timeout, System.TimeSpan delay) -> void
+YAF.Application.Processes.IProcessContext.Send<TResult>(YAF.Application.ICommand<TResult>! command) -> void
+YAF.Application.Processes.IProcessRouter
+YAF.Application.Processes.IProcessRouter.RouteAsync<TProcess, TMessage>(TMessage message, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Processes.IStartedBy<TMessage>
+YAF.Application.Processes.IStartedBy<TMessage>.HandleAsync(TMessage message, YAF.Application.Processes.IProcessContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Processes.ProcessManager<TState>
+YAF.Application.Processes.ProcessManager<TState>.Data.get -> TState!
+YAF.Application.Processes.ProcessManager<TState>.ProcessManager() -> void
+YAF.Application.Processes.ProcessState
+YAF.Application.Processes.ProcessState.ProcessState() -> void
