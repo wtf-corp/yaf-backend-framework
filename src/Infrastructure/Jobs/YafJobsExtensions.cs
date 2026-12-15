@@ -24,7 +24,9 @@ public static class YafJobsExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        configure(new YafJobsBuilder(builder.Services, JobsRegistration.Add(builder.Services)));
+        var registry = JobsRegistration.Add(builder.Services);
+        configure(new YafJobsBuilder(builder.Services, registry));
+        JobsRegistration.RequireKeyRing(builder.Services, registry);
         return builder;
     }
 }

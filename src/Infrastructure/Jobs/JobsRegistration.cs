@@ -3,12 +3,13 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Configuration;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
+using YAF.Application.Security.Protection;
 
 namespace YAF.Infrastructure.Jobs;
 
 // What AddYafJobs registers once per host (plan 0032, T19): the sections of jobs and cron, the job registry, and the in-process JobSignal as
 // the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace;
-// and the scheduler, one per scope, over the store a persistence package registers (T20).
+// and the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -32,10 +33,23 @@ internal static class JobsRegistration
         services.AddKeyedSingleton<IJobSignal>(JobServiceKeys.LocalSignal, (provider, _) => provider.GetRequiredService<JobSignal>());
         services.TryAddSingleton<IJobSignal>(provider => provider.GetRequiredService<JobSignal>());
         services.AddSingleton<JobPayloadSerializer>();
+        services.TryAddScoped<JobPayloadProtection>();
 
         // A factory, so that a host whose IJobStore comes with persistence later still passes validation on build.
         services.TryAddScoped<IJobScheduler>(provider => ActivatorUtilities.CreateInstance<JobScheduler>(provider));
         return registry;
+    }
+
+    // The ring of purpose messaging is required once a job type of the registry is classified, so a host without one needs no such key (T21).
+    // Called after the configure callback of AddYafJobs, as Add is called before.
+    internal static void RequireKeyRing(IServiceCollection services, JobRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(registry);
+        if (registry.Jobs.Any(entry => entry.IsClassified))
+        {
+            services.AddYafKeyPurpose(KeyPurposes.Messaging);
+        }
     }
 }
 
