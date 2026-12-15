@@ -14,10 +14,13 @@ namespace YAF.Analyzers.Handlers;
 /// event handler is registered as a scoped service of its own type and listed once per event type it handles, with its consumer name
 /// (<c>[Consumer]</c>, or its type name; 06 §4) and a typed invoker. So is every job handler, once per job type it runs, and every cron
 /// job, with the name and default schedule of its <c>[CronJob]</c> (07 §1, §3); a cron job without it, or with a blank name, has no name
-/// and is refused like a struct. Whether a job type has <c>[Job]</c>, and whether it has one handler, the registry of the jobs checks at startup. A type the
+/// and is refused like a struct. Every process manager is listed with its messages and timeouts and gets an adapter that forwards its
+/// domain and integration events to the process router (04 §9; <see cref="ProcessManagerEmitter"/>). Whether a job type has <c>[Job]</c>,
+/// and whether it has one handler, the registry of the jobs checks at startup. A type the
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
 /// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
-/// domain or integration event handler of an event the registry can name, a job handler of a job it can name, a cron job, and a handler,
+/// domain or integration event handler of an event the registry can name, a job handler of a job it can name, a cron job, a process
+/// manager with a message or timeout, and a handler,
 /// validator or cron job that is a struct (which <c>AddScoped</c> refuses):
 /// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
 /// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
@@ -66,12 +69,20 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                         new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0),
                     _ => null,
                 })
+                .Append(!type.IsGenericType && ProcessManagerEmitter.StateOf(type) is not null && ProcessManagerEmitter.HasHandlers(type)
+                    ? new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0)
+                    : null)
                 .OfType<Entry>()
                 .ToImmutableArray();
         }
 
         var name = type.ToDisplayString(s_typeFormat);
         var entries = ImmutableArray.CreateBuilder<Entry>();
+        if (ProcessManagerEmitter.StateOf(type) is { } state)
+        {
+            entries.AddRange(ProcessManagerEmitter.Entries(type, name, state.ToDisplayString(s_typeFormat), ExplicitConsumerName(type), s_typeFormat));
+        }
+
         foreach (var contract in type.AllInterfaces)
         {
             var arguments = contract.TypeArguments.Select(argument => argument.ToDisplayString(s_typeFormat)).ToArray();
@@ -120,11 +131,13 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
     private static string Contract(INamedTypeSymbol contract) => contract.ContainingNamespace.ToDisplayString() + "." + contract.MetadataName;
 
     // The name in [Consumer] on the handler itself (the attribute is not inherited), or the handler's type name (06 §4).
-    private static string ConsumerName(INamedTypeSymbol type) =>
+    private static string ConsumerName(INamedTypeSymbol type) => ExplicitConsumerName(type) ?? type.Name;
+
+    private static string? ExplicitConsumerName(INamedTypeSymbol type) =>
         type.GetAttributes()
             .Where(attribute => attribute.AttributeClass?.ToDisplayString() == "YAF.Application.Messaging.ConsumerAttribute")
             .Select(attribute => attribute.ConstructorArguments.FirstOrDefault().Value as string)
-            .FirstOrDefault() ?? type.Name;
+            .FirstOrDefault();
 
     // The name and default schedule in [CronJob] on the cron job itself (the attribute is not inherited); without it, or with a blank name,
     // the cron job has no name.
@@ -143,7 +156,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
     }
 
     // How many base types a request or event has, so that the switch tests a derived type before its base (no case subsumes a later one).
-    private static int Depth(ITypeSymbol? type)
+    internal static int Depth(ITypeSymbol? type)
     {
         var depth = 0;
         for (var current = type?.BaseType; current is not null; current = current.BaseType)
@@ -166,8 +179,10 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             return;
         }
 
+        // A process manager's adapter is registered and listed as a hand-written handler of its domain and integration events would be.
+        entries.AddRange(ProcessManagerEmitter.AdapterEntries(entries).ToList());
         var register = new StringBuilder();
-        foreach (var entry in entries.Where(entry => entry.Kind is not (Kind.Declared or Kind.IntegrationEvent or Kind.Job or Kind.CronJob)))
+        foreach (var entry in entries.Where(entry => entry.Kind is Kind.Request or Kind.Stream or Kind.Event or Kind.Validator))
         {
             var service = entry.Kind switch
             {
@@ -205,7 +220,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         var refusals = new[]
             {
                 Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
-                Refusal("name these event handlers, job handlers or cron jobs, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
+                Refusal("name these event handlers, job handlers, cron jobs or process managers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
                 Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
                 Refusal("name these cron jobs, which have no [CronJob] with a name", unnamedCronJobs, "carry [CronJob(name)]"),
             }
@@ -239,6 +254,9 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
                     public global::System.Collections.Generic.IReadOnlyCollection<global::YAF.Application.Registration.CronJobRegistration> CronJobs { get; } =
                         new global::YAF.Application.Registration.CronJobRegistration[] { {{cronJobRegistrations}} };
+
+                    public global::System.Collections.Generic.IReadOnlyCollection<global::YAF.Application.Registration.ProcessManagerRegistration> ProcessManagers { get; } =
+                        new global::YAF.Application.Registration.ProcessManagerRegistration[] { {{ProcessManagerEmitter.Registrations(entries)}} };
 
                     public void Register(global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                     {
@@ -276,6 +294,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                 }
             }
 
+            {{ProcessManagerEmitter.Adapters(entries)}}
             """);
     }
 
@@ -305,7 +324,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         return cases.ToString();
     }
 
-    private enum Kind
+    internal enum Kind
     {
         Declared,
         Request,
@@ -332,7 +351,16 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
         // A cron job without [CronJob]: Type is its name for the message.
         UnnamedCronJob,
+
+        // A process manager: Target is its state type, Result its consumer name.
+        Process,
+
+        // A message that starts or continues a process, and a timeout: Type is the process manager, Target the message, Result "domain",
+        // "integration" or null (neither: no adapter receives it; unused for a timeout, which arrives as a job).
+        ProcessStart,
+        ProcessMessage,
+        ProcessTimeout,
     }
 
-    private sealed record Entry(Kind Kind, string Type, string Target, string? Result, int Depth);
+    internal sealed record Entry(Kind Kind, string Type, string Target, string? Result, int Depth);
 }
