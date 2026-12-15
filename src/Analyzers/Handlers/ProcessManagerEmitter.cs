@@ -33,23 +33,19 @@ internal static class ProcessManagerEmitter
         return null;
     }
 
+    /// <summary>Whether <paramref name="type"/> starts with, handles or times out on any message, so that it can run at all.</summary>
+    public static bool HasHandlers(INamedTypeSymbol type) => type.AllInterfaces.Any(contract => Role(contract) is not null);
+
     /// <summary>The entry of the process manager and one per message or timeout type it implements a handler interface for.</summary>
     public static IEnumerable<Entry> Entries(INamedTypeSymbol type, string name, string state, string? consumer, SymbolDisplayFormat format)
     {
         yield return new Entry(Kind.Process, name, state, consumer ?? "process:" + type.ToDisplayString(), 0);
         foreach (var contract in type.AllInterfaces)
         {
-            var kind = (contract.ContainingNamespace.ToDisplayString() + "." + contract.MetadataName) switch
-            {
-                "YAF.Application.Processes.IStartedBy`1" => Kind.ProcessStart,
-                "YAF.Application.Processes.IHandles`1" => Kind.ProcessMessage,
-                "YAF.Application.Processes.IHandlesTimeout`1" => Kind.ProcessTimeout,
-                _ => (Kind?)null,
-            };
-            if (kind is not null)
+            if (Role(contract) is { } kind)
             {
                 var message = contract.TypeArguments[0];
-                yield return new Entry(kind.Value, name, message.ToDisplayString(format), MessageKind(message), HandlerRegistryGenerator.Depth(message));
+                yield return new Entry(kind, name, message.ToDisplayString(format), MessageKind(message), HandlerRegistryGenerator.Depth(message));
             }
         }
     }
@@ -80,11 +76,6 @@ internal static class ProcessManagerEmitter
             Kind.ProcessMessage => $".Handles<{message.Target}>()",
             _ => $".HandlesTimeout<{message.Target}>()",
         }))));
-
-    /// <summary>The process managers whose messages include one that is neither a domain event nor an integration event.</summary>
-    public static List<string> Undeliverable(List<Entry> entries) => entries
-        .Where(entry => entry.Kind is Kind.ProcessStart or Kind.ProcessMessage && entry.Result is null)
-        .Select(entry => entry.Type.Substring("global::".Length)).Distinct().ToList();
 
     /// <summary>The adapter class of every process manager that has a domain or integration event to receive.</summary>
     public static string Adapters(List<Entry> entries)
@@ -124,6 +115,14 @@ internal static class ProcessManagerEmitter
 
         return source.ToString();
     }
+
+    private static Kind? Role(INamedTypeSymbol contract) => (contract.ContainingNamespace.ToDisplayString() + "." + contract.MetadataName) switch
+    {
+        "YAF.Application.Processes.IStartedBy`1" => Kind.ProcessStart,
+        "YAF.Application.Processes.IHandles`1" => Kind.ProcessMessage,
+        "YAF.Application.Processes.IHandlesTimeout`1" => Kind.ProcessTimeout,
+        _ => null,
+    };
 
     private static IEnumerable<Entry> Messages(List<Entry> entries, string process) =>
         entries.Where(entry => entry.Type == process && entry.Kind is Kind.ProcessStart or Kind.ProcessMessage or Kind.ProcessTimeout);

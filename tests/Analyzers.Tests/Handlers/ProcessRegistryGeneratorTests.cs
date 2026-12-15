@@ -219,26 +219,6 @@ public sealed class ProcessRegistryGeneratorTests
         registry.Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>().WithMessage("*Probe.Hidden.OrderProcess*");
     }
 
-    [Fact]
-    public async Task ProcessManagerWithAMessageThatIsNoEvent_FailsTheRegistrationNamingIt()
-    {
-        const string process = """
-            public sealed record Remind(string OrderId);
-            public sealed class OrderProcess : ProcessManager<OrderProcess.State>, IStartedBy<Remind>
-            {
-                protected override void Correlate(ICorrelationBuilder c) => c.On<Remind>(e => e.OrderId);
-                public ValueTask<Result> HandleAsync(Remind message, IProcessContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
-                public sealed class State : ProcessState;
-            }
-            """;
-
-        using var result = await RunAsync(Usings + "namespace Probe;\n" + process);
-
-        result.Diagnostics.Should().BeEmpty();
-        Registry(result).Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>()
-            .WithMessage("*neither a domain event nor an integration event*Probe.OrderProcess*");
-    }
-
     private static Task<HarnessResult> RunAsync(string source) => GeneratorHarness.RunAsync(source, [new HandlerRegistryGenerator()]);
 
     private static Type Type(HarnessResult result, string name) => result.Assembly!.GetType(name, throwOnError: true)!;

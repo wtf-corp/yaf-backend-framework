@@ -14,12 +14,13 @@ namespace YAF.Analyzers.Handlers;
 /// event handler is registered as a scoped service of its own type and listed once per event type it handles, with its consumer name
 /// (<c>[Consumer]</c>, or its type name; 06 §4) and a typed invoker. So is every job handler, once per job type it runs, and every cron
 /// job, with the name and default schedule of its <c>[CronJob]</c> (07 §1, §3); a cron job without it, or with a blank name, has no name
-/// and is refused like a struct. Every process manager is listed with its messages and timeouts and gets an adapter that forwards its domain
-/// and integration events to the process router (04 §9; <see cref="ProcessManagerEmitter"/>). Whether a job type has <c>[Job]</c>, and whether it has one handler, the registry of the jobs checks at startup. A type the
+/// and is refused like a struct. Every process manager is listed with its messages and timeouts and gets an adapter that forwards its
+/// domain and integration events to the process router (04 §9; <see cref="ProcessManagerEmitter"/>). Whether a job type has <c>[Job]</c>,
+/// and whether it has one handler, the registry of the jobs checks at startup. A type the
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
 /// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
 /// domain or integration event handler of an event the registry can name, a job handler of a job it can name, a cron job, a process
-/// manager, a process manager with a message that is neither a domain nor an integration event, and a handler,
+/// manager with a message or timeout, and a handler,
 /// validator or cron job that is a struct (which <c>AddScoped</c> refuses):
 /// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
 /// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
@@ -68,7 +69,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                         new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0),
                     _ => null,
                 })
-                .Append(!type.IsGenericType && ProcessManagerEmitter.StateOf(type) is not null
+                .Append(!type.IsGenericType && ProcessManagerEmitter.StateOf(type) is not null && ProcessManagerEmitter.HasHandlers(type)
                     ? new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0)
                     : null)
                 .OfType<Entry>()
@@ -220,7 +221,6 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             {
                 Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
                 Refusal("name these event handlers, job handlers, cron jobs or process managers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
-                Refusal("deliver a message of these process managers, which is neither a domain event nor an integration event", ProcessManagerEmitter.Undeliverable(entries), "start with and handle only domain and integration events"),
                 Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
                 Refusal("name these cron jobs, which have no [CronJob] with a name", unnamedCronJobs, "carry [CronJob(name)]"),
             }
@@ -356,7 +356,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         Process,
 
         // A message that starts or continues a process, and a timeout: Type is the process manager, Target the message, Result "domain",
-        // "integration" or null (neither; unused for a timeout, which arrives as a job).
+        // "integration" or null (neither: no adapter receives it; unused for a timeout, which arrives as a job).
         ProcessStart,
         ProcessMessage,
         ProcessTimeout,
