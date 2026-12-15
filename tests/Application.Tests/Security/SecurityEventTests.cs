@@ -31,7 +31,14 @@ public sealed class SecurityEventTests
             ["AuditPartitionDropped"] = "audit.partition_dropped",
             ["OutboxParked"] = "outbox.parked",
             ["OutboxDiscarded"] = "outbox.discarded",
+            ["JobsParked"] = "jobs.parked",
         });
+    }
+
+    [Fact]
+    public void JobsParked_IsNamedAsTheSpecificationNamesIt()
+    {
+        SecurityEventTypes.JobsParked.Should().Be("jobs.parked");
     }
 
     [Fact]

@@ -51,6 +51,9 @@ public static class SecurityEventTypes
     /// <summary><c>outbox.parked</c>: the relay gave up on an outbox row after its last attempt.</summary>
     public const string OutboxParked = "outbox.parked";
 
+    /// <summary><c>jobs.parked</c>: the job runner gave up on a job after its last attempt (<c>07</c> §1.1).</summary>
+    public const string JobsParked = "jobs.parked";
+
     /// <summary><c>outbox.discarded</c>: an operator discarded a parked outbox row (warning; actor, reason, message id, type).</summary>
     public const string OutboxDiscarded = "outbox.discarded";
 }
