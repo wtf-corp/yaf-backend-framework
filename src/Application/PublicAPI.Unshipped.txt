@@ -654,3 +654,50 @@ const YAF.Application.Telemetry.TelemetryCatalog.PublishedEventOffTopic = 5013 -
 const YAF.Application.Telemetry.TelemetryCatalog.BrokerConnectionLost = 6001 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.BrokerConnectionRecovered = 6002 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.BrokerSettlementFailed = 6003 -> int
+override YAF.Application.Jobs.JobContext.Equals(object? obj) -> bool
+override YAF.Application.Jobs.JobContext.GetHashCode() -> int
+override YAF.Application.Jobs.JobContext.ToString() -> string!
+override YAF.Application.Jobs.JobOptions.Equals(object? obj) -> bool
+override YAF.Application.Jobs.JobOptions.GetHashCode() -> int
+override YAF.Application.Jobs.JobOptions.ToString() -> string!
+static YAF.Application.Jobs.JobContext.operator !=(YAF.Application.Jobs.JobContext? left, YAF.Application.Jobs.JobContext? right) -> bool
+static YAF.Application.Jobs.JobContext.operator ==(YAF.Application.Jobs.JobContext? left, YAF.Application.Jobs.JobContext? right) -> bool
+static YAF.Application.Jobs.JobOptions.operator !=(YAF.Application.Jobs.JobOptions? left, YAF.Application.Jobs.JobOptions? right) -> bool
+static YAF.Application.Jobs.JobOptions.operator ==(YAF.Application.Jobs.JobOptions? left, YAF.Application.Jobs.JobOptions? right) -> bool
+YAF.Application.Jobs.IJob
+YAF.Application.Jobs.IJobHandler<TJob>
+YAF.Application.Jobs.IJobHandler<TJob>.HandleAsync(TJob job, YAF.Application.Jobs.JobContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Jobs.IJobScheduler
+YAF.Application.Jobs.IJobScheduler.Schedule<T>(T job, YAF.Application.Jobs.JobOptions? options = null) -> void
+YAF.Application.Jobs.IJobScheduler.ScheduleDetachedAsync<T>(T job, YAF.Application.Jobs.JobOptions? options, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Application.Jobs.JobAttribute
+YAF.Application.Jobs.JobAttribute.JobAttribute(string! name) -> void
+YAF.Application.Jobs.JobAttribute.Name.get -> string!
+YAF.Application.Jobs.JobContext
+YAF.Application.Jobs.JobContext.<Clone>$() -> YAF.Application.Jobs.JobContext!
+YAF.Application.Jobs.JobContext.Attempt.get -> int
+YAF.Application.Jobs.JobContext.Attempt.init -> void
+YAF.Application.Jobs.JobContext.Deconstruct(out YAF.Core.Ids.JobId JobId, out string! Name, out string! Queue, out int Attempt) -> void
+YAF.Application.Jobs.JobContext.Equals(YAF.Application.Jobs.JobContext? other) -> bool
+YAF.Application.Jobs.JobContext.JobContext(YAF.Core.Ids.JobId JobId, string! Name, string! Queue, int Attempt) -> void
+YAF.Application.Jobs.JobContext.JobId.get -> YAF.Core.Ids.JobId
+YAF.Application.Jobs.JobContext.JobId.init -> void
+YAF.Application.Jobs.JobContext.Name.get -> string!
+YAF.Application.Jobs.JobContext.Name.init -> void
+YAF.Application.Jobs.JobContext.Queue.get -> string!
+YAF.Application.Jobs.JobContext.Queue.init -> void
+YAF.Application.Jobs.JobOptions
+YAF.Application.Jobs.JobOptions.<Clone>$() -> YAF.Application.Jobs.JobOptions!
+YAF.Application.Jobs.JobOptions.Deconstruct(out System.DateTimeOffset? NotBefore, out int? MaxAttempts, out string? Queue, out string? DeduplicationKey, out System.TimeSpan? Timeout) -> void
+YAF.Application.Jobs.JobOptions.DeduplicationKey.get -> string?
+YAF.Application.Jobs.JobOptions.DeduplicationKey.init -> void
+YAF.Application.Jobs.JobOptions.Equals(YAF.Application.Jobs.JobOptions? other) -> bool
+YAF.Application.Jobs.JobOptions.JobOptions(System.DateTimeOffset? NotBefore = null, int? MaxAttempts = null, string? Queue = null, string? DeduplicationKey = null, System.TimeSpan? Timeout = null) -> void
+YAF.Application.Jobs.JobOptions.MaxAttempts.get -> int?
+YAF.Application.Jobs.JobOptions.MaxAttempts.init -> void
+YAF.Application.Jobs.JobOptions.NotBefore.get -> System.DateTimeOffset?
+YAF.Application.Jobs.JobOptions.NotBefore.init -> void
+YAF.Application.Jobs.JobOptions.Queue.get -> string?
+YAF.Application.Jobs.JobOptions.Queue.init -> void
+YAF.Application.Jobs.JobOptions.Timeout.get -> System.TimeSpan?
+YAF.Application.Jobs.JobOptions.Timeout.init -> void
