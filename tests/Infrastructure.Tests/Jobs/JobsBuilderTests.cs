@@ -8,6 +8,7 @@ using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Infrastructure;
 using YAF.Infrastructure.Jobs;
+using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
 
@@ -16,16 +17,19 @@ public sealed class JobsBuilderTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // A handler the host registered itself is kept: AddHandlersFrom adds no second registration (created here, it is seen as used: CA1812).
     [Fact]
     public void AddYafJobs_Twice_RegistersOnce()
     {
         var builder = Builder();
+        builder.Services.AddScoped(_ => new CloseSessionHandler());
         builder.AddYafJobs(jobs => jobs.AddHandlersFrom<JobsBuilderTests>());
         var once = builder.Services.Count;
 
         builder.AddYafJobs(jobs => jobs.AddHandlersFrom<JobsBuilderTests>());
 
         builder.Services.Count.Should().Be(once);
+        builder.Services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(CloseSessionHandler));
     }
 
     [Fact]
@@ -62,24 +66,27 @@ public sealed class JobsBuilderTests
         local.Should().BeOfType<JobSignal>().And.BeSameAs(provider.GetRequiredService<IJobSignal>());
     }
 
-    // The seam for a package that brings a job of its own (T56): a JobHandlerRegistration service, listed with the jobs of the assemblies.
+    // The seam for a package that brings a job of its own (T56): a JobHandlerRegistration service, listed beside the job the generated
+    // registry of this assembly lists (CloseSessionHandler, its one concrete job handler).
     [Fact]
     public async Task HandlerRegistrationInTheContainer_IsListedBesideTheAssemblys()
     {
         var builder = Builder();
         builder.Services.AddSingleton<IJobStore>(new InMemoryJobStore(TimeProvider.System));
-        builder.Services.AddSingleton(JobHandlerRegistration.Create<CloseSession, CloseSessionHandler>());
-        builder.Services.AddScoped(_ => new CloseSessionHandler());
+        builder.Services.AddSingleton(SampleJobs.Listed(new RemindSpeaker(SyntheticData.Email(1))));
         builder.AddYafJobs(jobs => jobs.AddHandlersFrom<JobsBuilderTests>());
         using var host = builder.Build();
         await host.StartAsync(Ct).ConfigureAwait(true);
 
         var registry = host.Services.GetRequiredService<JobRegistry>();
 
-        registry.Jobs.Select(job => job.Handler.HandlerType).Should().BeEquivalentTo(
-            AssemblysJobHandlers().Append(typeof(CloseSessionHandler)).Distinct());
-        registry.TryFind("tests.close-session", out var found).Should().BeTrue();
-        found!.Handler.HandlerType.Should().Be<CloseSessionHandler>();
+        registry.Jobs.ToDictionary(job => job.Type, job => job.Handler.HandlerType).Should().Equal(new Dictionary<Type, Type>
+        {
+            [typeof(CloseSession)] = typeof(CloseSessionHandler),
+            [typeof(RemindSpeaker)] = typeof(ListedHandler<RemindSpeaker>),
+        });
+        builder.Services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(CloseSessionHandler))
+            .Which.Lifetime.Should().Be(ServiceLifetime.Scoped);
         await host.StopAsync(Ct).ConfigureAwait(true);
     }
 
@@ -95,12 +102,6 @@ public sealed class JobsBuilderTests
 
         (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(true))
             .Which.Message.Should().Contain("jobs-registry").And.Contain(nameof(OpenDoor)).And.Contain("[SecretData]");
-    }
-
-    private static IEnumerable<Type> AssemblysJobHandlers()
-    {
-        var registry = typeof(JobsBuilderTests).Assembly.GetCustomAttribute<YafHandlersAttribute>()!.Registry;
-        return ((IHandlerRegistry)Activator.CreateInstance(registry)!).JobHandlers.Select(handler => handler.HandlerType);
     }
 
     private static HostApplicationBuilder Builder() =>
