@@ -233,3 +233,37 @@ YAF.Infrastructure.Cryptography.YafEncryptionServiceCollectionExtensions
 static YAF.Infrastructure.Cryptography.YafEncryptionServiceCollectionExtensions.AddYafEncryption(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 ~override YAF.Infrastructure.Messaging.Transports.Settlement.Equals(object obj) -> bool
 ~override YAF.Infrastructure.Messaging.Transports.Settlement.ToString() -> string
+YAF.Infrastructure.Jobs.Cron.CronJobOptions
+YAF.Infrastructure.Jobs.Cron.CronJobOptions.CronJobOptions() -> void
+YAF.Infrastructure.Jobs.Cron.CronJobOptions.Enabled.get -> bool
+YAF.Infrastructure.Jobs.Cron.CronJobOptions.Enabled.set -> void
+YAF.Infrastructure.Jobs.Cron.CronJobOptions.Schedule.get -> string?
+YAF.Infrastructure.Jobs.Cron.CronJobOptions.Schedule.set -> void
+YAF.Infrastructure.Jobs.Cron.CronOptions
+YAF.Infrastructure.Jobs.Cron.CronOptions.CatchUpWindow.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.Cron.CronOptions.CatchUpWindow.set -> void
+YAF.Infrastructure.Jobs.Cron.CronOptions.CronOptions() -> void
+YAF.Infrastructure.Jobs.Cron.CronOptions.Jobs.get -> System.Collections.Generic.IDictionary<string!, YAF.Infrastructure.Jobs.Cron.CronJobOptions!>!
+YAF.Infrastructure.Jobs.Cron.CronOptions.TickInterval.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.Cron.CronOptions.TickInterval.set -> void
+YAF.Infrastructure.Jobs.Cron.CronOptions.TimeZone.get -> string!
+YAF.Infrastructure.Jobs.Cron.CronOptions.TimeZone.set -> void
+YAF.Infrastructure.Jobs.JobQueueOptions
+YAF.Infrastructure.Jobs.JobQueueOptions.JobQueueOptions() -> void
+YAF.Infrastructure.Jobs.JobQueueOptions.MaxConcurrency.get -> int
+YAF.Infrastructure.Jobs.JobQueueOptions.MaxConcurrency.set -> void
+YAF.Infrastructure.Jobs.JobsOptions
+YAF.Infrastructure.Jobs.JobsOptions.BatchSize.get -> int
+YAF.Infrastructure.Jobs.JobsOptions.BatchSize.set -> void
+YAF.Infrastructure.Jobs.JobsOptions.ClaimDuration.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.JobsOptions.ClaimDuration.set -> void
+YAF.Infrastructure.Jobs.JobsOptions.JobsOptions() -> void
+YAF.Infrastructure.Jobs.JobsOptions.LagThreshold.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.JobsOptions.LagThreshold.set -> void
+YAF.Infrastructure.Jobs.JobsOptions.MaxAttempts.get -> int
+YAF.Infrastructure.Jobs.JobsOptions.MaxAttempts.set -> void
+YAF.Infrastructure.Jobs.JobsOptions.PollInterval.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.JobsOptions.PollInterval.set -> void
+YAF.Infrastructure.Jobs.JobsOptions.Queues.get -> System.Collections.Generic.IDictionary<string!, YAF.Infrastructure.Jobs.JobQueueOptions!>!
+YAF.Infrastructure.Jobs.JobsOptions.Retention.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.JobsOptions.Retention.set -> void

@@ -17,6 +17,11 @@ Auth:StepUp:RequiredAmr | list of string | [] | required
 Authorization:PrivilegeCache:Lifetime | TimeSpan | 00:01:00 | -
 Authorization:PrivilegeCache:MaxEntries | int | 10000 | -
 Authorization:PrivilegeCache:StaleOnError | TimeSpan | 00:00:30 | -
+Cron:CatchUpWindow | TimeSpan | 01:00:00 | reloadable
+Cron:Jobs:<name>:Enabled | bool | true | reloadable
+Cron:Jobs:<name>:Schedule | string | - | reloadable
+Cron:TickInterval | TimeSpan | 00:00:30 | reloadable
+Cron:TimeZone | string | UTC | reloadable
 Encryption:AllowEphemeralKey | bool | false | -
 Encryption:Current:<name> | string | - | -
 Encryption:KeyProvider | string | configuration | -
@@ -26,6 +31,13 @@ Http:ValidationStatusCode | int | 400 | -
 Http:ProblemDetails:TypeBaseUri | Uri | urn:yaf:error: | required
 Inbox:MaxDeliveries | int | 10 | -
 Inbox:Retention | TimeSpan | 14.00:00:00 | -
+Jobs:BatchSize | int | 20 | -
+Jobs:ClaimDuration | TimeSpan | 00:01:00 | -
+Jobs:LagThreshold | TimeSpan | 00:01:00 | -
+Jobs:MaxAttempts | int | 10 | -
+Jobs:PollInterval | TimeSpan | 00:00:02 | -
+Jobs:Queues:<name>:MaxConcurrency | int | 4 | -
+Jobs:Retention | TimeSpan | 3.00:00:00 | -
 Messaging:App | string | - | -
 Messaging:InMemory:MaxDeliveries | int | 5 | -
 Messaging:MaxConcurrency | int | 8 | -
