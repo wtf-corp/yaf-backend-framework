@@ -188,6 +188,56 @@ public sealed class JobRegistryGeneratorTests
             .WithMessage("*Probe.SendReminderHandler*Probe.RebuildAgenda*");
     }
 
+    [Fact]
+    public async Task JobHandlerAndCronJobTheRegistryCannotName_FailTheRegistrationNamingThem()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            [Job("catalog.send-reminder")]
+            public sealed record SendReminder(string SessionId) : IJob;
+            public static class Hidden
+            {
+                private sealed class SendReminderHandler : IJobHandler<SendReminder>
+                {
+                    public ValueTask<Result> HandleAsync(SendReminder job, JobContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+                [CronJob("catalog.rebuild-agenda", DefaultSchedule = "0 0 * * *")]
+                private sealed class RebuildAgenda : ICronJob
+                {
+                    public ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        var registry = Registry(result);
+        registry.JobHandlers.Should().BeEmpty();
+        registry.CronJobs.Should().BeEmpty();
+        registry.Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>()
+            .WithMessage("*Probe.Hidden.SendReminderHandler*Probe.Hidden.RebuildAgenda*");
+    }
+
+    [Fact]
+    public async Task CronJobWithABlankName_FailsTheRegistrationNamingIt()
+    {
+        const string source = Usings + """
+            namespace Probe;
+            [CronJob(" ")]
+            internal sealed class RebuildAgenda : ICronJob
+            {
+                public ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+        Registry(result).Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>()
+            .WithMessage("*Probe.RebuildAgenda*");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) => GeneratorHarness.RunAsync(source, [new HandlerRegistryGenerator()]);
 
     private static Type Type(HarnessResult result, string name) => result.Assembly!.GetType(name, throwOnError: true)!;

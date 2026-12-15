@@ -13,11 +13,12 @@ namespace YAF.Analyzers.Handlers;
 /// the runtime type of a request, stream query or domain event to the <c>IRequestRunner</c> call with its static types. Every integration
 /// event handler is registered as a scoped service of its own type and listed once per event type it handles, with its consumer name
 /// (<c>[Consumer]</c>, or its type name; 06 §4) and a typed invoker. So is every job handler, once per job type it runs, and every cron
-/// job, with the name and default schedule of its <c>[CronJob]</c> (07 §1, §3); a cron job without it, which has no name, is refused like
-/// a struct. Whether a job type has <c>[Job]</c>, and whether it has one handler, the registry of the jobs checks at startup. A type the
+/// job, with the name and default schedule of its <c>[CronJob]</c> (07 §1, §3); a cron job without it, or with a blank name, has no name
+/// and is refused like a struct. Whether a job type has <c>[Job]</c>, and whether it has one handler, the registry of the jobs checks at startup. A type the
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
 /// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
-/// domain or integration event handler of an event the registry can name, and a handler or validator that is a struct (which <c>AddScoped</c> refuses):
+/// domain or integration event handler of an event the registry can name, a job handler of a job it can name, a cron job, and a handler,
+/// validator or cron job that is a struct (which <c>AddScoped</c> refuses):
 /// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
 /// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
 /// file-local, the registry is reached only through the attribute and is invisible to every other assembly, so that a friend assembly with
@@ -53,12 +54,14 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         if (!RegistryNaming.CanName(type, compilation))
         {
             // Not registrable; a validator is kept by name, so that Emit can refuse a handled request that would run without it, and an
-            // event handler (not itself generic) of an event the registry can name, so that Emit refuses it instead of leaving it out.
+            // event handler or job handler (not itself generic) of an event or job the registry can name, and a cron job (not itself
+            // generic), so that Emit refuses it instead of leaving it out.
             return type.AllInterfaces.Select(contract => Contract(contract) switch
                 {
                     "YAF.Application.Validation.IValidator`1" =>
                         new Entry(Kind.Unnamed, type.ToDisplayString(), contract.TypeArguments[0].ToDisplayString(s_typeFormat), null, 0),
                     "YAF.Application.IDomainEventHandler`1" or "YAF.Application.Messaging.IIntegrationEventHandler`1"
+                        or "YAF.Application.Jobs.IJobHandler`1" or "YAF.Application.Scheduling.ICronJob"
                         when !type.IsGenericType && RegistryNaming.CanNameAll(contract.TypeArguments, compilation) =>
                         new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0),
                     _ => null,
@@ -123,12 +126,13 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             .Select(attribute => attribute.ConstructorArguments.FirstOrDefault().Value as string)
             .FirstOrDefault() ?? type.Name;
 
-    // The name and default schedule in [CronJob] on the cron job itself (the attribute is not inherited); without it the cron job has no name.
+    // The name and default schedule in [CronJob] on the cron job itself (the attribute is not inherited); without it, or with a blank name,
+    // the cron job has no name.
     private static Entry CronJob(INamedTypeSymbol type, string name)
     {
         var attribute = type.GetAttributes()
             .FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == "YAF.Application.Scheduling.CronJobAttribute");
-        if (attribute?.ConstructorArguments.FirstOrDefault().Value is not string cronName)
+        if (attribute?.ConstructorArguments.FirstOrDefault().Value is not string cronName || string.IsNullOrWhiteSpace(cronName))
         {
             return new Entry(Kind.UnnamedCronJob, type.ToDisplayString(), string.Empty, null, 0);
         }
@@ -201,9 +205,9 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         var refusals = new[]
             {
                 Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
-                Refusal("name these event handlers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
+                Refusal("name these event handlers, job handlers or cron jobs, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
                 Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
-                Refusal("name these cron jobs, which have no [CronJob]", unnamedCronJobs, "carry [CronJob(name)]"),
+                Refusal("name these cron jobs, which have no [CronJob] with a name", unnamedCronJobs, "carry [CronJob(name)]"),
             }
             .Where(refusal => refusal is not null).ToList();
         if (refusals.Count > 0)
@@ -321,7 +325,8 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         // A validator the registry cannot name: Type is its name for the message, Target the request it validates.
         Unnamed,
 
-        // An event handler the registry cannot name, and a handler or validator that is a struct: Type is its name for the message.
+        // An event handler, job handler or cron job the registry cannot name, and a handler, validator or cron job that is a struct: Type is
+        // its name for the message.
         UnnamedEventHandler,
         StructHandler,
 
