@@ -144,6 +144,22 @@ public sealed class JobSchedulerTests : IDisposable
         _store.Rows.Should().ContainSingle().Which.Job.CorrelationId.Should().Be(context.CorrelationId);
     }
 
+    [Fact]
+    public async Task ScheduleDetachedAsync_WithoutATenant_Throws()
+    {
+        var scheduler = Scheduler(FakeExecutionContext.ForSystem("cron:tests", s_tenant).WithoutTenant());
+        var ct = TestContext.Current.CancellationToken;
+
+        await using (await _scope!.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync("schedule maintenance", ct).ConfigureAwait(true))
+        {
+            var schedule = () => scheduler.ScheduleDetachedAsync(s_job, new JobOptions(Queue: "maintenance"), ct).AsTask();
+
+            (await schedule.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(true)).Which.Message.Should().Contain("use Schedule");
+        }
+
+        (_store.Rows.Count, _committed.Count).Should().Be((0, 0));
+    }
+
     // The clock does not move: Guid.CreateVersion7 alone would order the two ids at random.
     [Fact]
     public void Ids_OfOneScope_SortInScheduleOrder()

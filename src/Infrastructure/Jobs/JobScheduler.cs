@@ -26,27 +26,28 @@ internal sealed class JobScheduler(
     public void Schedule<T>(T job, JobOptions? options = null)
         where T : IJob => store.TryAdd(Row(job, options));
 
-    // The row is made here, in the caller's context, and written in a scope and unit of work of its own, which begin with that context. The
-    // work raises no domain event, so the unit of work fails only by throwing.
+    // The row is made in the caller's context and written in a scope and unit of work of their own, which begin with that context; the work
+    // raises no domain event, so the unit of work fails only by throwing. That scope has no elevation, so a row without a tenant is refused (Q2).
     public async ValueTask ScheduleDetachedAsync<T>(T job, JobOptions? options, CancellationToken ct)
         where T : IJob
     {
         var row = Row(job, options);
+        if (row.Tenant is null)
+        {
+            throw new InvalidOperationException($"Job {row.Name} has no tenant and cannot be scheduled detached: use Schedule inside the elevation's unit of work.");
+        }
+
         var context = accessor.Current;
         var scope = scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
             using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(
-                new ExecutionContextSeed(context.TenantId, context.Actor, context.Initiator, context.CorrelationId, context.Origin)
-                {
-                    AdditionalTenants = context.AdditionalTenants,
-                }))
+                new ExecutionContextSeed(context.TenantId, context.Actor, context.Initiator, context.CorrelationId, context.Origin) { AdditionalTenants = context.AdditionalTenants }))
             {
-                var detachedStore = scope.ServiceProvider.GetRequiredService<IJobStore>();
                 await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteAsync(
                     _ =>
                     {
-                        detachedStore.TryAdd(row);
+                        scope.ServiceProvider.GetRequiredService<IJobStore>().TryAdd(row);
                         return ValueTask.FromResult(Result.Success());
                     },
                     ct).ConfigureAwait(false);
