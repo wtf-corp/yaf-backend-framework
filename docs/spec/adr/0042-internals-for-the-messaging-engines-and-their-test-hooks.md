@@ -1,6 +1,6 @@
 # ADR-0042 — Internals for the messaging engines and their test hooks
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0041, its allow-list (decision 2), which this ADR extends by two rows; the rest of 0041 stands

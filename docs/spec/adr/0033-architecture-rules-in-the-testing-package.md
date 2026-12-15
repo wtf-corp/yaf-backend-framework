@@ -1,6 +1,6 @@
 # ADR-0033 — ArchUnitNET as a dependency of YAF.Testing
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-11
 > **Deciders** maintainers
 > **Supersedes** in part: 0003, the row `YAF.Testing` of its allow-list for core packages

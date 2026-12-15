@@ -1,6 +1,6 @@
 # ADR-0045 — Test brokers from Testcontainers, Aspire for the sample's AppHost
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 

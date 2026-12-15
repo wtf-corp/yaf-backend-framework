@@ -1,6 +1,6 @@
 # ADR-0044 — The RabbitMQ client in the RabbitMQ adapter
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 

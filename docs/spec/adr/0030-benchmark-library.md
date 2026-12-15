@@ -1,6 +1,6 @@
 # ADR-0030 — BenchmarkDotNet as the benchmark library
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-11
 > **Deciders** maintainers
 

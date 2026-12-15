@@ -1,6 +1,6 @@
 # ADR-0035 — JWT bearer authentication in the HTTP package
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0003, the row `YAF.Http` of its allow-list for core packages, which this ADR extends

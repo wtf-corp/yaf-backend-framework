@@ -1,6 +1,6 @@
 # ADR-0036 — Tenant settings before a save travel in a command of their own
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0010, item 2 of "Two-layer tenant isolation", for a transaction whose first command is a save; the rest of the item stands

@@ -1,6 +1,6 @@
 # ADR-0046 — Messaging topology, outbox wake-up and claim check for the first release
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0012 decision 9 (the default topology mode), decision 4 (the connection the relay listens on) and decision 10 (when the claim check ships)

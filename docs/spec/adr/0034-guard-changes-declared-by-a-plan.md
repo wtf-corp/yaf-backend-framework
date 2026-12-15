@@ -1,6 +1,6 @@
 # ADR-0034 — Guard changes declared by a merged plan
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-11
 > **Deciders** maintainers
 > **Supersedes** in part: 0029 §4 (the tier of declared guard changes), §7 (the `factory/guards` row) and its Enforcement row on `CODEOWNERS`; 0026 rule 3 and its Enforcement rows on the `guard-change` label and on `CODEOWNERS` for analyzer configuration; 0023 "What counts as approval" (the weakened-guard row) and the guard-file code-owner row of its Enforcement; 0027 the guard-file code-owner row of its Enforcement; 0025 (the seven keys of the `factory:delta` block and the reasons a plan is flagged). Amends, in the same pull request, `spec/17-ci-release-docs.md` §2.2 (`factory/guards`, `factory/plan-gate`, the sensitive paths) and §6 (`CODEOWNERS`), and `spec/18-build-plan.md` rules 3 and 10

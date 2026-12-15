@@ -1,6 +1,6 @@
 # ADR-0038 — Options are bound at run time inside the registration helper
 
-> **Status** Proposed
+> **Status** Accepted
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** in part: 0017, decision 2, its sentence "Binding uses the configuration binding generator"; the rest of decision 2 stands
