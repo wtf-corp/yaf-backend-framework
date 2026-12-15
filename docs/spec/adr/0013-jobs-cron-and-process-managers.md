@@ -1,6 +1,6 @@
 # ADR-0013 — Jobs, cron and process managers
 
-> **Status** Accepted · **Date** 2026-11 · **Deciders** maintainers
+> **Status** Accepted; the direct connection of "Heartbeats", the tenant of a job row and the hold of a deduplication key superseded in part by ADR-0047 · **Date** 2026-11 · **Deciders** maintainers
 
 ## Context
 

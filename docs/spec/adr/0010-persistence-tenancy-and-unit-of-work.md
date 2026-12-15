@@ -1,6 +1,6 @@
 # ADR-0010 — Persistence, tenancy and the unit of work
 
-> **Status** Accepted; isolation item 2 amended by ADR-0036
+> **Status** Accepted; isolation item 2 amended by ADR-0036; the tenant filter, the framework tables and `[SharedAcrossTenants]` superseded in part by ADR-0047, for `yaf_jobs` alone
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 

@@ -16,7 +16,7 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0037](0037-diagnostics-middleware-in-the-http-package.md) | `Microsoft.AspNetCore.Diagnostics.Middleware` as a dependency of `YAF.Http`, for HTTP logging redaction and per-request log buffering; extends the row `YAF.Http` of 0003; guidance superseded in part by 0039 |
 | [0039](0039-experimental-diagnostics-apis-in-the-http-package.md) | Experimental diagnostics APIs (`EXTEXP0013`, `EXTEXP0003`) suppressed in `YAF.Http` and its tests only; supersedes in part the guidance of 0037 |
 | [0040](0040-microsoft-gen-logging-replaces-the-logging-generator.md) | `Microsoft.Gen.Logging` from `Microsoft.Extensions.Telemetry.Abstractions` replaces the `[LoggerMessage]` generator in every project that references `YAF.Http` or `YAF.Application`, apps included |
-| [0004](0004-security-by-design.md) | **Security by design** |
+| [0004](0004-security-by-design.md) | **Security by design** (the guidance on the tenant memento interface superseded in part by 0047, for `yaf_jobs` alone) |
 | [0005](0005-compliance-by-design.md) | **Compliance by design** |
 | [0006](0006-repository-structure-and-packaging.md) | Repository structure and NuGet packaging (`InternalsVisibleTo` rule superseded by 0041; the AWS adapter packages superseded in part by 0043) |
 | [0041](0041-internals-visible-to-allow-list.md) | `InternalsVisibleTo` names the package's own test project or a grant on an explicit allow-list; supersedes the `InternalsVisibleTo` rule of 0006; allow-list extended by 0042 |
@@ -30,14 +30,15 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 | [0008](0008-results-and-error-catalogue.md) | Own result type and approved error catalogue (superseded by 0031) |
 | [0031](0031-results-and-error-catalogue-revised.md) | Own result type and approved error catalogue, revised for M1: `[Union]` on `Result<T>` only, factories without a code parameter, `YAF3004` |
 | [0009](0009-application-pipeline-and-dispatcher.md) | Application pipeline and own dispatcher behind YAF's request contracts |
-| [0010](0010-persistence-tenancy-and-unit-of-work.md) | Persistence, tenancy and unit of work |
+| [0010](0010-persistence-tenancy-and-unit-of-work.md) | Persistence, tenancy and unit of work (the tenant filter, the framework tables and `[SharedAcrossTenants]` superseded in part by 0047, for `yaf_jobs` alone) |
 | [0036](0036-tenant-settings-before-a-save.md) | Tenant settings before a save travel in a command of their own; amends item 2 of the tenant isolation of 0010 |
 | [0011](0011-data-protection-at-rest.md) | Data protection at rest (the AWS KMS adapter in 1.0 superseded in part by 0043) |
 | [0012](0012-messaging-outbox-inbox-and-transports.md) | Messaging: outbox, inbox, CloudEvents, pluggable transports (decision 11 superseded in part by 0043; decisions 4, 9 and 10 in part by 0046) |
 | [0043](0043-aws-adapters-after-the-first-release.md) | The first release ships the in-memory and RabbitMQ transports; the AWS adapters (`YAF.Messaging.AwsSqs`, `YAF.Storage.AwsS3`, `YAF.Cryptography.AwsKms`, `YAF.Persistence.EfCore.PostgreSql.AwsRds`) and LocalStack come after 1.0; supersedes in part 0012 decision 11 and the AWS parts of 0003, 0006, 0011, 0018 and 0019 |
 | [0044](0044-rabbitmq-client-in-the-rabbitmq-adapter.md) | `RabbitMQ.Client` as a dependency of `YAF.Messaging.RabbitMq` only, the vendor's client directly, with no messaging library over it; supersedes nothing |
 | [0046](0046-topology-wake-up-and-claim-check-for-the-first-release.md) | `Messaging:Topology` defaults to `Provision` in every environment; the relay listens for `NOTIFY` only on `ConnectionStrings:<name>-direct`; the claim check comes after 1.0 with the first object store; supersedes in part 0012 decisions 4, 9 and 10 |
-| [0013](0013-jobs-cron-and-process-managers.md) | Jobs, cron and process managers |
+| [0013](0013-jobs-cron-and-process-managers.md) | Jobs, cron and process managers (the direct connection, the tenant of a job row and deduplication superseded in part by 0047) |
+| [0047](0047-background-work-direct-connection-and-jobs-without-a-tenant.md) | The job runners listen and `ISingletonWorker` takes its session lock only on `ConnectionStrings:<name>-direct`, polling and a lease row otherwise; a job row may have no tenant, is reachable only inside an elevation and is settled outside its handler's transaction; a deduplication key holds while a job is pending or running; supersedes in part 0013, and for `yaf_jobs` alone 0010 and 0004 |
 | [0014](0014-http-adapters.md) | HTTP adapters: minimal APIs and controllers (FastEndpoints later) |
 | [0015](0015-identity-authentication-and-authorization.md) | Identity, authentication and authorization |
 | [0016](0016-observability.md) | Observability |
