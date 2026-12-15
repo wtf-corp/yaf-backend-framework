@@ -833,3 +833,16 @@ YAF.Application.Registration.ProcessManagerRegistration.StartMessageTypes.get ->
 YAF.Application.Registration.ProcessManagerRegistration.StateType.get -> System.Type!
 YAF.Application.Registration.ProcessManagerRegistration.TimeoutTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 static YAF.Application.Registration.ProcessManagerRegistration.Create<TProcess, TState>(string! name) -> YAF.Application.Registration.ProcessManagerRegistration!
+YAF.Application.Scheduling.QuietHours
+YAF.Application.Scheduling.QuietHours.NotBefore() -> System.DateTimeOffset
+YAF.Application.Scheduling.QuietHours.NotBefore(System.DateTimeOffset at) -> System.DateTimeOffset
+YAF.Application.Scheduling.QuietHours.QuietHours(Microsoft.Extensions.Options.IOptions<YAF.Application.Scheduling.QuietHoursOptions!>! options, System.TimeProvider! time) -> void
+YAF.Application.Scheduling.QuietHoursOptions
+YAF.Application.Scheduling.QuietHoursOptions.End.get -> System.TimeOnly?
+YAF.Application.Scheduling.QuietHoursOptions.End.set -> void
+YAF.Application.Scheduling.QuietHoursOptions.QuietHoursOptions() -> void
+YAF.Application.Scheduling.QuietHoursOptions.Start.get -> System.TimeOnly?
+YAF.Application.Scheduling.QuietHoursOptions.Start.set -> void
+YAF.Application.Scheduling.QuietHoursOptions.TimeZone.get -> string?
+YAF.Application.Scheduling.QuietHoursOptions.TimeZone.set -> void
+YAF.Application.YafApplicationBuilder.AddQuietHours() -> YAF.Application.YafApplicationBuilder!

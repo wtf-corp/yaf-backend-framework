@@ -1,9 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Authorization;
+using YAF.Application.Configuration;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
+using YAF.Application.Scheduling;
 
 namespace YAF.Application;
 
@@ -52,6 +55,26 @@ public sealed class YafApplicationBuilder
         where TCatalog : ICapabilityCatalog
     {
         _capabilities.Add(typeof(TCatalog));
+        return this;
+    }
+
+    /// <summary>
+    /// Registers <see cref="QuietHours"/> as a singleton over the host's <see cref="TimeProvider"/>, with <see cref="QuietHoursOptions"/>
+    /// bound from the section <c>QuietHours</c> and validated at startup (<c>07</c> §2). Calling it again registers nothing twice.
+    /// </summary>
+    /// <returns>This builder.</returns>
+    /// <remarks>The section has no defaults: a missing start, end or time zone, or a zone the host does not know, fails startup naming the key.</remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// builder.Services.AddYafApplication(app => app
+    ///     .AddHandlersFrom&lt;SendSessionReminder&gt;()
+    ///     .AddQuietHours());
+    /// </code>
+    /// </example>
+    public YafApplicationBuilder AddQuietHours()
+    {
+        _services.AddYafOptions<QuietHoursOptions>("QuietHours");
+        _services.TryAddSingleton<QuietHours>();
         return this;
     }
 

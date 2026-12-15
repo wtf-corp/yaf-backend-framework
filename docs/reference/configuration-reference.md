@@ -179,6 +179,16 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 |---|---|---|---|---|---|---|
 | `Persistence:DisableRowLevelSecurity` | bool | `false` | yes | no | no | Gets or sets whether the database may serve tenant-owned tables without row-level security (key `Persistence:DisableRowLevelSecurity`). `false` by default. When `true`, the migrator reports a tenant-owned table whose row-level security is not enabled, not forced or without the policy `yaf_tenant` as a warning instead of refusing to finish. Nothing else changes: the tenant settings are still sent, existing policies keep filtering and the query filters stay. |
 
+## `QuietHours`
+
+`YAF.Application.Scheduling.QuietHoursOptions` in `YAF.Application`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `QuietHours:End` | TimeOnly? | - | yes | no | no | Gets or sets the local time the window ends at, exclusive (key `QuietHours:End`), such as `07:00`. Required. |
+| `QuietHours:Start` | TimeOnly? | - | yes | no | no | Gets or sets the local time the window starts at, inclusive (key `QuietHours:Start`), such as `22:00`. Required. |
+| `QuietHours:TimeZone` | string | - | yes | no | no | Gets or sets the IANA time zone of `Start` and `End` (key `QuietHours:TimeZone`), such as `Europe/Berlin`. Required, and a zone the host knows. |
+
 ## `Redaction:Hmac`
 
 `YAF.Infrastructure.Redaction.RedactionOptions` in `YAF.Infrastructure`, fixed at startup.
