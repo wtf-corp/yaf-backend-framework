@@ -3,7 +3,7 @@
 > **Status** Proposed
 > **Date** 2026-12
 > **Deciders** maintainers
-> **Supersedes** in part: 0013, in three points: the connection on which the job runners listen and `ISingletonWorker` takes its session lock ("Heartbeats"), the tenant of a job row ("Jobs"), and how long a deduplication key holds ("Jobs")
+> **Supersedes** in part: 0013, in three points: the connection on which the job runners listen and `ISingletonWorker` takes its session lock ("Heartbeats"), the tenant of a job row ("Jobs"), and how long a deduplication key holds ("Jobs"); 0010, for `yaf_jobs` alone: the tenant filter of "Two-layer tenant isolation" item 1, the framework-tables paragraph, the meaning of `[SharedAcrossTenants]` and the table's coverage by the isolation checks; 0004, for `yaf_jobs` alone: the guidance that a new table for tenant data implements the tenant memento interface
 
 ## Context
 
@@ -11,7 +11,7 @@ ADR-0013 decided jobs, cron and process managers before their milestone, M8, was
 
 **The direct connection.** ADR-0013 ("Heartbeats") puts the singleton guard's session advisory lock, and the runners' `LISTEN/NOTIFY` wake-up, on a session-mode connection: `ConnectionStrings:<name>-direct` when the main connection goes through a transaction-mode pooler, otherwise, by implication, the main connection. ADR-0046 decision 2 found that a pooler cannot be detected from a connection string, and that a `LISTEN` through one loses its notifications without an error; it sent the outbox relay to the direct string only and left the runners and `ISingletonWorker` to M8 (decision 4).
 
-**Jobs without a tenant.** ADR-0013 says `yaf_jobs` carries `tenant_id` and is under row-level security, and that a job runs in the tenant it was scheduled in. A cron occurrence is a `yaf_jobs` row of queue `cron`, and a cron job has no tenant; `ExecutionContextSeed` takes no empty tenant id. The policy `yaf_tenant` matches a null tenant to no tenant, so a row without a tenant is invisible to every scope that has not elevated.
+**Jobs without a tenant.** ADR-0013 says `yaf_jobs` carries `tenant_id` and is under row-level security, and that a job runs in the tenant it was scheduled in. A cron occurrence is a `yaf_jobs` row of queue `cron`, and a cron job has no tenant; `ExecutionContextSeed` takes no empty tenant id. The policy `yaf_tenant` matches a null tenant to no tenant, so a row without a tenant is invisible to every scope that has not elevated. Such a row cannot be a tenant-owned entity, which breaks with two more accepted records for this one table: ADR-0010 filters every tenant-owned entity by the current tenant (item 1 of "Two-layer tenant isolation"), lists `yaf_jobs` with `yaf_outbox` and `yaf_inbox` among the framework tables that carry a tenant id, and reserves `[SharedAcrossTenants]` for tenant-less tables; ADR-0004's guidance says a new table for tenant data implements the tenant memento interface.
 
 **Deduplication.** ADR-0013 says `DeduplicationKey` "suppresses a pending duplicate", and `spec/07-jobs-and-scheduling.md` §1 indexes the key over pending rows. Then a second job with the key can be scheduled while the first runs, and the first can no longer return to `pending` after a failure, a `Retry` or a release at stop: the index refuses it. `yaf.reencrypt` is such a job.
 
@@ -45,7 +45,7 @@ ADR-0013 decided jobs, cron and process managers before their milestone, M8, was
 1. **The direct connection.** The job runners listen for `NOTIFY yaf_jobs`, and `ISingletonWorker` takes its session advisory lock, only on `ConnectionStrings:<name>-direct`, never on the main connection string, whether or not a pooler is in front of it. Without the direct string the runners poll and the singleton guard is a lease row in `yaf_leases`.
 2. **A job row may have no tenant.** `tenant_id` of `yaf_jobs` is nullable. Such a row is read and written only inside an elevation: the cron trigger and the runner have one, and application code schedules a job without a tenant only inside an elevation it opened itself; otherwise the scheduler refuses. The runner settles a job without a tenant from its standing scope after the handler's unit of work has committed, not in it. A job with a tenant is still completed in its handler's unit of work. The row cannot be an `ITenantOwnedMemento`: `yaf_jobs` is marked `[SharedAcrossTenants]`, keeps the policy `yaf_tenant`, and the job stores' own tenant predicate takes the place of the tenant filter of `spec/05-persistence.md` §4.
 3. **Deduplication.** A deduplication key is held while a job with it is pending or running, and the unique index covers both states. A requeue against an open key is refused with `core.jobs.duplicate_open`.
-4. **Superseded in part:** ADR-0013, only as items 1–3 say. The rest of ADR-0013 stands. ADR-0010 ("Connection pooling") and ADR-0046 are unchanged.
+4. **Superseded in part:** ADR-0013, only as items 1–3 say. ADR-0010, for `yaf_jobs` alone, as item 2 says: the table has no tenant filter but the stores' predicate, `[SharedAcrossTenants]` marks it though it holds tenants' rows, and the migrator's isolation check and `RowLevelSecurityAssert` do not cover it. ADR-0004's guidance on the tenant memento interface, for `yaf_jobs` alone. The rest of ADR-0013, ADR-0010 and ADR-0004 stands; ADR-0010 ("Connection pooling") and ADR-0046 are unchanged.
 
 ## Consequences
 
@@ -58,7 +58,7 @@ ADR-0013 decided jobs, cron and process managers before their milestone, M8, was
 ## Enforcement
 
 - Direct connection: the tests of plan 0032's T46 (with the direct string a commit wakes another instance; without it the runner polls and says so) and T54 (the session lock on the direct string, the lease otherwise); the singleton worker's acceptance in lock mode and in lease mode (T63).
-- Jobs without a tenant: the scheduler refuses a job without a tenant outside an elevation (T20); the runner settles it after the handler's commit and a second run is tested (T25); a job row of another tenant is invisible without the elevation (T39, T42).
+- Jobs without a tenant: the scheduler refuses a job without a tenant outside an elevation (T20); the runner completes it (T25, `JobWithoutATenant_IsCompletedByTheRunner`), and a killed runner's job is run by another (T25, `ExpiredClaimOfAKilledRunner_IsRunByAnother`); no test covers a crash between the handler's commit and the settle; a job row of another tenant is invisible without the elevation (T39, T42); the stores' tenant predicate holds without the policy (T41, T47, T48, the `WithoutThePolicy_…` tests).
 - Deduplication: the stores' tests that a key suppresses a duplicate while one is pending or running, that a keyed job that fails, retries or is released returns to pending, and that a requeue against an open key is refused (T25, T40, T41, T48).
 - The policy on an app's own `yaf_jobs` is not enforced by any check; it is left to the app and to review.
 
@@ -74,6 +74,7 @@ ADR-0013 decided jobs, cron and process managers before their milestone, M8, was
 
 - ADR-0013 — jobs, cron and process managers; superseded in part
 - ADR-0046 — the relay's wake-up on the direct connection (decision 2), which left this to M8 (decision 4)
-- ADR-0010 ("Connection pooling"), ADR-0004 (fail closed)
+- ADR-0010 — tenant isolation, for `yaf_jobs` superseded in part (item 2); "Connection pooling" unchanged
+- ADR-0004 — the guidance on the tenant memento interface, for `yaf_jobs` superseded in part; fail closed
 - `spec/07-jobs-and-scheduling.md` §1, §1.1, §4; `spec/05-persistence.md` §4, §10, §11 "Pooling"
 - `specs/0032-jobs-cron-processes/plan.md` — Q2, Q3, deviations 2, 3 and 10, decision log

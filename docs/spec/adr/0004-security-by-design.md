@@ -1,6 +1,6 @@
 # ADR-0004 — Security by design
 
-> **Status** Accepted
+> **Status** Accepted; the guidance on the tenant memento interface superseded in part by ADR-0047, for `yaf_jobs` alone
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 
