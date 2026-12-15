@@ -128,6 +128,18 @@ public sealed class EntryPointPipelineTests
         result.ShouldFailWith(ApplicationErrors.RequestTimeout);
     }
 
+    // A job row's timeout (07 §1, JobOptions.Timeout): shorter than the handler type's 5 seconds here.
+    [Fact]
+    public async Task Limit_OverridesTheHandlersTimeout()
+    {
+        var pending = Pipeline().RunAsync(
+            new SessionChanged("Keynote"), typeof(SlowHandler), TimeSpan.FromSeconds(2), WaitForCancellation, TestContext.Current.CancellationToken);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        var result = await pending.ConfigureAwait(true);
+
+        result.ShouldFailWith(ApplicationErrors.RequestTimeout);
+    }
+
     [Fact]
     public async Task CallersCancellation_Passes()
     {

@@ -19,7 +19,8 @@ namespace YAF.Application.Pipeline;
 /// of 2026-11-28).
 /// </para>
 /// <para>
-/// The limit is the <see cref="TimeoutAttribute"/> on the handler type, or <see cref="PipelineOptions.DefaultTimeout"/>; when it, not the
+/// The limit is the one the caller passes, such as a job row's, else the <see cref="TimeoutAttribute"/> on the handler type, else
+/// <see cref="PipelineOptions.DefaultTimeout"/>; when it, not the
 /// caller, cancels the work, the work fails with <see cref="ApplicationErrors.RequestTimeout"/>. A payload with a string the input guard
 /// refuses fails with one <see cref="InputErrors.InvalidCharacters"/> per string and the work does not run; the payload is never changed.
 /// </para>
@@ -50,15 +51,27 @@ internal sealed class EntryPointPipeline
     /// <param name="work">The handler's work, run inside the unit of work.</param>
     /// <param name="ct">The caller's cancellation; it passes unchanged.</param>
     /// <returns>The result of the work, or the failure of a step.</returns>
+    public ValueTask<Result> RunAsync(
+        object payload, Type handlerType, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct) =>
+        RunAsync(payload, handlerType, null, work, ct);
+
+    /// <summary>Runs <paramref name="work"/> for <paramref name="payload"/> through the pipeline, within <paramref name="limit"/>.</summary>
+    /// <param name="payload">The message or job payload whose strings the input guard reads; it is not changed.</param>
+    /// <param name="handlerType">The handler's type, whose <see cref="TimeoutAttribute"/> sets the limit when <paramref name="limit"/> is
+    /// <see langword="null"/>.</param>
+    /// <param name="limit">The limit that overrides the handler's, such as a job row's; <see langword="null"/> for the handler's.</param>
+    /// <param name="work">The handler's work, run inside the unit of work.</param>
+    /// <param name="ct">The caller's cancellation; it passes unchanged.</param>
+    /// <returns>The result of the work, or the failure of a step.</returns>
     public async ValueTask<Result> RunAsync(
-        object payload, Type handlerType, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
+        object payload, Type handlerType, TimeSpan? limit, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(handlerType);
         ArgumentNullException.ThrowIfNull(work);
         try
         {
-            return await RunWithinLimitAsync(payload, handlerType, work, ct).ConfigureAwait(false);
+            return await RunWithinLimitAsync(payload, handlerType, limit, work, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -75,15 +88,15 @@ internal sealed class EntryPointPipeline
     }
 
     private async ValueTask<Result> RunWithinLimitAsync(
-        object payload, Type handlerType, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
+        object payload, Type handlerType, TimeSpan? limit, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
     {
         var marked = handlerType.GetCustomAttribute<TimeoutAttribute>(inherit: false);
-        if ((marked is null ? _defaultTimeout : TimeSpan.FromSeconds(marked.Seconds)) is not { } limit)
+        if ((limit ?? (marked is null ? _defaultTimeout : TimeSpan.FromSeconds(marked.Seconds))) is not { } within)
         {
             return await GuardThenRunAsync(payload, work, ct).ConfigureAwait(false);
         }
 
-        using var timeout = new CancellationTokenSource(limit, _timeProvider);
+        using var timeout = new CancellationTokenSource(within, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         try
         {
