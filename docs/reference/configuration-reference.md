@@ -61,6 +61,18 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 | `Authorization:PrivilegeCache:MaxEntries` | int | `10000` | no | no | no | Gets or sets how many principal and tenant pairs the cache holds (key `Authorization:PrivilegeCache:MaxEntries`). When it is full, the oldest entry goes. The default is 10 000; a value that is not a whole number of at least 1 fails startup. |
 | `Authorization:PrivilegeCache:StaleOnError` | TimeSpan | `00:00:30` | no | no | no | Gets or sets how long after `Lifetime` cached grants still answer while the `IPrivilegeSource` fails (key `Authorization:PrivilegeCache:StaleOnError`). Beyond it a failed lookup denies. The default is 30 seconds; a value that is not a time span of zero or more fails startup. |
 
+## `Cron`
+
+`YAF.Infrastructure.Jobs.Cron.CronOptions` in `YAF.Infrastructure`, reloadable.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Cron:CatchUpWindow` | TimeSpan | `01:00:00` | no | no | yes | Gets or sets how far back a missed occurrence is still triggered; older ones are recorded as skipped (key `Cron:CatchUpWindow`). The default is 1 hour; at least `Cron:TickInterval`. |
+| `Cron:Jobs:<name>:Enabled` | bool | `true` | no | no | yes | Gets or sets whether the job is triggered (key `Cron:Jobs:<name>:Enabled`). The default is `true`. |
+| `Cron:Jobs:<name>:Schedule` | string | - | no | no | yes | Gets or sets the cron expression, five or six fields (key `Cron:Jobs:<name>:Schedule`, or the value of `Cron:Jobs:<name>`). The default is none: the job's default schedule. |
+| `Cron:TickInterval` | TimeSpan | `00:00:30` | no | no | yes | Gets or sets how often each instance looks for due occurrences (key `Cron:TickInterval`). The default is 30 seconds; a positive time span of at most 49.17:02:47. |
+| `Cron:TimeZone` | string | `UTC` | no | no | yes | Gets or sets the IANA time zone the schedules are read in (key `Cron:TimeZone`). The default is `UTC`; a zone the host knows. |
+
 ## `Encryption`
 
 `YAF.Infrastructure.Cryptography.EncryptionOptions` in `YAF.Infrastructure`, fixed at startup.
@@ -97,6 +109,20 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 |---|---|---|---|---|---|---|
 | `Inbox:MaxDeliveries` | int | `10` | no | no | no | Gets or sets after how many deliveries a message is dead-lettered in the database, on a transport without dead letters of its own (key `Inbox:MaxDeliveries`). The default is 10; at least 1. |
 | `Inbox:Retention` | TimeSpan | `14.00:00:00` | no | no | no | Gets or sets how long the record of a handled message is kept (key `Inbox:Retention`); longer than the broker's longest redelivery horizon. The default is 14 days; a positive time span. |
+
+## `Jobs`
+
+`YAF.Infrastructure.Jobs.JobsOptions` in `YAF.Infrastructure`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Jobs:BatchSize` | int | `20` | no | no | no | Gets or sets how many due jobs a runner claims at a time (key `Jobs:BatchSize`). The default is 20; at least 1. |
+| `Jobs:ClaimDuration` | TimeSpan | `00:01:00` | no | no | no | Gets or sets how long a runner holds a job it claimed before another may claim it, extended while the handler runs (key `Jobs:ClaimDuration`). The default is 1 minute; a positive time span of at most 49.17:02:47. |
+| `Jobs:LagThreshold` | TimeSpan | `00:01:00` | no | no | no | Gets or sets how long the oldest due job may wait before readiness reports degraded (key `Jobs:LagThreshold`). The default is 1 minute; a positive time span of at most 49.17:02:47. |
+| `Jobs:MaxAttempts` | int | `10` | no | no | no | Gets or sets after how many failed attempts a job is parked (key `Jobs:MaxAttempts`). The default is 10; at least 1. |
+| `Jobs:PollInterval` | TimeSpan | `00:00:02` | no | no | no | Gets or sets how long a runner waits between two polls when nothing wakes it sooner (key `Jobs:PollInterval`). The default is 2 seconds; a positive time span of at most 49.17:02:47. |
+| `Jobs:Queues:<name>:MaxConcurrency` | int | `4` | no | no | no | Gets or sets how many jobs of the queue an instance runs at once (key `Jobs:Queues:<name>:MaxConcurrency`). The default is 4; at least 1. |
+| `Jobs:Retention` | TimeSpan | `3.00:00:00` | no | no | no | Gets or sets how long a finished job is kept (key `Jobs:Retention`). The default is 3 days; a positive time span. |
 
 ## `Messaging`
 

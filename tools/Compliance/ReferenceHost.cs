@@ -7,6 +7,8 @@ using YAF.Application.Configuration;
 using YAF.Http;
 using YAF.Http.Logging;
 using YAF.Infrastructure;
+using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Consuming;
 using YAF.Infrastructure.Messaging.Outbox;
@@ -55,6 +57,8 @@ internal static class ReferenceHost
         builder.Services.AddYafOptions<OutboxOptions>("Outbox");
         builder.Services.AddYafOptions<InboxOptions>("Inbox");
         builder.Services.AddYafOptions<RabbitMqTransportOptions>("Messaging:RabbitMq");
+        builder.Services.AddYafOptions<JobsOptions>("Jobs");
+        builder.Services.AddYafOptions<CronOptions>("Cron", reloadable: true);
         builder.AddYafPostgres<ReferenceDbContext>("reference");
         builder.AddYafHttp(static http => http.AddAuthentication());
         builder.AddYafHttpLogging();
