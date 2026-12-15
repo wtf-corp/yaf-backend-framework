@@ -1,0 +1,54 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using YAF.Application.Configuration;
+using YAF.Application.Jobs;
+using YAF.Application.Registration;
+
+namespace YAF.Infrastructure.Jobs;
+
+// What AddYafJobs registers once per host (plan 0032, T19): the sections of jobs and cron, the job registry, and the in-process JobSignal as
+// the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace.
+internal static class JobsRegistration
+{
+    private const string AssembliesKey = "yaf.jobs.assemblies";
+
+    // The registry of the assemblies' jobs; registered with everything else on the first call, and returned as it is on a later one.
+    internal static JobRegistry Add(IServiceCollection services)
+    {
+        if (services.Where(descriptor => descriptor.IsKeyedService && Equals(descriptor.ServiceKey, AssembliesKey))
+            .Select(descriptor => descriptor.KeyedImplementationInstance).OfType<JobRegistry>().FirstOrDefault() is { } registered)
+        {
+            return registered;
+        }
+
+        var registry = new JobRegistry();
+        services.AddKeyedSingleton(AssembliesKey, registry);
+        services.AddSingleton(provider => provider.GetRequiredKeyedService<JobRegistry>(AssembliesKey)
+            .With(provider.GetServices<JobHandlerRegistration>()));
+        services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider));
+        JobsOptionsRegistration.Add(services);
+        services.AddSingleton<JobSignal>();
+        services.AddKeyedSingleton<IJobSignal>(JobServiceKeys.LocalSignal, (provider, _) => provider.GetRequiredService<JobSignal>());
+        services.TryAddSingleton<IJobSignal>(provider => provider.GetRequiredService<JobSignal>());
+        return registry;
+    }
+}
+
+// Builds the registry when the host starts, so that a JobHandlerRegistration service it refuses stops the start as an assembly's job does.
+file sealed class JobRegistryStartupCheck(IServiceProvider provider) : IStartupCheck
+{
+    public string Name => "jobs-registry";
+
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct)
+    {
+        try
+        {
+            provider.GetRequiredService<JobRegistry>();
+            return ValueTask.FromResult(StartupCheckResult.Ok());
+        }
+        catch (InvalidOperationException exception)
+        {
+            return ValueTask.FromResult(StartupCheckResult.Failed(exception.Message));
+        }
+    }
+}
