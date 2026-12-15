@@ -7,7 +7,8 @@ using YAF.Application.Registration;
 namespace YAF.Infrastructure.Jobs;
 
 // What AddYafJobs registers once per host (plan 0032, T19): the sections of jobs and cron, the job registry, and the in-process JobSignal as
-// the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace.
+// the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace;
+// and the scheduler, one per scope, over the store a persistence package registers (T20).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -30,6 +31,10 @@ internal static class JobsRegistration
         services.AddSingleton<JobSignal>();
         services.AddKeyedSingleton<IJobSignal>(JobServiceKeys.LocalSignal, (provider, _) => provider.GetRequiredService<JobSignal>());
         services.TryAddSingleton<IJobSignal>(provider => provider.GetRequiredService<JobSignal>());
+        services.AddSingleton<JobPayloadSerializer>();
+
+        // A factory, so that a host whose IJobStore comes with persistence later still passes validation on build.
+        services.TryAddScoped<IJobScheduler>(provider => ActivatorUtilities.CreateInstance<JobScheduler>(provider));
         return registry;
     }
 }
