@@ -628,6 +628,7 @@ YAF.Application.Messaging.PublishOptions.PartitionKey.init -> void
 YAF.Application.Messaging.PublishOptions.PublishOptions(string? PartitionKey = null, System.DateTimeOffset? NotBefore = null, string? DeduplicationId = null) -> void
 const YAF.Application.Telemetry.TelemetryCatalog.InfrastructureMessagingSource = "YAF.Infrastructure.Messaging" -> string!
 const YAF.Application.Security.SecurityEventTypes.OutboxDiscarded = "outbox.discarded" -> string!
+const YAF.Application.Security.SecurityEventTypes.JobsParked = "jobs.parked" -> string!
 const YAF.Application.Security.SecurityEventTypes.OutboxParked = "outbox.parked" -> string!
 const YAF.Application.Telemetry.TelemetryCatalog.InboxDuplicatesMetric = "yaf.inbox.duplicates" -> string!
 const YAF.Application.Telemetry.TelemetryCatalog.MessageDeadLettered = 5010 -> int
