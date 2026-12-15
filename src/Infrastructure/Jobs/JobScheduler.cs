@@ -10,12 +10,13 @@ using YAF.Core.Results;
 namespace YAF.Infrastructure.Jobs;
 
 // Schedules a job by adding its row through the store in the scope's unit of work (07 §1; plan 0032, T20): the row carries the tenant, the
-// correlation id, the trace context and the initiator of the context, and the payload as JobPayloadSerializer writes it. A job without a
-// tenant is scheduled only inside an elevation (Q2), and the queue cron is the trigger's alone. One per scope, so that the ids it gives sort in
-// schedule order: Guid.CreateVersion7 orders by the millisecond only, so each id takes a millisecond after the one before, as OutboxPublisher's.
+// correlation id, the trace context and the initiator of the context, and the payload as JobPayloadSerializer writes it, encrypted by
+// JobPayloadProtection when the job type is classified (T21). A job without a tenant is scheduled only inside an elevation (Q2), and the queue
+// cron is the trigger's alone. One per scope, so that the ids it gives sort in schedule order: Guid.CreateVersion7 orders by the millisecond
+// only, so each id takes a millisecond after the one before, as OutboxPublisher's.
 internal sealed class JobScheduler(
     IJobStore store, IExecutionContextAccessor accessor, ITenantScope tenants, JobRegistry registry, JobPayloadSerializer serializer,
-    IOptions<JobsOptions> options, IServiceScopeFactory scopes, TimeProvider time)
+    JobPayloadProtection protection, IOptions<JobsOptions> options, IServiceScopeFactory scopes, TimeProvider time)
     : IJobScheduler
 {
     private const string CronQueue = "cron";
@@ -83,10 +84,11 @@ internal sealed class JobScheduler(
                 $"Job {entry.Name} has no tenant to run in: schedule a job without a tenant only inside a cross-tenant elevation (ITenantElevation).");
         }
 
-        var payload = serializer.Write(job, entry.Name);
         var now = time.GetUtcNow();
+        var id = NextId(now);
+        var payload = protection.Stored(entry, id, context.TenantId, serializer.Write(job, entry.Name));
         var activity = Activity.Current;
-        return new StoredJob(NextId(now), context.TenantId, entry.Name, queue, payload, context.CorrelationId,
+        return new StoredJob(id, context.TenantId, entry.Name, queue, payload, context.CorrelationId,
             jobOptions?.MaxAttempts ?? options.Value.MaxAttempts, now)
         {
             // An operation a user started directly has the user as its actor and no initiator yet (04 §7, the table).
