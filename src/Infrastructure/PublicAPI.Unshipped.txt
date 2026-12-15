@@ -253,6 +253,11 @@ YAF.Infrastructure.Jobs.Cron.CronOptions.TickInterval.get -> System.TimeSpan
 YAF.Infrastructure.Jobs.Cron.CronOptions.TickInterval.set -> void
 YAF.Infrastructure.Jobs.Cron.CronOptions.TimeZone.get -> string!
 YAF.Infrastructure.Jobs.Cron.CronOptions.TimeZone.set -> void
+YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore
+YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.LastAsync(string! jobName, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.DateTimeOffset?>
+YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.PurgeAsync(System.DateTimeOffset before, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<int>
+YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.RecordSkippedAsync(string! jobName, System.Collections.Generic.IReadOnlyCollection<System.DateTimeOffset>! scheduledFor, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.TryTriggerAsync(string! jobName, System.DateTimeOffset scheduledFor, YAF.Infrastructure.Jobs.StoredJob! job, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
 YAF.Infrastructure.Jobs.JobQueueOptions
 YAF.Infrastructure.Jobs.JobQueueOptions.JobQueueOptions() -> void
 YAF.Infrastructure.Jobs.JobQueueOptions.MaxConcurrency.get -> int
@@ -272,3 +277,85 @@ YAF.Infrastructure.Jobs.JobsOptions.PollInterval.set -> void
 YAF.Infrastructure.Jobs.JobsOptions.Queues.get -> System.Collections.Generic.IDictionary<string!, YAF.Infrastructure.Jobs.JobQueueOptions!>!
 YAF.Infrastructure.Jobs.JobsOptions.Retention.get -> System.TimeSpan
 YAF.Infrastructure.Jobs.JobsOptions.Retention.set -> void
+override YAF.Infrastructure.Jobs.JobBacklog.Equals(object? obj) -> bool
+override YAF.Infrastructure.Jobs.JobBacklog.GetHashCode() -> int
+override YAF.Infrastructure.Jobs.JobBacklog.ToString() -> string!
+override YAF.Infrastructure.Jobs.JobClaim.Equals(object? obj) -> bool
+override YAF.Infrastructure.Jobs.JobClaim.GetHashCode() -> int
+override YAF.Infrastructure.Jobs.JobClaim.ToString() -> string!
+override YAF.Infrastructure.Jobs.StoredJob.Equals(object? obj) -> bool
+override YAF.Infrastructure.Jobs.StoredJob.GetHashCode() -> int
+override YAF.Infrastructure.Jobs.StoredJob.ToString() -> string!
+static YAF.Infrastructure.Jobs.JobBacklog.operator !=(YAF.Infrastructure.Jobs.JobBacklog? left, YAF.Infrastructure.Jobs.JobBacklog? right) -> bool
+static YAF.Infrastructure.Jobs.JobBacklog.operator ==(YAF.Infrastructure.Jobs.JobBacklog? left, YAF.Infrastructure.Jobs.JobBacklog? right) -> bool
+static YAF.Infrastructure.Jobs.JobClaim.operator !=(YAF.Infrastructure.Jobs.JobClaim? left, YAF.Infrastructure.Jobs.JobClaim? right) -> bool
+static YAF.Infrastructure.Jobs.JobClaim.operator ==(YAF.Infrastructure.Jobs.JobClaim? left, YAF.Infrastructure.Jobs.JobClaim? right) -> bool
+static YAF.Infrastructure.Jobs.StoredJob.operator !=(YAF.Infrastructure.Jobs.StoredJob? left, YAF.Infrastructure.Jobs.StoredJob? right) -> bool
+static YAF.Infrastructure.Jobs.StoredJob.operator ==(YAF.Infrastructure.Jobs.StoredJob? left, YAF.Infrastructure.Jobs.StoredJob? right) -> bool
+YAF.Infrastructure.Jobs.IJobSignal
+YAF.Infrastructure.Jobs.IJobSignal.Notify() -> void
+YAF.Infrastructure.Jobs.IJobStore
+YAF.Infrastructure.Jobs.IJobStore.ClaimAsync(YAF.Infrastructure.Jobs.JobClaim! claim, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<YAF.Infrastructure.Jobs.StoredJob!>!>
+YAF.Infrastructure.Jobs.IJobStore.Complete(YAF.Infrastructure.Jobs.StoredJob! job) -> bool
+YAF.Infrastructure.Jobs.IJobStore.CompleteAsync(YAF.Infrastructure.Jobs.StoredJob! job, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+YAF.Infrastructure.Jobs.IJobStore.ExtendClaimsAsync(System.Collections.Generic.IReadOnlyCollection<YAF.Infrastructure.Jobs.StoredJob!>! jobs, System.TimeSpan duration, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Jobs.IJobStore.MeasureAsync(string! queue, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Jobs.JobBacklog!>
+YAF.Infrastructure.Jobs.IJobStore.PurgeAsync(System.DateTimeOffset before, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<int>
+YAF.Infrastructure.Jobs.IJobStore.RecordFailureAsync(YAF.Infrastructure.Jobs.StoredJob! job, YAF.Application.Jobs.JobStatus status, int attempts, System.DateTimeOffset notBefore, string! lastError, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+YAF.Infrastructure.Jobs.IJobStore.ReleaseClaimsAsync(System.Collections.Generic.IReadOnlyCollection<YAF.Infrastructure.Jobs.StoredJob!>! jobs, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Jobs.IJobStore.RescheduleAsync(YAF.Infrastructure.Jobs.StoredJob! job, System.DateTimeOffset notBefore, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
+YAF.Infrastructure.Jobs.IJobStore.TryAdd(YAF.Infrastructure.Jobs.StoredJob! job) -> bool
+YAF.Infrastructure.Jobs.JobBacklog
+YAF.Infrastructure.Jobs.JobBacklog.<Clone>$() -> YAF.Infrastructure.Jobs.JobBacklog!
+YAF.Infrastructure.Jobs.JobBacklog.Deconstruct(out int Pending, out int Parked, out System.DateTimeOffset? OldestDueAt) -> void
+YAF.Infrastructure.Jobs.JobBacklog.Equals(YAF.Infrastructure.Jobs.JobBacklog? other) -> bool
+YAF.Infrastructure.Jobs.JobBacklog.JobBacklog(int Pending, int Parked, System.DateTimeOffset? OldestDueAt) -> void
+YAF.Infrastructure.Jobs.JobBacklog.Lag(System.DateTimeOffset now) -> System.TimeSpan
+YAF.Infrastructure.Jobs.JobBacklog.OldestDueAt.get -> System.DateTimeOffset?
+YAF.Infrastructure.Jobs.JobBacklog.OldestDueAt.init -> void
+YAF.Infrastructure.Jobs.JobBacklog.Parked.get -> int
+YAF.Infrastructure.Jobs.JobBacklog.Parked.init -> void
+YAF.Infrastructure.Jobs.JobBacklog.Pending.get -> int
+YAF.Infrastructure.Jobs.JobBacklog.Pending.init -> void
+YAF.Infrastructure.Jobs.JobClaim
+YAF.Infrastructure.Jobs.JobClaim.<Clone>$() -> YAF.Infrastructure.Jobs.JobClaim!
+YAF.Infrastructure.Jobs.JobClaim.BatchSize.get -> int
+YAF.Infrastructure.Jobs.JobClaim.Deconstruct(out string! Holder, out string! Queue, out int BatchSize, out System.TimeSpan Duration) -> void
+YAF.Infrastructure.Jobs.JobClaim.Duration.get -> System.TimeSpan
+YAF.Infrastructure.Jobs.JobClaim.Equals(YAF.Infrastructure.Jobs.JobClaim? other) -> bool
+YAF.Infrastructure.Jobs.JobClaim.Holder.get -> string!
+YAF.Infrastructure.Jobs.JobClaim.JobClaim(string! Holder, string! Queue, int BatchSize, System.TimeSpan Duration) -> void
+YAF.Infrastructure.Jobs.JobClaim.Queue.get -> string!
+YAF.Infrastructure.Jobs.StoredJob
+YAF.Infrastructure.Jobs.StoredJob.<Clone>$() -> YAF.Infrastructure.Jobs.StoredJob!
+YAF.Infrastructure.Jobs.StoredJob.Attempts.get -> int
+YAF.Infrastructure.Jobs.StoredJob.Attempts.init -> void
+YAF.Infrastructure.Jobs.StoredJob.ClaimedBy.get -> string?
+YAF.Infrastructure.Jobs.StoredJob.ClaimedBy.init -> void
+YAF.Infrastructure.Jobs.StoredJob.ClaimNumber.get -> int
+YAF.Infrastructure.Jobs.StoredJob.ClaimNumber.init -> void
+YAF.Infrastructure.Jobs.StoredJob.CorrelationId.get -> YAF.Core.Ids.CorrelationId
+YAF.Infrastructure.Jobs.StoredJob.CorrelationId.init -> void
+YAF.Infrastructure.Jobs.StoredJob.CreatedAt.get -> System.DateTimeOffset
+YAF.Infrastructure.Jobs.StoredJob.CreatedAt.init -> void
+YAF.Infrastructure.Jobs.StoredJob.Deconstruct(out YAF.Core.Ids.JobId Id, out YAF.Core.Ids.TenantId? Tenant, out string! Name, out string! Queue, out string! Payload, out YAF.Core.Ids.CorrelationId CorrelationId, out int MaxAttempts, out System.DateTimeOffset CreatedAt) -> void
+YAF.Infrastructure.Jobs.StoredJob.DeduplicationKey.get -> string?
+YAF.Infrastructure.Jobs.StoredJob.DeduplicationKey.init -> void
+YAF.Infrastructure.Jobs.StoredJob.Equals(YAF.Infrastructure.Jobs.StoredJob? other) -> bool
+YAF.Infrastructure.Jobs.StoredJob.Id.get -> YAF.Core.Ids.JobId
+YAF.Infrastructure.Jobs.StoredJob.Id.init -> void
+YAF.Infrastructure.Jobs.StoredJob.Initiator.get -> YAF.Application.Context.PrincipalRef?
+YAF.Infrastructure.Jobs.StoredJob.Initiator.init -> void
+YAF.Infrastructure.Jobs.StoredJob.MaxAttempts.get -> int
+YAF.Infrastructure.Jobs.StoredJob.Name.get -> string!
+YAF.Infrastructure.Jobs.StoredJob.NotBefore.get -> System.DateTimeOffset
+YAF.Infrastructure.Jobs.StoredJob.NotBefore.init -> void
+YAF.Infrastructure.Jobs.StoredJob.Payload.get -> string!
+YAF.Infrastructure.Jobs.StoredJob.Queue.get -> string!
+YAF.Infrastructure.Jobs.StoredJob.StoredJob(YAF.Core.Ids.JobId Id, YAF.Core.Ids.TenantId? Tenant, string! Name, string! Queue, string! Payload, YAF.Core.Ids.CorrelationId CorrelationId, int MaxAttempts, System.DateTimeOffset CreatedAt) -> void
+YAF.Infrastructure.Jobs.StoredJob.Tenant.get -> YAF.Core.Ids.TenantId?
+YAF.Infrastructure.Jobs.StoredJob.Tenant.init -> void
+YAF.Infrastructure.Jobs.StoredJob.Timeout.get -> System.TimeSpan?
+YAF.Infrastructure.Jobs.StoredJob.Timeout.init -> void
+YAF.Infrastructure.Jobs.StoredJob.TraceParent.get -> string?
+YAF.Infrastructure.Jobs.StoredJob.TraceParent.init -> void
