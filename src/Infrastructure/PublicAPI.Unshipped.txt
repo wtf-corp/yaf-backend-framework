@@ -239,6 +239,11 @@ YAF.Infrastructure.Jobs.Cron.CronJobOptions.Enabled.get -> bool
 YAF.Infrastructure.Jobs.Cron.CronJobOptions.Enabled.set -> void
 YAF.Infrastructure.Jobs.Cron.CronJobOptions.Schedule.get -> string?
 YAF.Infrastructure.Jobs.Cron.CronJobOptions.Schedule.set -> void
+YAF.Infrastructure.Jobs.Cron.CronSchedule
+YAF.Infrastructure.Jobs.Cron.CronSchedule.Between(System.DateTimeOffset after, System.DateTimeOffset until, System.TimeZoneInfo! zone) -> System.Collections.Generic.IEnumerable<System.DateTimeOffset>!
+YAF.Infrastructure.Jobs.Cron.CronSchedule.Next(System.DateTimeOffset after, System.TimeZoneInfo! zone) -> System.DateTimeOffset?
+static YAF.Infrastructure.Jobs.Cron.CronSchedule.Parse(string! expression) -> YAF.Infrastructure.Jobs.Cron.CronSchedule!
+static YAF.Infrastructure.Jobs.Cron.CronSchedule.TryParse(string? expression, out YAF.Infrastructure.Jobs.Cron.CronSchedule? schedule, out string? reason) -> bool
 YAF.Infrastructure.Jobs.Cron.CronOptions
 YAF.Infrastructure.Jobs.Cron.CronOptions.CatchUpWindow.get -> System.TimeSpan
 YAF.Infrastructure.Jobs.Cron.CronOptions.CatchUpWindow.set -> void
