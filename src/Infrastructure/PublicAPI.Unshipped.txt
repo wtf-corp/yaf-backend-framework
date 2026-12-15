@@ -359,3 +359,8 @@ YAF.Infrastructure.Jobs.StoredJob.Timeout.get -> System.TimeSpan?
 YAF.Infrastructure.Jobs.StoredJob.Timeout.init -> void
 YAF.Infrastructure.Jobs.StoredJob.TraceParent.get -> string?
 YAF.Infrastructure.Jobs.StoredJob.TraceParent.init -> void
+static YAF.Infrastructure.Jobs.YafJobsExtensions.AddYafJobs(this Microsoft.Extensions.Hosting.IHostApplicationBuilder! builder, System.Action<YAF.Infrastructure.Jobs.YafJobsBuilder!>! configure) -> Microsoft.Extensions.Hosting.IHostApplicationBuilder!
+YAF.Infrastructure.Jobs.YafJobsBuilder
+YAF.Infrastructure.Jobs.YafJobsBuilder.AddHandlersFrom<TMarker>() -> YAF.Infrastructure.Jobs.YafJobsBuilder!
+YAF.Infrastructure.Jobs.YafJobsBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+YAF.Infrastructure.Jobs.YafJobsExtensions
