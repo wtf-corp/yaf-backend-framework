@@ -5,7 +5,7 @@ using YAF.Testing;
 
 namespace Application.Tests.Telemetry;
 
-// 12 §2 rule 2, §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6; plan 0028, T4.
+// 12 §2 rule 2, §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6; plan 0028, T4; plan 0032, T6.
 public sealed class TelemetryCatalogTests
 {
     [Fact]
@@ -114,6 +114,54 @@ public sealed class TelemetryCatalogTests
             (6001, "BrokerConnectionLost", "YAF.Messaging.RabbitMq"),
             (6002, "BrokerConnectionRecovered", "YAF.Messaging.RabbitMq"),
         ]);
+    }
+
+    // Plan 0032, T6 (delta "Telemetry"; 12 §4 and §5 as amended on 2026-12-15).
+    [Fact]
+    public void Catalog_HasTheTelemetryOfJobsAndCron()
+    {
+        var lines = TelemetryCatalog.All.Select(entry => entry.ToString());
+
+        lines.Should().Contain(
+        [
+            "source YAF.Infrastructure.Jobs",
+            "span yaf.job",
+            "span yaf.cron",
+            "metric yaf.jobs.pending gauge -",
+            "metric yaf.jobs.lag gauge s",
+            "metric yaf.jobs.duration histogram s",
+            "metric yaf.jobs.failed counter -",
+            "metric yaf.jobs.parked counter -",
+            "metric yaf.cron.triggered counter -",
+            "metric yaf.cron.skipped counter -",
+            "log 2015 JobsWakeUpMode",
+            "log 2016 JobsListenerFailed",
+            "log 2017 SingletonLockMode",
+            "log 5014 JobRunnerStarted",
+            "log 5015 JobFailed",
+            "log 5016 JobParked",
+            "log 5017 JobRunnerFailed",
+            "log 5018 CronTriggerStarted",
+            "log 5019 CronTriggerFailed",
+            "log 5020 CronOccurrencesSkipped",
+            "log 5021 ProcessMessageIgnored",
+            "log 5022 SingletonWorkerStarted",
+            "log 5023 SingletonWorkerFailed",
+        ]);
+    }
+
+    [Fact]
+    public void Catalog_JobsSignalsHaveTheirOwners()
+    {
+        var owners = TelemetryCatalog.All.Where(entry => entry.Kind is "span" or "metric" or "log")
+            .ToDictionary(entry => entry.Name, entry => entry.Owner);
+
+        (owners["yaf.job"], owners["yaf.cron"]).Should().Be(
+            (TelemetryCatalog.InfrastructureJobsSource, TelemetryCatalog.InfrastructureJobsSource));
+        (owners["yaf.jobs.pending"], owners["yaf.cron.skipped"], owners["JobRunnerStarted"]).Should().Be(
+            (TelemetryCatalog.InfrastructureSource, TelemetryCatalog.InfrastructureSource, TelemetryCatalog.InfrastructureSource));
+        (owners["JobsWakeUpMode"], owners["SingletonLockMode"]).Should().Be(
+            (TelemetryCatalog.PersistenceEfCoreSource, TelemetryCatalog.PersistenceEfCoreSource));
     }
 
     [Fact]

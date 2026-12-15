@@ -1,6 +1,7 @@
 source YAF.Application
 source YAF.Persistence.EfCore
 source YAF.Infrastructure.Messaging
+source YAF.Infrastructure.Jobs
 meter YAF.Application
 meter YAF.Persistence.EfCore
 meter YAF.Infrastructure
@@ -10,6 +11,8 @@ span yaf.domain_event
 span yaf.audit.seal
 span send
 span process
+span yaf.job
+span yaf.cron
 metric yaf.request.duration histogram s
 metric yaf.authz.decisions counter -
 metric yaf.security.events counter -
@@ -29,6 +32,13 @@ metric yaf.inbox.duplicates counter -
 metric yaf.messaging.process.duration histogram s
 metric yaf.messaging.ignored counter -
 metric yaf.messaging.dead_lettered counter -
+metric yaf.jobs.pending gauge -
+metric yaf.jobs.lag gauge s
+metric yaf.jobs.duration histogram s
+metric yaf.jobs.failed counter -
+metric yaf.jobs.parked counter -
+metric yaf.cron.triggered counter -
+metric yaf.cron.skipped counter -
 log 1001 Handling
 log 1002 Handled
 log 1003 Failed
@@ -51,6 +61,9 @@ log 2011 PartitionCreated
 log 2012 PartitionDropped
 log 2013 OutboxWakeUpMode
 log 2014 OutboxListenerFailed
+log 2015 JobsWakeUpMode
+log 2016 JobsListenerFailed
+log 2017 SingletonLockMode
 log 3001 Unhandled
 log 3002 AuthnFailed
 log 4001 SecurityEventInformation
@@ -70,6 +83,16 @@ log 5010 MessageDeadLettered
 log 5011 MessageHandlerFailed
 log 5012 TopologyChecked
 log 5013 PublishedEventOffTopic
+log 5014 JobRunnerStarted
+log 5015 JobFailed
+log 5016 JobParked
+log 5017 JobRunnerFailed
+log 5018 CronTriggerStarted
+log 5019 CronTriggerFailed
+log 5020 CronOccurrencesSkipped
+log 5021 ProcessMessageIgnored
+log 5022 SingletonWorkerStarted
+log 5023 SingletonWorkerFailed
 log 6001 BrokerConnectionLost
 log 6002 BrokerConnectionRecovered
 log 6003 BrokerSettlementFailed

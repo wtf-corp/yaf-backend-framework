@@ -27,6 +27,9 @@ public static class TelemetryCatalog
     /// <summary>The activity source of <c>YAF.Infrastructure</c>'s messaging: the spans of publishing and processing integration events.</summary>
     public const string InfrastructureMessagingSource = "YAF.Infrastructure.Messaging";
 
+    /// <summary>The activity source of <c>YAF.Infrastructure</c>'s jobs: the spans of running a job and triggering a cron occurrence.</summary>
+    public const string InfrastructureJobsSource = "YAF.Infrastructure.Jobs";
+
     /// <summary>The owner of the security events' range (4001–4999), whichever package records them; also their logger category.</summary>
     public const string Security = "YAF.Security";
 
@@ -47,6 +50,12 @@ public static class TelemetryCatalog
 
     /// <summary>Span <c>process {queue}</c> (consumer): one delivery of an integration event, linked to the producer context of its envelope.</summary>
     public const string ProcessSpan = "process";
+
+    /// <summary>Span <c>yaf.job {JobName}</c>: one attempt of a job, with attribute <c>yaf.job.attempt</c>, linked to the trace that scheduled it.</summary>
+    public const string JobSpan = "yaf.job";
+
+    /// <summary>Span <c>yaf.cron {JobName}</c>: the trigger of one cron occurrence, with attribute <c>yaf.cron.scheduled_for</c>.</summary>
+    public const string CronSpan = "yaf.cron";
 
     /// <summary>Histogram (s): how long requests take in the pipeline.</summary>
     public const string RequestDurationMetric = "yaf.request.duration";
@@ -104,6 +113,27 @@ public static class TelemetryCatalog
 
     /// <summary>Counter: deliveries dead-lettered, by type and reason.</summary>
     public const string MessagingDeadLetteredMetric = "yaf.messaging.dead_lettered";
+
+    /// <summary>Gauge: jobs due and not yet run, by queue and job name.</summary>
+    public const string JobsPendingMetric = "yaf.jobs.pending";
+
+    /// <summary>Gauge (s): how long the oldest due job has waited, by queue and job name.</summary>
+    public const string JobsLagMetric = "yaf.jobs.lag";
+
+    /// <summary>Histogram (s): how long one attempt of a job takes, by queue and job name.</summary>
+    public const string JobsDurationMetric = "yaf.jobs.duration";
+
+    /// <summary>Counter: failed attempts of a job, by queue and job name.</summary>
+    public const string JobsFailedMetric = "yaf.jobs.failed";
+
+    /// <summary>Counter: jobs parked after their last attempt, by queue and job name.</summary>
+    public const string JobsParkedMetric = "yaf.jobs.parked";
+
+    /// <summary>Counter: cron occurrences triggered, by job name.</summary>
+    public const string CronTriggeredMetric = "yaf.cron.triggered";
+
+    /// <summary>Counter: cron occurrences recorded as skipped, by job name.</summary>
+    public const string CronSkippedMetric = "yaf.cron.skipped";
 
     /// <summary>Log event: a request enters the pipeline.</summary>
     public const int Handling = 1001;
@@ -171,6 +201,15 @@ public static class TelemetryCatalog
     /// <summary>Log event: the outbox listener lost its connection or failed; it listens again, and the relay keeps polling.</summary>
     public const int OutboxListenerFailed = 2014;
 
+    /// <summary>Log event: how the job runners are woken, by notifications on the direct connection or by polling only.</summary>
+    public const int JobsWakeUpMode = 2015;
+
+    /// <summary>Log event: the jobs listener lost its connection or failed; it listens again, and the runners keep polling.</summary>
+    public const int JobsListenerFailed = 2016;
+
+    /// <summary>Log event: how singleton workers are locked, by a session advisory lock on the direct connection or by a lease row.</summary>
+    public const int SingletonLockMode = 2017;
+
     /// <summary>Log event: an unhandled exception reached the HTTP boundary.</summary>
     public const int Unhandled = 3001;
 
@@ -228,6 +267,36 @@ public static class TelemetryCatalog
     /// <summary>Log event: an integration event is published under another service's name, with the wire name and both topics.</summary>
     public const int PublishedEventOffTopic = 5013;
 
+    /// <summary>Log event: the job runner of a queue started.</summary>
+    public const int JobRunnerStarted = 5014;
+
+    /// <summary>Log event: an attempt of a job failed; it is retried after its backoff.</summary>
+    public const int JobFailed = 5015;
+
+    /// <summary>Log event: a job was parked after its last attempt.</summary>
+    public const int JobParked = 5016;
+
+    /// <summary>Log event: a run of the job runner of a queue failed.</summary>
+    public const int JobRunnerFailed = 5017;
+
+    /// <summary>Log event: the cron trigger started.</summary>
+    public const int CronTriggerStarted = 5018;
+
+    /// <summary>Log event: a run of the cron trigger failed.</summary>
+    public const int CronTriggerFailed = 5019;
+
+    /// <summary>Log event: missed occurrences of a cron job were recorded as skipped, with their number.</summary>
+    public const int CronOccurrencesSkipped = 5020;
+
+    /// <summary>Log event: a message for a process manager was ignored, with its reason.</summary>
+    public const int ProcessMessageIgnored = 5021;
+
+    /// <summary>Log event: a singleton worker took its lock and started on this instance.</summary>
+    public const int SingletonWorkerStarted = 5022;
+
+    /// <summary>Log event: a singleton worker failed; it releases its lock and tries again.</summary>
+    public const int SingletonWorkerFailed = 5023;
+
     /// <summary>Log event: the connection to the message broker was lost, with the reason's type.</summary>
     public const int BrokerConnectionLost = 6001;
 
@@ -257,6 +326,7 @@ public static class TelemetryCatalog
         new("source", ApplicationSource, ApplicationSource),
         new("source", PersistenceEfCoreSource, PersistenceEfCoreSource),
         new("source", InfrastructureMessagingSource, InfrastructureMessagingSource),
+        new("source", InfrastructureJobsSource, InfrastructureJobsSource),
         new("meter", ApplicationSource, ApplicationSource),
         new("meter", PersistenceEfCoreSource, PersistenceEfCoreSource),
         new("meter", InfrastructureSource, InfrastructureSource),
@@ -266,6 +336,8 @@ public static class TelemetryCatalog
         new("span", AuditSealSpan, PersistenceEfCoreSource),
         new("span", SendSpan, InfrastructureMessagingSource),
         new("span", ProcessSpan, InfrastructureMessagingSource),
+        new("span", JobSpan, InfrastructureJobsSource),
+        new("span", CronSpan, InfrastructureJobsSource),
         new("metric", RequestDurationMetric, ApplicationSource, instrument: "histogram", unit: "s"),
         new("metric", AuthzDecisionsMetric, ApplicationSource, instrument: "counter"),
         new("metric", SecurityEventsMetric, Security, instrument: "counter"),
@@ -285,6 +357,13 @@ public static class TelemetryCatalog
         new("metric", MessagingProcessDurationMetric, InfrastructureSource, instrument: "histogram", unit: "s"),
         new("metric", MessagingIgnoredMetric, InfrastructureSource, instrument: "counter"),
         new("metric", MessagingDeadLetteredMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", JobsPendingMetric, InfrastructureSource, instrument: "gauge"),
+        new("metric", JobsLagMetric, InfrastructureSource, instrument: "gauge", unit: "s"),
+        new("metric", JobsDurationMetric, InfrastructureSource, instrument: "histogram", unit: "s"),
+        new("metric", JobsFailedMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", JobsParkedMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", CronTriggeredMetric, InfrastructureSource, instrument: "counter"),
+        new("metric", CronSkippedMetric, InfrastructureSource, instrument: "counter"),
         Log(Handling, nameof(Handling), ApplicationSource),
         Log(Handled, nameof(Handled), ApplicationSource),
         Log(Failed, nameof(Failed), ApplicationSource),
@@ -307,6 +386,9 @@ public static class TelemetryCatalog
         Log(PartitionDropped, nameof(PartitionDropped), PersistenceEfCoreSource),
         Log(OutboxWakeUpMode, nameof(OutboxWakeUpMode), PersistenceEfCoreSource),
         Log(OutboxListenerFailed, nameof(OutboxListenerFailed), PersistenceEfCoreSource),
+        Log(JobsWakeUpMode, nameof(JobsWakeUpMode), PersistenceEfCoreSource),
+        Log(JobsListenerFailed, nameof(JobsListenerFailed), PersistenceEfCoreSource),
+        Log(SingletonLockMode, nameof(SingletonLockMode), PersistenceEfCoreSource),
         Log(Unhandled, nameof(Unhandled), "YAF.Http"),
         Log(AuthnFailed, nameof(AuthnFailed), "YAF.Http"),
         Log(SecurityEventInformation, nameof(SecurityEventInformation), Security),
@@ -326,6 +408,16 @@ public static class TelemetryCatalog
         Log(MessageHandlerFailed, nameof(MessageHandlerFailed), InfrastructureSource),
         Log(TopologyChecked, nameof(TopologyChecked), InfrastructureSource),
         Log(PublishedEventOffTopic, nameof(PublishedEventOffTopic), InfrastructureSource),
+        Log(JobRunnerStarted, nameof(JobRunnerStarted), InfrastructureSource),
+        Log(JobFailed, nameof(JobFailed), InfrastructureSource),
+        Log(JobParked, nameof(JobParked), InfrastructureSource),
+        Log(JobRunnerFailed, nameof(JobRunnerFailed), InfrastructureSource),
+        Log(CronTriggerStarted, nameof(CronTriggerStarted), InfrastructureSource),
+        Log(CronTriggerFailed, nameof(CronTriggerFailed), InfrastructureSource),
+        Log(CronOccurrencesSkipped, nameof(CronOccurrencesSkipped), InfrastructureSource),
+        Log(ProcessMessageIgnored, nameof(ProcessMessageIgnored), InfrastructureSource),
+        Log(SingletonWorkerStarted, nameof(SingletonWorkerStarted), InfrastructureSource),
+        Log(SingletonWorkerFailed, nameof(SingletonWorkerFailed), InfrastructureSource),
         Log(BrokerConnectionLost, nameof(BrokerConnectionLost), "YAF.Messaging.RabbitMq"),
         Log(BrokerConnectionRecovered, nameof(BrokerConnectionRecovered), "YAF.Messaging.RabbitMq"),
         Log(BrokerSettlementFailed, nameof(BrokerSettlementFailed), "YAF.Messaging.RabbitMq"),
@@ -357,9 +449,9 @@ public sealed class TelemetryCatalogEntry
     public string Name { get; }
 
     /// <summary>
-    /// The package that emits it; for security signals <see cref="TelemetryCatalog.Security"/>; for the source of messaging and its spans
-    /// the source's name, <see cref="TelemetryCatalog.InfrastructureMessagingSource"/>. The owner of a log event is a key of
-    /// <see cref="TelemetryCatalog.EventIdRanges"/>.
+    /// The package that emits it; for security signals <see cref="TelemetryCatalog.Security"/>; for the sources of messaging and of jobs and
+    /// their spans the source's name, <see cref="TelemetryCatalog.InfrastructureMessagingSource"/> or
+    /// <see cref="TelemetryCatalog.InfrastructureJobsSource"/>. The owner of a log event is a key of <see cref="TelemetryCatalog.EventIdRanges"/>.
     /// </summary>
     public string Owner { get; }
 
