@@ -27,6 +27,15 @@ public interface IHandlerRegistry
     /// </summary>
     IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; }
 
+    /// <summary>Gets the assembly's job handlers (<c>07</c> §1); empty unless the generated registry lists some.</summary>
+    IReadOnlyCollection<JobHandlerRegistration> JobHandlers => [];
+
+    /// <summary>Gets the assembly's cron jobs (<c>07</c> §3); empty unless the generated registry lists some.</summary>
+    IReadOnlyCollection<CronJobRegistration> CronJobs => [];
+
+    /// <summary>Gets the assembly's process managers (<c>04</c> §9); empty unless the generated registry lists some.</summary>
+    IReadOnlyCollection<ProcessManagerRegistration> ProcessManagers => [];
+
     /// <summary>Adds the assembly's handlers and validators to <paramref name="services"/>.</summary>
     /// <param name="services">The application's services.</param>
     void Register(IServiceCollection services);

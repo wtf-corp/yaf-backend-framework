@@ -31,7 +31,8 @@ public static class YafApplicationServiceCollectionExtensions
     /// <summary>
     /// Adds the application layer: the dispatcher, the aggregate tracker and the domain event publisher (each per scope), the handlers of the assemblies the builder
     /// names, the pipeline order, the error catalogue of the loaded services (<see cref="IErrorCatalogProvider"/>) and startup checks that stop the host when
-    /// a request type has no handler or more than one, when two errors of the catalogue share a code, and when a declared request has a
+    /// a request type has no handler or more than one, when a process manager is listed and no <c>IProcessRouter</c> is registered (call
+    /// <c>AddYafJobs</c>), when two errors of the catalogue share a code, and when a declared request has a
     /// <see cref="MarkupAttribute"/> member, as no markup sanitizer exists yet. It registers the runner that, before any hosted service starts,
     /// validates the options registered through <c>AddYafOptions</c> and runs every <see cref="IStartupCheck"/>, reporting all failures together.
     /// Calling it again adds to the same configuration and registers nothing twice.
@@ -107,6 +108,8 @@ public static class YafApplicationServiceCollectionExtensions
             services.AddSingleton(registrations);
             services.AddSingleton<IStartupCheck>(new HandlerStartupCheck(registrations));
             services.AddSingleton<IStartupCheck>(new MarkupStartupCheck(registrations));
+            services.AddSingleton<IStartupCheck>(provider => new ProcessRouterStartupCheck(
+                registrations, provider.GetRequiredService<IServiceProviderIsService>()));
             services.AddSingleton<IStartupCheck, ErrorCatalogStartupCheck>();
             services.AddSingleton<IStartupCheck, SecurityEventStartupCheck>();
             StartupChecks.Register(services);
