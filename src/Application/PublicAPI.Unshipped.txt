@@ -657,14 +657,29 @@ const YAF.Application.Telemetry.TelemetryCatalog.BrokerSettlementFailed = 6003 -
 override YAF.Application.Jobs.JobContext.Equals(object? obj) -> bool
 override YAF.Application.Jobs.JobContext.GetHashCode() -> int
 override YAF.Application.Jobs.JobContext.ToString() -> string!
+override YAF.Application.Jobs.JobInfo.Equals(object? obj) -> bool
+override YAF.Application.Jobs.JobInfo.GetHashCode() -> int
+override YAF.Application.Jobs.JobInfo.ToString() -> string!
 override YAF.Application.Jobs.JobOptions.Equals(object? obj) -> bool
 override YAF.Application.Jobs.JobOptions.GetHashCode() -> int
 override YAF.Application.Jobs.JobOptions.ToString() -> string!
+static readonly YAF.Application.Jobs.JobErrors.Abandon -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Jobs.JobErrors.DuplicateOpen -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Jobs.JobErrors.NotFound -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Jobs.JobErrors.NotOpen -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Jobs.JobErrors.NotParked -> YAF.Core.Results.ErrorDescriptor!
 static YAF.Application.Jobs.JobContext.operator !=(YAF.Application.Jobs.JobContext? left, YAF.Application.Jobs.JobContext? right) -> bool
 static YAF.Application.Jobs.JobContext.operator ==(YAF.Application.Jobs.JobContext? left, YAF.Application.Jobs.JobContext? right) -> bool
+static YAF.Application.Jobs.JobErrors.Retry(System.TimeSpan after) -> YAF.Core.Results.Error!
+static YAF.Application.Jobs.JobInfo.operator !=(YAF.Application.Jobs.JobInfo? left, YAF.Application.Jobs.JobInfo? right) -> bool
+static YAF.Application.Jobs.JobInfo.operator ==(YAF.Application.Jobs.JobInfo? left, YAF.Application.Jobs.JobInfo? right) -> bool
 static YAF.Application.Jobs.JobOptions.operator !=(YAF.Application.Jobs.JobOptions? left, YAF.Application.Jobs.JobOptions? right) -> bool
 static YAF.Application.Jobs.JobOptions.operator ==(YAF.Application.Jobs.JobOptions? left, YAF.Application.Jobs.JobOptions? right) -> bool
 YAF.Application.Jobs.IJob
+YAF.Application.Jobs.IJobAdmin
+YAF.Application.Jobs.IJobAdmin.CancelAsync(YAF.Core.Ids.JobId jobId, string! reason, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Jobs.IJobAdmin.ListAsync(YAF.Application.Jobs.JobStatus? status, int limit, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<YAF.Application.Jobs.JobInfo!>!>
+YAF.Application.Jobs.IJobAdmin.RequeueAsync(YAF.Core.Ids.JobId jobId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
 YAF.Application.Jobs.IJobHandler<TJob>
 YAF.Application.Jobs.IJobHandler<TJob>.HandleAsync(TJob job, YAF.Application.Jobs.JobContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
 YAF.Application.Jobs.IJobScheduler
@@ -686,6 +701,34 @@ YAF.Application.Jobs.JobContext.Name.get -> string!
 YAF.Application.Jobs.JobContext.Name.init -> void
 YAF.Application.Jobs.JobContext.Queue.get -> string!
 YAF.Application.Jobs.JobContext.Queue.init -> void
+YAF.Application.Jobs.JobErrors
+YAF.Application.Jobs.JobInfo
+YAF.Application.Jobs.JobInfo.<Clone>$() -> YAF.Application.Jobs.JobInfo!
+YAF.Application.Jobs.JobInfo.Attempts.get -> int
+YAF.Application.Jobs.JobInfo.Attempts.init -> void
+YAF.Application.Jobs.JobInfo.CompletedAt.get -> System.DateTimeOffset?
+YAF.Application.Jobs.JobInfo.CompletedAt.init -> void
+YAF.Application.Jobs.JobInfo.CreatedAt.get -> System.DateTimeOffset
+YAF.Application.Jobs.JobInfo.CreatedAt.init -> void
+YAF.Application.Jobs.JobInfo.Deconstruct(out YAF.Core.Ids.JobId Id, out YAF.Core.Ids.TenantId? Tenant, out string! Name, out string! Queue, out YAF.Application.Jobs.JobStatus Status, out int Attempts, out int MaxAttempts, out System.DateTimeOffset NotBefore, out System.DateTimeOffset CreatedAt, out System.DateTimeOffset? CompletedAt, out string? LastError) -> void
+YAF.Application.Jobs.JobInfo.Equals(YAF.Application.Jobs.JobInfo? other) -> bool
+YAF.Application.Jobs.JobInfo.Id.get -> YAF.Core.Ids.JobId
+YAF.Application.Jobs.JobInfo.Id.init -> void
+YAF.Application.Jobs.JobInfo.JobInfo(YAF.Core.Ids.JobId Id, YAF.Core.Ids.TenantId? Tenant, string! Name, string! Queue, YAF.Application.Jobs.JobStatus Status, int Attempts, int MaxAttempts, System.DateTimeOffset NotBefore, System.DateTimeOffset CreatedAt, System.DateTimeOffset? CompletedAt, string? LastError) -> void
+YAF.Application.Jobs.JobInfo.LastError.get -> string?
+YAF.Application.Jobs.JobInfo.LastError.init -> void
+YAF.Application.Jobs.JobInfo.MaxAttempts.get -> int
+YAF.Application.Jobs.JobInfo.MaxAttempts.init -> void
+YAF.Application.Jobs.JobInfo.Name.get -> string!
+YAF.Application.Jobs.JobInfo.Name.init -> void
+YAF.Application.Jobs.JobInfo.NotBefore.get -> System.DateTimeOffset
+YAF.Application.Jobs.JobInfo.NotBefore.init -> void
+YAF.Application.Jobs.JobInfo.Queue.get -> string!
+YAF.Application.Jobs.JobInfo.Queue.init -> void
+YAF.Application.Jobs.JobInfo.Status.get -> YAF.Application.Jobs.JobStatus
+YAF.Application.Jobs.JobInfo.Status.init -> void
+YAF.Application.Jobs.JobInfo.Tenant.get -> YAF.Core.Ids.TenantId?
+YAF.Application.Jobs.JobInfo.Tenant.init -> void
 YAF.Application.Jobs.JobOptions
 YAF.Application.Jobs.JobOptions.<Clone>$() -> YAF.Application.Jobs.JobOptions!
 YAF.Application.Jobs.JobOptions.Deconstruct(out System.DateTimeOffset? NotBefore, out int? MaxAttempts, out string? Queue, out string? DeduplicationKey, out System.TimeSpan? Timeout) -> void
@@ -701,3 +744,9 @@ YAF.Application.Jobs.JobOptions.Queue.get -> string?
 YAF.Application.Jobs.JobOptions.Queue.init -> void
 YAF.Application.Jobs.JobOptions.Timeout.get -> System.TimeSpan?
 YAF.Application.Jobs.JobOptions.Timeout.init -> void
+YAF.Application.Jobs.JobStatus
+YAF.Application.Jobs.JobStatus.Failed = 3 -> YAF.Application.Jobs.JobStatus
+YAF.Application.Jobs.JobStatus.Parked = 4 -> YAF.Application.Jobs.JobStatus
+YAF.Application.Jobs.JobStatus.Pending = 0 -> YAF.Application.Jobs.JobStatus
+YAF.Application.Jobs.JobStatus.Running = 1 -> YAF.Application.Jobs.JobStatus
+YAF.Application.Jobs.JobStatus.Succeeded = 2 -> YAF.Application.Jobs.JobStatus

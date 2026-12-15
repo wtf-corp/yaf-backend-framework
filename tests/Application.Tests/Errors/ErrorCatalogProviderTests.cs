@@ -64,6 +64,12 @@ public sealed class ErrorCatalogProviderTests
             new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.RequestTimeout, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(InputErrors.InvalidCharacters, "YAF.Application.Input.InputErrors"),
+            new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.Abandon, "YAF.Application.Jobs.JobErrors"),
+            new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.NotFound, "YAF.Application.Jobs.JobErrors"),
+            new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.NotParked, "YAF.Application.Jobs.JobErrors"),
+            new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.NotOpen, "YAF.Application.Jobs.JobErrors"),
+            new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.DuplicateOpen, "YAF.Application.Jobs.JobErrors"),
+            new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.RetryRequested, "YAF.Application.Jobs.JobErrors"),
             new ErrorCatalogEntry(YAF.Application.Messaging.MessagingErrors.Poison, "YAF.Application.Messaging.MessagingErrors"),
             new ErrorCatalogEntry(YAF.Application.Messaging.OutboxErrors.NotFound, "YAF.Application.Messaging.OutboxErrors"),
             new ErrorCatalogEntry(YAF.Application.Messaging.OutboxErrors.NotParked, "YAF.Application.Messaging.OutboxErrors"));
