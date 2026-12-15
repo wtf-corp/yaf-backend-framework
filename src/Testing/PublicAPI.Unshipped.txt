@@ -72,6 +72,12 @@ YAF.Testing.RecordingIntegrationEventPublisher.Publish<T>(T integrationEvent, YA
 YAF.Testing.RecordingIntegrationEventPublisher.Published() -> System.Collections.Generic.IReadOnlyList<(YAF.Core.Messaging.IIntegrationEvent! Event, YAF.Application.Messaging.PublishOptions? Options)>!
 YAF.Testing.RecordingIntegrationEventPublisher.Published<T>() -> System.Collections.Generic.IReadOnlyList<T>!
 YAF.Testing.RecordingIntegrationEventPublisher.RecordingIntegrationEventPublisher(Microsoft.Extensions.Hosting.IHostEnvironment? environment = null) -> void
+YAF.Testing.RecordingJobScheduler
+YAF.Testing.RecordingJobScheduler.RecordingJobScheduler(Microsoft.Extensions.Hosting.IHostEnvironment? environment = null) -> void
+YAF.Testing.RecordingJobScheduler.Schedule<T>(T job, YAF.Application.Jobs.JobOptions? options = null) -> void
+YAF.Testing.RecordingJobScheduler.ScheduleDetachedAsync<T>(T job, YAF.Application.Jobs.JobOptions? options, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Testing.RecordingJobScheduler.Scheduled() -> System.Collections.Generic.IReadOnlyList<(YAF.Application.Jobs.IJob! Job, YAF.Application.Jobs.JobOptions? Options)>!
+YAF.Testing.RecordingJobScheduler.Scheduled<T>() -> System.Collections.Generic.IReadOnlyList<T>!
 YAF.Testing.ResultAssert
 YAF.Testing.StateMachineAssert
 YAF.Testing.SyntheticData
