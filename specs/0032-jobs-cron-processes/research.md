@@ -15,14 +15,14 @@ What the plan relies on and where it was checked. Dates are the day of the check
 
 ## 2. Npgsql EF Core provider (npgsql.org/efcore/modeling/indexes.html, 2026-12-15; pinned 11.0.0)
 
-- "Treating nulls as non-distinct": `HasIndex(…).IsUnique().AreNullsDistinct(false)` makes PostgreSQL treat nulls as equal in a unique index (`NULLS NOT DISTINCT`, PostgreSQL 15 and later; the test image is `postgres:19`, `src/Testing.Integration/YafPostgreSqlFixture.cs`). The method is the provider's, so the deduplication index of jobs without a tenant is completed where the provider is known (T37, T38).
+- "Treating nulls as non-distinct": `HasIndex(…).IsUnique().AreNullsDistinct(false)` makes PostgreSQL treat nulls as equal in a unique index (`NULLS NOT DISTINCT`, PostgreSQL 15 and later; the test image is `postgres:19`, `src/Testing.Integration/YafPostgreSqlFixture.cs`). The method is the provider's, so the deduplication index of jobs without a tenant is completed where the provider is known (T38, T39).
 
 ## 3. PostgreSQL
 
-- `FOR UPDATE SKIP LOCKED` in the sub-select of one `UPDATE … RETURNING`: as plan 0027's research §3 records it for the outbox; `SkipLockedOutboxClaims` on `main` is the working form T40 follows.
-- `LISTEN`/`NOTIFY` on a connection of its own, and what Npgsql 11.0.0 offers for waiting on a notification: plan 0028's research §5; `OutboxListener` and `OutboxNotifier` on `main` are the working form T43 follows.
+- `FOR UPDATE SKIP LOCKED` in the sub-select of one `UPDATE … RETURNING`: as plan 0027's research §3 records it for the outbox; `SkipLockedOutboxClaims` on `main` is the working form T42 follows.
+- `LISTEN`/`NOTIFY` on a connection of its own, and what Npgsql 11.0.0 offers for waiting on a notification: plan 0028's research §5; `OutboxListener` and `OutboxNotifier` on `main` are the working form that T45 generalises and T46 uses.
 - Session advisory locks (PostgreSQL documentation, "Advisory Lock Functions"): `pg_try_advisory_lock(key bigint)` returns at once with `true` or `false`; the lock belongs to the session and is released by `pg_advisory_unlock` or when the session ends, also when the connection breaks. A transaction-mode pooler gives a statement no session of its own, which is why the lock is taken on the direct connection only (ADR-0047, T2). `hashtextextended(text, 0)` gives a `bigint` from a name.
-- `SELECT … FOR UPDATE` locks the selected row until the transaction ends; a second transaction that selects the same row `FOR UPDATE` waits. EF Core has no operator for it, so the read is raw SQL in the PostgreSQL package (T48).
+- `SELECT … FOR UPDATE` locks the selected row until the transaction ends; a second transaction that selects the same row `FOR UPDATE` waits. EF Core has no operator for it, so the read is raw SQL in the PostgreSQL package (T51).
 
 ## 4. This repository at bac9ab9
 
