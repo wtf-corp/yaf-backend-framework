@@ -23,20 +23,14 @@ public sealed class YafJobsBuilder
     public IServiceCollection Services { get; }
 
     /// <summary>
-    /// Registers the job handlers of the assembly that declares <typeparamref name="TMarker"/>, from the registry the generator names in its
-    /// <see cref="YafHandlersAttribute"/>, together with the job types they run; each handler is also registered as a scoped service of its
-    /// own type when it is not yet. No types are scanned. Registering the same assembly again does nothing.
+    /// Registers the job handlers of the assembly that declares <typeparamref name="TMarker"/> from its generated registry, each also as a scoped
+    /// service of its own type; registering an assembly again does nothing. A package's own job is a <see cref="JobHandlerRegistration"/> service.
     /// </summary>
-    /// <remarks>
-    /// A package that brings a job of its own registers a <see cref="JobHandlerRegistration"/> as a service instead; the host runs it beside
-    /// the jobs of the assemblies named here, and the same rules refuse it when the host starts.
-    /// </remarks>
     /// <typeparam name="TMarker">Any type of the assembly whose job handlers are registered.</typeparam>
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The assembly carries no <see cref="YafHandlersAttribute"/>, or the type it names is not an <see cref="IHandlerRegistry"/>; or a job
-    /// type has no <see cref="JobAttribute"/>, has the name of another job type, has a second handler or has a member marked
-    /// <c>[SecretData]</c>, which is never stored. The message names the type.
+    /// The assembly has no generated registry, or a job type has no <see cref="JobAttribute"/>, another type's name, a second handler or a
+    /// <c>[SecretData]</c> member. The message names the type.
     /// </exception>
     public YafJobsBuilder AddHandlersFrom<TMarker>()
     {

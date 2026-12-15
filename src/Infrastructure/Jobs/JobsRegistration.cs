@@ -34,7 +34,8 @@ internal static class JobsRegistration
     }
 }
 
-// Builds the registry when the host starts, so that a JobHandlerRegistration service it refuses stops the start as an assembly's job does.
+// Builds the registry when the host starts: nothing else resolves it before the first job, so without this check a JobHandlerRegistration
+// service it refuses would not stop the start as an assembly's job does (10 §1, fail at startup).
 file sealed class JobRegistryStartupCheck(IServiceProvider provider) : IStartupCheck
 {
     public string Name => "jobs-registry";

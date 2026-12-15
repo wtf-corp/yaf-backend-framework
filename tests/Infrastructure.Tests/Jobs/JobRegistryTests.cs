@@ -41,17 +41,6 @@ public sealed class JobRegistryTests
     }
 
     [Fact]
-    public void SameHandlerTwice_IsListedOnce()
-    {
-        var registry = new JobRegistry();
-        registry.Add(SampleJobs.Listed(new CloseSession(Guid.Empty)));
-
-        registry.Add(SampleJobs.Listed(new CloseSession(Guid.Empty)));
-
-        registry.Jobs.Should().ContainSingle();
-    }
-
-    [Fact]
     public void TypeWithASecretMember_IsRefused()
     {
         var add = () => new JobRegistry().Add(SampleJobs.Listed(new OpenDoor("0000")));

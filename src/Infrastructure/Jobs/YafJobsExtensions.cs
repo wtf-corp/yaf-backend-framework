@@ -1,6 +1,4 @@
 using Microsoft.Extensions.Hosting;
-using YAF.Application.Configuration;
-using YAF.Infrastructure.Jobs.Cron;
 
 namespace YAF.Infrastructure.Jobs;
 
@@ -8,15 +6,9 @@ namespace YAF.Infrastructure.Jobs;
 public static class YafJobsExtensions
 {
     /// <summary>
-    /// Registers background work for the host: <see cref="JobsOptions"/> and <see cref="CronOptions"/> through
-    /// <see cref="YafOptionsServiceCollectionExtensions.AddYafOptions"/>, bound from the sections <c>Jobs</c> and <c>Cron</c> (<c>Cron</c>
-    /// reloadable), the local wake-up of the runners as the default <see cref="IJobSignal"/>, and the job handlers that
-    /// <paramref name="configure"/> names. Calling it again registers nothing twice; the handlers of every call are kept.
+    /// Registers background work: the sections <c>Jobs</c> and <c>Cron</c>, the runners' local wake-up as the default <see cref="IJobSignal"/>,
+    /// which a provider may replace, and the job handlers <paramref name="configure"/> names. Calling it again registers nothing twice.
     /// </summary>
-    /// <remarks>
-    /// A host that does not call it has no job runner and no cron trigger. No key of <c>Jobs</c> or <c>Cron</c> is required, so a migrator
-    /// host needs none. A provider package may register an <see cref="IJobSignal"/> of its own, which replaces the default one.
-    /// </remarks>
     /// <param name="builder">The host's builder.</param>
     /// <param name="configure">Names the job handlers, and the store of a persistence package.</param>
     /// <returns><paramref name="builder"/>.</returns>

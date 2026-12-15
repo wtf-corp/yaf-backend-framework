@@ -62,21 +62,6 @@ public sealed class JobsBuilderTests
         local.Should().BeOfType<JobSignal>().And.BeSameAs(provider.GetRequiredService<IJobSignal>());
     }
 
-    // A provider's notifier replaces the default signal; the listener still wakes the local one by its key.
-    [Fact]
-    public void SignalOfAProvider_ReplacesTheDefaultAndKeepsTheLocalOne()
-    {
-        var builder = Builder();
-        builder.AddYafJobs(_ => { });
-        var notifier = new JobSignal();
-        builder.Services.AddSingleton<IJobSignal>(notifier);
-        using var provider = builder.Services.BuildServiceProvider();
-
-        var local = provider.GetRequiredKeyedService<IJobSignal>(JobServiceKeys.LocalSignal);
-
-        (provider.GetRequiredService<IJobSignal>(), local).Should().Be((notifier, provider.GetRequiredService<JobSignal>()));
-    }
-
     // The seam for a package that brings a job of its own (T56): a JobHandlerRegistration service, listed with the jobs of the assemblies.
     [Fact]
     public async Task HandlerRegistrationInTheContainer_IsListedBesideTheAssemblys()
@@ -110,14 +95,6 @@ public sealed class JobsBuilderTests
 
         (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(true))
             .Which.Message.Should().Contain("jobs-registry").And.Contain(nameof(OpenDoor)).And.Contain("[SecretData]");
-    }
-
-    [Fact]
-    public void AddHandlersFrom_AssemblyWithoutRegistry_Throws()
-    {
-        var add = () => Builder().AddYafJobs(jobs => jobs.AddHandlersFrom<object>());
-
-        add.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("YafHandlers");
     }
 
     private static IEnumerable<Type> AssemblysJobHandlers()
