@@ -51,7 +51,7 @@ internal static class ReferenceHost
     internal static IServiceCollection Services()
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        builder.Services.AddYafApplication(static _ => { });
+        builder.Services.AddYafApplication(static app => app.AddQuietHours());
         builder.Services.AddYafInfrastructure();
         builder.Services.AddYafOptions<MessagingOptions>("Messaging");
         builder.Services.AddYafOptions<OutboxOptions>("Outbox");

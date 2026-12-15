@@ -58,6 +58,9 @@ Outbox:PollInterval | TimeSpan | 00:00:02 | -
 Outbox:Retention | TimeSpan | 7.00:00:00 | -
 Paging:MaxLimit | int | 200 | -
 Persistence:DisableRowLevelSecurity | bool | false | required
+QuietHours:End | TimeOnly? | - | required
+QuietHours:Start | TimeOnly? | - | required
+QuietHours:TimeZone | string | - | required
 Redaction:Hmac:Key | string | - | secret
 Redaction:Hmac:KeyId | int? | - | -
 Security:AcknowledgedUnsafe | list of string | [] | required
