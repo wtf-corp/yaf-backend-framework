@@ -73,6 +73,27 @@ public sealed class JobsOptionsTests
             });
     }
 
+    // A string committed in appsettings.json and keys of a later provider merge into one section; the keys apply over the string (review of
+    // #1765, F1).
+    [Fact]
+    public void Cron_AJobGivenAsAStringAndAsASection_TakesTheSectionsKeys()
+    {
+        using var provider = Provider(
+            ("Cron:Jobs:yaf.retention.purge", "0 0 3 * * *"),
+            ("Cron:Jobs:yaf.retention.purge:Enabled", "false"),
+            ("Cron:Jobs:yaf.jobs.purge", "0 0 3 * * *"),
+            ("Cron:Jobs:yaf.jobs.purge:Schedule", "0 15 3 * * *"));
+
+        var jobs = provider.GetRequiredService<IOptions<CronOptions>>().Value.Jobs;
+
+        jobs.ToDictionary(job => job.Key, job => (job.Value.Schedule, job.Value.Enabled)).Should().Equal(
+            new Dictionary<string, (string?, bool)>
+            {
+                ["yaf.retention.purge"] = ("0 0 3 * * *", false),
+                ["yaf.jobs.purge"] = ("0 15 3 * * *", true),
+            });
+    }
+
     [Fact]
     public void Cron_UnknownTimeZone_FailsValidation()
     {

@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using YAF.Application.Configuration;
 using YAF.Infrastructure.Jobs.Cron;
 
@@ -18,5 +20,27 @@ internal static class JobsOptionsRegistration
         services.AddYafOptions<JobsOptions>("Jobs");
         services.AddYafOptions<CronOptions>("Cron", reloadable: true)
             .Validate(static options => options.CatchUpWindow >= options.TickInterval, "Cron:CatchUpWindow: at least Cron:TickInterval.");
+        services.AddSingleton<IConfigureOptions<CronOptions>>(provider => new ConfigureNamedOptions<CronOptions>(
+            Options.DefaultName, options => AddSchedulesGivenAsStrings(provider.GetService<IConfiguration>(), options)));
+    }
+
+    // Runs after the binder, which skips "Cron:Jobs:<name>": "<expression>". A job given both ways, such as a string in appsettings.json and
+    // Cron:Jobs:<name>:Enabled from a later provider, takes the section's keys over the string (review of #1765).
+    private static void AddSchedulesGivenAsStrings(IConfiguration? configuration, CronOptions options)
+    {
+        foreach (var entry in configuration?.GetSection("Cron:Jobs").GetChildren() ?? [])
+        {
+            if (entry.Value is not { Length: > 0 } schedule)
+            {
+                continue;
+            }
+
+            if (!options.Jobs.TryGetValue(entry.Key, out var job) || job is null)
+            {
+                options.Jobs[entry.Key] = job = new CronJobOptions();
+            }
+
+            job.Schedule ??= schedule;
+        }
     }
 }
