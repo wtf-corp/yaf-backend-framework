@@ -10,9 +10,11 @@ using Npgsql;
 using YAF.Application.Messaging;
 using YAF.Infrastructure.Messaging.Outbox;
 using YAF.Persistence.EfCore.Audit;
+using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Audit;
+using YAF.Persistence.EfCore.PostgreSql.Jobs;
 using YAF.Persistence.EfCore.PostgreSql.Messaging;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
@@ -64,6 +66,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// <see cref="YafMessagingPersistenceExtensions.UseOutbox{TContext}"/> names: the call throws <see cref="InvalidOperationException"/>,
     /// naming both contexts, when another context that implements <see cref="IOutboxDbContext"/> is registered with this method already,
     /// and registers nothing for the second one.
+    /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IJobsDbContext"/> it also registers the scoped <see cref="IJobStatements"/>, unless one is
+    /// registered already: a job's row is inserted with <c>INSERT … ON CONFLICT DO NOTHING</c> in the transaction open on the context, so a
+    /// second schedule with the deduplication key of a pending or running job writes nothing and raises no error.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -189,6 +196,11 @@ public static class YafPostgresServiceCollectionExtensions
                 builder.Services.Replace(ServiceDescriptor.Singleton<IOutboxSignal>(services => new OutboxNotifier(
                     services.GetKeyedService<IOutboxSignal>(OutboxServiceKeys.LocalSignal), direct)));
             }
+        }
+
+        if (typeof(IJobsDbContext).IsAssignableFrom(typeof(TContext)))
+        {
+            builder.Services.TryAddScoped<IJobStatements>(services => new PostgresJobStatements(services.GetRequiredService<TContext>()));
         }
 
         return builder;
