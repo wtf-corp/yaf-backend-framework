@@ -188,6 +188,61 @@ YAF.Persistence.EfCore.Events.SecurityEventRow.TraceId.get -> string?
 YAF.Persistence.EfCore.Events.SecurityEventRow.TraceId.set -> void
 YAF.Persistence.EfCore.Events.SecurityEventRow.Type.get -> string!
 YAF.Persistence.EfCore.Events.SecurityEventRow.Type.set -> void
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.CronOccurrenceRow() -> void
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.JobId.get -> System.Guid?
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.JobId.set -> void
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.JobName.get -> string!
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.JobName.set -> void
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.ScheduledFor.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.ScheduledFor.set -> void
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.get -> string!
+YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.set -> void
+YAF.Persistence.EfCore.Jobs.IJobsDbContext
+YAF.Persistence.EfCore.Jobs.JobRow
+YAF.Persistence.EfCore.Jobs.JobRow.Attempts.get -> int
+YAF.Persistence.EfCore.Jobs.JobRow.Attempts.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.ClaimedBy.get -> string?
+YAF.Persistence.EfCore.Jobs.JobRow.ClaimedBy.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.ClaimedUntil.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Jobs.JobRow.ClaimedUntil.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.ClaimNumber.get -> int
+YAF.Persistence.EfCore.Jobs.JobRow.ClaimNumber.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.CompletedAt.get -> System.DateTimeOffset?
+YAF.Persistence.EfCore.Jobs.JobRow.CompletedAt.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.CorrelationId.get -> System.Guid
+YAF.Persistence.EfCore.Jobs.JobRow.CorrelationId.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Jobs.JobRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.DeduplicationKey.get -> string?
+YAF.Persistence.EfCore.Jobs.JobRow.DeduplicationKey.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Jobs.JobRow.Id.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Initiator.get -> string?
+YAF.Persistence.EfCore.Jobs.JobRow.Initiator.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.JobRow() -> void
+YAF.Persistence.EfCore.Jobs.JobRow.LastError.get -> string?
+YAF.Persistence.EfCore.Jobs.JobRow.LastError.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.MaxAttempts.get -> int
+YAF.Persistence.EfCore.Jobs.JobRow.MaxAttempts.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Name.get -> string!
+YAF.Persistence.EfCore.Jobs.JobRow.Name.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.NotBefore.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Jobs.JobRow.NotBefore.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Payload.get -> string!
+YAF.Persistence.EfCore.Jobs.JobRow.Payload.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Queue.get -> string!
+YAF.Persistence.EfCore.Jobs.JobRow.Queue.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Status.get -> string!
+YAF.Persistence.EfCore.Jobs.JobRow.Status.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Tenant.get -> System.Guid?
+YAF.Persistence.EfCore.Jobs.JobRow.Tenant.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.Timeout.get -> System.TimeSpan?
+YAF.Persistence.EfCore.Jobs.JobRow.Timeout.set -> void
+YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.get -> string?
+YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.set -> void
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.Messaging.IInboxDbContext
