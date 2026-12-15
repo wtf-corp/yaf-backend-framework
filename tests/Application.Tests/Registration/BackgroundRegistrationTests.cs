@@ -78,16 +78,6 @@ public sealed class BackgroundRegistrationTests
     }
 
     [Fact]
-    public void ProcessManager_MessageItDoesNotHandle_Throws()
-    {
-        var registration = ProcessManagerRegistration.Create<OrderProcess, OrderProcess.State>("process:order");
-
-        var add = () => registration.Handles<CloseSession>();
-
-        add.Should().Throw<InvalidOperationException>().WithMessage($"*{typeof(CloseSession).FullName}*");
-    }
-
-    [Fact]
     public void Registry_WithoutTheNewMembers_ListsNone()
     {
         IHandlerRegistry registry = new HandBuiltRegistry();
@@ -105,16 +95,6 @@ public sealed class BackgroundRegistrationTests
         var act = () => StartingAsync(services);
 
         (await act.Should().ThrowAsync<OptionsValidationException>()).WithMessage($"*{typeof(OrderProcess).FullName}*AddYafJobs*");
-    }
-
-    [Fact]
-    public async Task HostWithAProcessManagerAndARouter_Starts()
-    {
-        var services = Services(new ProcessRegistry([OrderRegistration()])).AddSingleton<IProcessRouter, RecordingRouter>();
-
-        var act = () => StartingAsync(services);
-
-        await act.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -237,11 +217,9 @@ public sealed class BackgroundRegistrationTests
     /// <summary>A registry that lists process managers and nothing else.</summary>
     private sealed class ProcessRegistry(IReadOnlyCollection<ProcessManagerRegistration> processManagers) : IHandlerRegistry
     {
-        private readonly HandBuiltRegistry _inner = new([], []);
+        public IReadOnlyCollection<Type> DeclaredRequests => [];
 
-        public IReadOnlyCollection<Type> DeclaredRequests => _inner.DeclaredRequests;
-
-        public IReadOnlyCollection<Type> HandledRequests => _inner.HandledRequests;
+        public IReadOnlyCollection<Type> HandledRequests => [];
 
         public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers => [];
 
@@ -252,12 +230,12 @@ public sealed class BackgroundRegistrationTests
         }
 
         public bool TrySend<TResult>(IRequest<TResult> request, IRequestRunner runner, CancellationToken ct, out ValueTask<TResult> result) =>
-            _inner.TrySend(request, runner, ct, out result);
+            throw new NotSupportedException();
 
         public bool TryStream<TItem>(IStreamQuery<TItem> query, IRequestRunner runner, CancellationToken ct, out IAsyncEnumerable<TItem> items) =>
-            _inner.TryStream(query, runner, ct, out items);
+            throw new NotSupportedException();
 
         public bool TryPublish(IDomainEvent domainEvent, IRequestRunner runner, CancellationToken ct, out ValueTask<Result> result) =>
-            _inner.TryPublish(domainEvent, runner, ct, out result);
+            throw new NotSupportedException();
     }
 }

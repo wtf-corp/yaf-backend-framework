@@ -5,13 +5,9 @@ using YAF.Core.Results;
 namespace YAF.Application.Registration;
 
 /// <summary>
-/// One cron job (<c>07</c> §3), as an assembly's <see cref="IHandlerRegistry"/> lists it: its type, its name, its default schedule and a
-/// typed call of the job, so that the framework runs an occurrence without reflection.
+/// One cron job (<c>07</c> §3) as a <see cref="IHandlerRegistry"/> lists it, or a package registers it as a service: its type, name and
+/// default schedule, and a typed call of the job.
 /// </summary>
-/// <remarks>
-/// Created by the generated registry through <see cref="Create{TCronJob}"/> from the type's <see cref="CronJobAttribute"/>. A package that
-/// brings a cron job of its own registers its registration as a service, beside the generated ones.
-/// </remarks>
 public sealed class CronJobRegistration
 {
     private readonly Func<IServiceProvider, CronContext, CancellationToken, ValueTask<Result>> _invoke;
@@ -34,7 +30,7 @@ public sealed class CronJobRegistration
     /// <summary>Gets the cron job's name, which finds its schedule under <c>Cron:Jobs:&lt;name&gt;</c>.</summary>
     public string Name { get; }
 
-    /// <summary>Gets the cron expression used when <c>Cron:Jobs:&lt;name&gt;</c> is not configured; <see langword="null"/> when there is none.</summary>
+    /// <summary>Gets the cron expression used without configuration; <see langword="null"/> when there is none.</summary>
     public string? DefaultSchedule { get; }
 
     /// <summary>Lists <typeparamref name="TCronJob"/> as the cron job <paramref name="name"/>.</summary>
@@ -42,9 +38,8 @@ public sealed class CronJobRegistration
     /// <param name="name">The cron job's name, as in its <see cref="CronJobAttribute"/>.</param>
     /// <param name="defaultSchedule">The cron expression used without configuration; <see langword="null"/> for none.</param>
     /// <returns>The registration.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="name"/> is empty or white space, or <paramref name="defaultSchedule"/> is empty or
-    /// white space.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is <see langword="null"/>, empty or white space, or
+    /// <paramref name="defaultSchedule"/> is empty or white space.</exception>
     /// <example>
     /// <code language="csharp">
     /// services.AddSingleton(CronJobRegistration.Create&lt;CloseFinishedSessions&gt;("catalog.close-finished-sessions", "0 */15 * * * *"));

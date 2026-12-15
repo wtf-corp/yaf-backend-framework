@@ -27,19 +27,13 @@ public interface IHandlerRegistry
     /// </summary>
     IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; }
 
-    /// <summary>
-    /// Gets the assembly's job handlers, one entry per handler (<c>07</c> §1); never <see langword="null"/>. Empty unless the generated
-    /// registry lists some.
-    /// </summary>
+    /// <summary>Gets the assembly's job handlers (<c>07</c> §1); empty unless the generated registry lists some.</summary>
     IReadOnlyCollection<JobHandlerRegistration> JobHandlers => [];
 
-    /// <summary>Gets the assembly's cron jobs (<c>07</c> §3); never <see langword="null"/>. Empty unless the generated registry lists some.</summary>
+    /// <summary>Gets the assembly's cron jobs (<c>07</c> §3); empty unless the generated registry lists some.</summary>
     IReadOnlyCollection<CronJobRegistration> CronJobs => [];
 
-    /// <summary>
-    /// Gets the assembly's process managers (<c>04</c> §9); never <see langword="null"/>. Empty unless the generated registry lists some.
-    /// A host with one needs an <see cref="Processes.IProcessRouter"/>, which <c>AddYafJobs</c> registers, or it does not start.
-    /// </summary>
+    /// <summary>Gets the assembly's process managers (<c>04</c> §9); empty unless the generated registry lists some.</summary>
     IReadOnlyCollection<ProcessManagerRegistration> ProcessManagers => [];
 
     /// <summary>Adds the assembly's handlers and validators to <paramref name="services"/>.</summary>

@@ -5,13 +5,9 @@ using YAF.Core.Results;
 namespace YAF.Application.Registration;
 
 /// <summary>
-/// One handler of one job type (<c>07</c> §1), as an assembly's <see cref="IHandlerRegistry"/> lists it: the job type, the handler type,
-/// and a typed call of the handler, so that the job runner runs it without reflection.
+/// One handler of one job type (<c>07</c> §1) as a <see cref="IHandlerRegistry"/> lists it, or a package registers it as a service: the job
+/// type, the handler type and a typed call of the handler. The job's name comes from its <see cref="JobAttribute"/>.
 /// </summary>
-/// <remarks>
-/// Created by the generated registry through <see cref="Create{TJob, THandler}"/>. A package that brings a job of its own registers its
-/// registration as a service, beside the generated ones. The job's name comes from its <see cref="JobAttribute"/>.
-/// </remarks>
 public sealed class JobHandlerRegistration
 {
     private readonly Func<IServiceProvider, IJob, JobContext, CancellationToken, ValueTask<Result>> _invoke;
