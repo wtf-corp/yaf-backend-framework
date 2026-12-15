@@ -67,6 +67,13 @@ Sections of packages planned for a later release (`Messaging:AwsSqs`, `Storage:A
 
 > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q1 and Q2; deviation 6): row `Audit` also has `SealInterval` (default 5 seconds), the interval of the audit sealer's loop; `SealLagThreshold` keeps its default of 1 minute (`05-persistence.md` §7). M6 binds these two. `Anchor` comes with the first anchor adapter and `VerifySchedule` with the cron trigger of M8, each with its reader; until then the table anchor is the default `IAuditAnchor`.
 
+> **Amended 2026-12-15**, by the owner's answer of 2026-12-15 to Q4 (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviations 4 and 5):
+>
+> - Row `Jobs`: `Jobs:PollInterval` (2 s), `Jobs:BatchSize` (20), `Jobs:ClaimDuration` (1 min), `Jobs:MaxAttempts` (10), `Jobs:Retention` (3 days), `Jobs:LagThreshold` (1 min), `Jobs:Queues:<name>:MaxConcurrency` (4). The section is fixed for the process.
+> - Row `Cron`: `Cron:TimeZone` (`UTC`), `Cron:TickInterval` (30 s), `Cron:CatchUpWindow` (1 h), and `Cron:Jobs:<name>` as a string, or with `:Schedule` and `:Enabled`. The section is reloadable (§1 rule 6; `07-jobs-and-scheduling.md` §3).
+> - A row `QuietHours` (`QuietHoursOptions`, in `YAF.Application`): `QuietHours:Start`, `QuietHours:End` and `QuietHours:TimeZone`, with no default zone (`07-jobs-and-scheduling.md` §2).
+> - Row `Audit` has no `VerifySchedule`. The schedule of chain verification is `Cron:Jobs:yaf.audit.verify` (default `0 17 * * * *`), its one key; this replaces what the amendment above says of `VerifySchedule`.
+
 Connection strings use `ConnectionStrings:<name>`; under Aspire they are injected by the AppHost. Three may exist per database:
 
 | Name | Role | Used by |

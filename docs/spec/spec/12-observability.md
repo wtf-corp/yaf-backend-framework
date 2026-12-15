@@ -56,6 +56,8 @@ One `ActivitySource` per package, named as the package (`YAF.Application`, `YAF.
 - Errors: `ActivityStatusCode.Error` only for exceptions and `Failure`/`Unavailable` results; business failures (`Validation`, `NotFound`, `Conflict`) leave the status unset and record `yaf.request.outcome`.
 - HTTP server spans: the built-in ASP.NET Core activity data (available from .NET 11) is used; no separate ASP.NET Core instrumentation package.
 
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 (`specs/0032-jobs-cron-processes/plan.md`, delta): the spans `yaf.job {JobName}` and `yaf.cron {JobName}` come from the source `YAF.Infrastructure.Jobs`.
+
 ## 5. Metrics
 
 One `Meter` per package created through `IMeterFactory`. Names are lower-case dotted, units UCUM. No tenant id, user id or other high-cardinality value as a dimension.
@@ -85,6 +87,8 @@ One `Meter` per package created through `IMeterFactory`. Names are lower-case do
 `docs/articles/telemetry-reference.md` lists every span, metric and log event id; it is generated from a registry (`TelemetryCatalog`) that the code uses for the names, so documentation cannot drift.
 
 > **Amended 2026-12-05**, by the plan approved by the owner on 2026-12-04 (`specs/0020-configuration-observability/plan.md`, deviation 1): the generated reference is `docs/reference/telemetry-reference.md`, since `docs/reference/` holds the generated pages and `docs/articles/` the hand-written ones (`17-ci-release-docs.md` §5). The owner treats a file path as not a decision: ADR-0016 decision 9 is not superseded, and its path reads as `docs/reference/telemetry-reference.md` from now on.
+
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 (`specs/0032-jobs-cron-processes/plan.md`, delta): the types and units of the seven instruments of jobs and cron. `yaf.jobs.pending` and `yaf.jobs.lag` are gauges, `yaf.jobs.lag` in seconds; `yaf.jobs.duration` is a histogram in seconds; `yaf.jobs.failed`, `yaf.jobs.parked`, `yaf.cron.triggered` and `yaf.cron.skipped` are counters.
 
 ## 6. Health
 

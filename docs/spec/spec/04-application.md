@@ -99,6 +99,8 @@ Default pipeline, outermost first:
 
 > **Amended 2026-12-05**, by the owner's decisions of 2026-12-05 (`specs/0020-configuration-observability/plan.md`, decision log Q6): row 3 reads as follows. A request is marked with `[Timeout(seconds)]`; `Yaf:Pipeline:DefaultTimeout` (`TimeSpan`, unset by default) sets the limit for unmarked requests, and unset means no limit for them. When the limit, not the caller, cancels the request, it fails with `core.request.timeout` (`Unavailable`, 503); a caller's cancellation passes as before.
 
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 (`specs/0032-jobs-cron-processes/plan.md`, T15; `18-build-plan.md` §2): `[NoTransaction]` is `NoTransactionAttribute` in `YAF.Application.Pipeline`. On a command it makes `UnitOfWorkMiddleware` pass the request on without a unit of work (§6); on a query it changes nothing. Step 7 keeps its place, so `pipeline.approved.txt` does not change.
+
 Rules:
 
 - Middleware are resolved per request from DI (scoped), are generic or request-specific, and MUST be safe to run twice (the unit of work may retry the inner part on a transient store failure).
@@ -197,6 +199,8 @@ after commit: signal the outbox relay (best effort)
 
 > **Amended 2026-12-09**, by the plan approved by the owner on 2026-12-09 (`specs/0027-messaging-core/plan.md`, deviation 12): `UnitOfWorkScope.RunAsync` and the reduced pipeline of entry points that are not requests are internal to the framework, used by YAF's entry-point packages (the consumer runtime now, the job runner in M8); application code does not call them. The pipeline is built once, in `YAF.Application`: exception boundary, timeout, input guard on the payload's strings, unit of work. The runtime adds its own telemetry around it.
 
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 (`specs/0032-jobs-cron-processes/plan.md`, T15): a command marked `[NoTransaction]` (§3) does not reach `IUnitOfWork.ExecuteAsync`: `UnitOfWorkMiddleware` calls the next step directly.
+
 ## 7. Execution context
 
 One immutable object replaces separate providers and custom headers:
@@ -241,6 +245,8 @@ internal interface IExecutionContextScopeFactory        // framework entry point
 
 - Stamps (`CreatedBy`, `ModifiedBy`) record the initiator when there is one, otherwise the actor; audit rows record both. A handler of asynchronous work that needs the user's **present** rights asks `IPrivilegeSource` for the initiator explicitly; a user deactivated in the meantime then simply has none.
 - A cron job that works tenant by tenant uses `CronContext.ForEachTenantAsync(tenants, async (tenant, ct) => …)`, which the framework runs with one scope per tenant under the cron's system principal. That is the only way application code obtains a context for another tenant besides elevation.
+
+  > **Amended 2026-12-15**, by the owner's answer of 2026-12-15 to Q5 (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviation 6): the shape is `ForEachTenantAsync(IReadOnlyCollection<TenantId> tenants, Func<TenantId, IJobScheduler, CancellationToken, ValueTask> schedule, CancellationToken ct)`, so the delegate is `(tenant, scheduler, ct) => …`, with that tenant's scheduler. Each tenant gets a scope and a unit of work of its own (`07-jobs-and-scheduling.md` §3).
 - Running without a context throws `MissingExecutionContextException`. `Principal.System("cron:purge-retention")` always carries a reason and is audited.
 - `Principal` is one sealed class: `PrincipalKind Kind` (`Anonymous`, `User`, `Service`, `System`), `UserId? UserId`, `string? Name`, and the factories `Principal.Anonymous`, `Principal.User(UserId id)`, `Principal.Service(string name)` and `Principal.System(string reason)`; a name or reason is required. `PrincipalRef` is `sealed record PrincipalRef(PrincipalKind Kind, UserId Id)`.
 
@@ -307,6 +313,13 @@ public sealed class RegistrationProcess : ProcessManager<RegistrationProcess.Sta
 - Compensation is explicit code in the handler of the failure or timeout message; the framework provides no automatic rollback.
 - A process manager holds no business rules; it routes. Decisions stay in aggregates.
 - Process state may hold personal data only if classified; it is covered by retention and erasure like any memento.
+
+> **Amended 2026-12-15**, by the owner's answer of 2026-12-15 to Q8 and the owner's decisions of 2026-12-15 on consumer names (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviation 8):
+>
+> - For each process manager the generator of the handler registry emits one internal adapter class. It implements `IDomainEventHandler<T>` and `IIntegrationEventHandler<T>` for the messages the manager handles and forwards them to `IProcessRouter`, a public interface of `YAF.Application` for generated code. `AddYafJobs` registers the router; a host with a process manager and no router fails the start naming `AddYafJobs`, and one with no `IProcessStateStore` fails it naming `UseProcessState`.
+> - The consumer name of a process manager is `process:` and its namespace-qualified type name, unless its class carries `[Consumer(name)]`. It is the inbox key of the integration events the manager handles and the value of `process_type`, and is at most 184 characters (`06-messaging.md` §4); a longer one fails the start, naming the class and `[Consumer(name)]`. Renaming or moving the class changes the inbox key, so a redelivered message would be handled once more: such a change is deployed after the queue has drained.
+> - Timeouts and `Send` are two framework jobs: `yaf.process.timeout` carries the timeout message, `yaf.process.send` the command, which it dispatches as the system principal. Both store the full type name of what they carry and resolve it only among the types the host registered: the manager's timeouts, and the `[SystemOnly]` requests of the handler registry. A row whose type the host no longer registers fails as any job does and is parked at its limit, so renaming such a type while rows are in flight is deployed after the queue has drained.
+> - Until `YAF2001` and retention for process state (M10, M12), a process state or a timeout message with a classified or secret member fails the start. `Send` throws `InvalidOperationException` at the call, before anything is written, when the command is not a registered `[SystemOnly]` request or has a classified or secret member. The bullet above on personal data in process state holds from M10.
 
 ## 10. Ports declared here
 
