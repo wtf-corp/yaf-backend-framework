@@ -1,8 +1,10 @@
+using System.Reflection;
 using System.Text.Json;
 using ArchUnitNET.Loader;
 using ArchUnitNET.xUnitV3;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 using ReflectionAssembly = System.Reflection.Assembly;
+using Type = System.Type;
 
 namespace Architecture.Tests;
 
@@ -10,6 +12,8 @@ namespace Architecture.Tests;
 public sealed class DependencyTests
 {
     private const string AspireHosting = "YAF.Aspire.Hosting";
+
+    private const string Cronos = "Cronos";
 
     private const string RabbitMqAdapter = "YAF.Messaging.RabbitMq";
 
@@ -270,6 +274,32 @@ public sealed class DependencyTests
             .Should().BeEmpty();
     }
 
+    // ADR-0013 (enforcement), ADR-0003: YAF.Infrastructure declares Cronos, and no other package under src/ declares or references it.
+    // Only the YAF.* assemblies of this project's output are read, as for the RabbitMQ client.
+    [Fact]
+    public void Cronos_IsReferencedByInfrastructureAlone()
+    {
+        var packages = Directory.EnumerateFiles(AppContext.BaseDirectory, "YAF.*.dll").Select(Path.GetFileNameWithoutExtension).ToList();
+
+        DeclaredDependencies("YAF.Infrastructure").Should().Contain(Cronos);
+        packages.Where(package => package != "YAF.Infrastructure"
+                && (DeclaredDependencies(package!).Contains(Cronos)
+                    || ReflectionAssembly.Load(package!).GetReferencedAssemblies().Any(reference => reference.Name == Cronos)))
+            .Should().BeEmpty();
+    }
+
+    // ADR-0013 (enforcement): no public or protected member of a YAF package names a Cronos type; CronSchedule hides it.
+    [Fact]
+    public void Cronos_AppearsInNoPublicSignature()
+    {
+        var packages = Directory.EnumerateFiles(AppContext.BaseDirectory, "YAF.*.dll").Select(Path.GetFileNameWithoutExtension).ToList();
+
+        packages.Should().Contain("YAF.Infrastructure");
+        packages.SelectMany(package => ReflectionAssembly.Load(package!).GetExportedTypes())
+            .SelectMany(type => SignatureTypes(type).Where(IsFromCronos).Select(found => $"{type.FullName}: {found}"))
+            .Should().BeEmpty();
+    }
+
     [Theory]
     [MemberData(nameof(ThinSlicePackages))]
     public void ThinSlicePackage_HasNoPublicTypeInInternalNamespace(string assemblyName)
@@ -296,6 +326,38 @@ public sealed class DependencyTests
             ? [.. dependencies.EnumerateObject().Select(dependency => dependency.Name)]
             : [];
     }
+
+    // The types an exported type shows: its base type and interfaces, and those of its public and protected methods, constructors and
+    // fields. Properties and events show their types through their accessors, which are methods.
+    private static List<Type> SignatureTypes(Type type)
+    {
+        const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static
+            | BindingFlags.DeclaredOnly;
+
+        var shown = new List<Type>(type.GetInterfaces());
+        if (type.BaseType is { } baseType)
+        {
+            shown.Add(baseType);
+        }
+
+        foreach (var method in type.GetMethods(Declared).Cast<MethodBase>().Concat(type.GetConstructors(Declared))
+                     .Where(method => method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly))
+        {
+            shown.AddRange(method.GetParameters().Select(parameter => parameter.ParameterType));
+            if (method is MethodInfo info)
+            {
+                shown.Add(info.ReturnType);
+            }
+        }
+
+        shown.AddRange(type.GetFields(Declared).Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly)
+            .Select(field => field.FieldType));
+        return shown;
+    }
+
+    private static bool IsFromCronos(Type type) =>
+        type.HasElementType ? IsFromCronos(type.GetElementType()!)
+        : type.Assembly.GetName().Name == Cronos || (type.IsGenericType && type.GetGenericArguments().Any(IsFromCronos));
 
     // The .NET libraries and the one third-party package of ADR-0003's row for YAF.Core.
     private static bool IsAllowedForCore(string name) =>

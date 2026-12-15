@@ -18,6 +18,11 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
   </ItemGroup>
 
+  <!-- The cron parser behind CronSchedule; no Cronos type in a public signature (07 §3; ADR-0013). -->
+  <ItemGroup>
+    <PackageReference Include="Cronos" />
+  </ItemGroup>
+
   <!-- A project reference carries neither the analyzers nor YAF.Core.props, which an app gets from the YAF.Core package, so both are named
        here (specs/0009-domain/research.md §6). The analyzers stay out of this package: consumers get them through YAF.Core. -->
   <ItemGroup>
