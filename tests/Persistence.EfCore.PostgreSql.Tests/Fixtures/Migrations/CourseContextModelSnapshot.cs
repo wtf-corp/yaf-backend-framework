@@ -17,7 +17,7 @@ partial class CourseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210070300_CourseMessaging";
+    public override string LastMigrationId => "20261215192714_CourseJobs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -649,6 +649,148 @@ partial class CourseContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id", "OccurredAt");
 
                 b.ToTable("yaf_security_events");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Jobs.CronOccurrenceRow", b =>
+            {
+                b.Property<string>("JobName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("job_name");
+
+                b.Property<DateTimeOffset>("ScheduledFor")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("scheduled_for");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid?>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("status");
+
+                b.HasKey("JobName", "ScheduledFor");
+
+                b.ToTable("yaf_cron_occurrences");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Jobs.JobRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<int>("ClaimNumber")
+                    .HasColumnType("integer")
+                    .HasColumnName("claim_no");
+
+                b.Property<string>("ClaimedBy")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("claimed_by");
+
+                b.Property<DateTimeOffset?>("ClaimedUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("claimed_until");
+
+                b.Property<DateTimeOffset?>("CompletedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("completed_at");
+
+                b.Property<Guid>("CorrelationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correlation_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("DeduplicationKey")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("dedup_key");
+
+                b.Property<string>("Initiator")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("initiator");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("last_error");
+
+                b.Property<int>("MaxAttempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("max_attempts");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("NotBefore")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("not_before");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasMaxLength(1048576)
+                    .HasColumnType("jsonb")
+                    .HasColumnName("payload");
+
+                b.Property<string>("Queue")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("queue");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("status");
+
+                b.Property<Guid?>("Tenant")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<TimeSpan?>("Timeout")
+                    .HasColumnType("interval")
+                    .HasColumnName("timeout");
+
+                b.Property<string>("TraceParent")
+                    .HasMaxLength(55)
+                    .HasColumnType("character varying(55)")
+                    .HasColumnName("trace_parent");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "Queue", "NotBefore", "Id" }, "ix_yaf_jobs_claim")
+                    .HasFilter("status = 'pending'");
+
+                var index = b.HasIndex(new[] { "Tenant", "Name", "DeduplicationKey" }, "ix_yaf_jobs_dedup")
+                    .IsUnique()
+                    .HasFilter("status IN ('pending', 'running') AND dedup_key IS NOT NULL");
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.HasIndex(new[] { "Queue", "ClaimedUntil" }, "ix_yaf_jobs_expired_claim")
+                    .HasFilter("status = 'running'");
+
+                b.ToTable("yaf_jobs");
             });
 
         modelBuilder.Entity("YAF.Persistence.EfCore.Messaging.InboxDeadRow", b =>
