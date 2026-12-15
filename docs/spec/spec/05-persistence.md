@@ -76,6 +76,13 @@ Framework tables are added by opt-in interfaces on the context, each with a `Con
 
 `IOutboxDbContext` (`yaf_outbox`), `IInboxDbContext` (`yaf_inbox`), `IJobsDbContext` (`yaf_jobs`, `yaf_cron_occurrences`), `IIdempotencyDbContext` (`yaf_idempotency`), `IAuditDbContext` (`yaf_audit`, `yaf_audit_seals`, `yaf_audit_checkpoints`, `yaf_audit_anchor`), `IBusinessEventsDbContext` (`yaf_business_events`), `ISecurityEventsDbContext` (`yaf_security_events`), `IProcessDbContext` (`yaf_process_state`), `ISubjectKeysDbContext` (`yaf_subject_keys`), `ILeasesDbContext` (`yaf_leases`, §10).
 
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 to Q2 and Q3 (`specs/0032-jobs-cron-processes/plan.md`, "Schema and migration plan"; deviation 2). The four tables of M8, each added by an app's own migration when its context implements the interface:
+>
+> - `yaf_jobs` as `07-jobs-and-scheduling.md` §1 lists it, with `tenant_id` nullable, `payload` as `jsonb`, `timeout` and `claim_no`, and the two claim indexes and the deduplication index of `07` §1. `IJobsDbContext` shows no `DbSet`; the job stores are the only readers of the table.
+> - `yaf_cron_occurrences`: `job_name`, `scheduled_for` (together the key), `status` (`triggered` or `skipped`), `job_id`, `created_at`. No tenant.
+> - `yaf_process_state`: `id`, `tenant_id`, `process_type` (the process manager's consumer name, in a column of 200), `correlation_key`, `data` (`jsonb`), `status` (`active` or `completed`), `version`, `created_at`, `updated_at`; unique over `(tenant_id, process_type, correlation_key)`.
+> - `yaf_leases`: `name` (the key), `holder`, `expires_at`, `renewed_at`. No tenant.
+
 ## 3. Repositories
 
 ```csharp
@@ -141,6 +148,8 @@ Paging: `Page(int Offset, int Limit)` clamped to `[1, PagingOptions.MaxLimit]` (
    > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q6; deviation 5): creating or dropping a partition needs ownership of its parent table, so the maintenance role gets its rights through two functions and nothing else. The migrator installs `yaf_create_month(regclass, date)` and `yaf_drop_month(regclass, date)`, both `SECURITY DEFINER`, owned by the migrator role, with a fixed `search_path` and `EXECUTE` revoked from `PUBLIC`. The first creates a month of an append-only table. The second drops an expired month only after its checkpoints (§7). The migrator grants the maintenance role named by `Postgres:Roles:<name>:Maintenance` `CONNECT`, `USAGE` on the schema and `EXECUTE` on the two functions. It refuses to finish when that role is a superuser, has `BYPASSRLS`, owns a table or has any privilege on a business table.
 
 **Framework tables.** `yaf_outbox`, `yaf_inbox`, `yaf_jobs` and `yaf_idempotency` carry `tenant_id` and are under row-level security like any tenant table. The outbox relay and the job runner read them across tenants under the system principal with a standing elevation, recorded once when the worker starts (`elevation.started`, reason `outbox-relay` / `job-runner`), not per row. Outbox and job payloads that contain classified members are encrypted at rest with the key ring of purpose `messaging` and removed after their retention (`11` §4).
+
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 to Q2 and the owner's decision of 2026-12-15 on the policy of `yaf_jobs` (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviation 2; ADR-0047). `yaf_jobs` has a nullable `tenant_id` (`07-jobs-and-scheduling.md` §1) and cannot carry the tenant filter of item 1. Its row is marked `[SharedAcrossTenants]`, and the job stores, its only readers, name the context's tenants (`tenant_id = ANY(...)`) in every statement outside an elevation; with `Persistence:DisableRowLevelSecurity` that predicate is the one layer left. The policy `yaf_tenant` is unchanged: the app applies it to `yaf_jobs` with `EnableYafRowLevelSecurity("yaf_jobs")` in its own migration. The migrator does not verify this table's policy, since its isolation check and `RowLevelSecurityAssert` read tenant-owned tables only. `yaf_cron_occurrences` and `yaf_leases` carry no tenant and are marked `[SharedAcrossTenants]`; `yaf_process_state` is tenant-owned, with filter, stamping and policy.
 
 **What row-level security protects against.** A bug in application code: a missing filter, a raw query, a wrong context. It does **not** protect against arbitrary SQL executed as the runtime role, because that SQL could set `yaf.tenant_ids` or `yaf.bypass_rls` itself. SQL injection is prevented by other controls (parameterised access only, `09-security.md` §7); the docs state this boundary.
 
@@ -276,6 +285,8 @@ Both are partitioned and purged as described in §7.
 > - The outbox relay listens only on `ConnectionStrings:<name>-direct`, whether or not the main connection goes through a pooler, which cannot be detected from a connection string. Without it the relay polls, and its startup log line says so. The notification after a commit is sent on a short-lived connection from the direct connection string. Outside Development the direct connection string needs `SslMode=VerifyFull`, as the main one does (`06-messaging.md` §3.1). ADR-0046 supersedes ADR-0012 decision 4 in part: the connection the relay listens on.
 > - `IDistributedLock`, the lease rows of `yaf_leases` and the lease fallback come with `ISingletonWorker` in M8 (`07-jobs-and-scheduling.md` §4): no loop of M7 needs a session lock. M7 builds the relay's part of "Connection pooling".
 
+> **Amended 2026-12-15**, by the owner's answers of 2026-12-15 to Q3 and Q6 (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviations 3 and 7; ADR-0047, which supersedes ADR-0013 in part): as the relay does, the job runners listen for `NOTIFY yaf_jobs`, and a singleton worker takes its session advisory lock, only on `ConnectionStrings:<name>-direct`, whether or not a pooler is in front of the main connection. Without it the runners poll and the lock is a lease row in `yaf_leases`; a startup log line says which mode is active. The audit sealer moves under `ISingletonWorker` with plan 0033 (`07-jobs-and-scheduling.md` §4).
+
 ## 11. Acceptance criteria
 
 Integration tests on PostgreSQL (Testcontainers), each named after the rule it proves:
@@ -294,3 +305,5 @@ Integration tests on PostgreSQL (Testcontainers), each named after the rule it p
 - Pooling: with a transaction-mode pooler and no direct connection string, the relay and singleton workers run on polling and leases.
 
   > **Amended 2026-12-12**, by the owner's answers of 2026-12-12 to Q7 and Q8 (`specs/0028-messaging-rabbitmq/plan.md`, decision log; deviations 1 and 6): the relay's part of this item is M7's. The relay's mode depends only on whether `ConnectionStrings:<name>-direct` is set (ADR-0046, which supersedes ADR-0012 decision 4 in part), so it is proved without a pooler: without the direct connection the relay polls and says so; with it a notification wakes another instance. The singleton workers' part, with leases, comes with `ISingletonWorker` in M8.
+
+  > **Amended 2026-12-15**, by the owner's answers of 2026-12-15 to Q3 and Q6 (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviations 3 and 7): the singleton workers' part is proved as the relay's is, without a pooler: without `ConnectionStrings:<name>-direct` the lock is a lease row, with it a session advisory lock (`07-jobs-and-scheduling.md` §5). The audit sealer's part comes with plan 0033.

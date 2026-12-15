@@ -98,6 +98,8 @@ For each received message the consumer runtime:
 
 > **Amended 2026-12-12**, by the plan approved by the owner on 2026-12-12 (`specs/0028-messaging-rabbitmq/plan.md`, deviation 8): `Inbox:Retention` is not checked against "transport metadata" through the transport contract. The RabbitMQ adapter checks it at start against its own retry span, `Messaging:RabbitMq:MaxDeliveries` × `Messaging:RabbitMq:RetryDelay`, and fails the start when the retention is not above it. `IMessageTransport` gains no member for it.
 
+> **Amended 2026-12-15**, by the owner's decisions of 2026-12-15 on long names (`specs/0032-jobs-cron-processes/plan.md`, decision log): a consumer name is at most 184 characters, so that the actor `system:consumer:<name>` fits the 200-character actor columns of the audit, business-event and security-event tables; a longer one fails the start, naming the handler and the fix. The existing bound of 200 stays; nothing is widened. A process manager's consumer name is `process:` and its namespace-qualified type name, and its class takes `[Consumer(name)]` for an explicit one (`04-application.md` §9).
+
 ## 5. Envelope
 
 CloudEvents 1.0, structured JSON mode, as the canonical form stored in the outbox:
