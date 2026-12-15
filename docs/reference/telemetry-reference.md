@@ -13,6 +13,7 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `YAF.Application` |
 | `YAF.Persistence.EfCore` |
 | `YAF.Infrastructure.Messaging` |
+| `YAF.Infrastructure.Jobs` |
 
 ## Meters
 
@@ -32,6 +33,8 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.audit.seal` | `YAF.Persistence.EfCore` |
 | `send` | `YAF.Infrastructure.Messaging` |
 | `process` | `YAF.Infrastructure.Messaging` |
+| `yaf.job` | `YAF.Infrastructure.Jobs` |
+| `yaf.cron` | `YAF.Infrastructure.Jobs` |
 
 ## Metrics
 
@@ -56,6 +59,13 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.messaging.process.duration` | histogram | `s` | `YAF.Infrastructure` |
 | `yaf.messaging.ignored` | counter | - | `YAF.Infrastructure` |
 | `yaf.messaging.dead_lettered` | counter | - | `YAF.Infrastructure` |
+| `yaf.jobs.pending` | gauge | - | `YAF.Infrastructure` |
+| `yaf.jobs.lag` | gauge | `s` | `YAF.Infrastructure` |
+| `yaf.jobs.duration` | histogram | `s` | `YAF.Infrastructure` |
+| `yaf.jobs.failed` | counter | - | `YAF.Infrastructure` |
+| `yaf.jobs.parked` | counter | - | `YAF.Infrastructure` |
+| `yaf.cron.triggered` | counter | - | `YAF.Infrastructure` |
+| `yaf.cron.skipped` | counter | - | `YAF.Infrastructure` |
 
 ## Log events
 
@@ -83,6 +93,9 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 2012 | `PartitionDropped` | `YAF.Persistence.EfCore` |
 | 2013 | `OutboxWakeUpMode` | `YAF.Persistence.EfCore` |
 | 2014 | `OutboxListenerFailed` | `YAF.Persistence.EfCore` |
+| 2015 | `JobsWakeUpMode` | `YAF.Persistence.EfCore` |
+| 2016 | `JobsListenerFailed` | `YAF.Persistence.EfCore` |
+| 2017 | `SingletonLockMode` | `YAF.Persistence.EfCore` |
 | 3001 | `Unhandled` | `YAF.Http` |
 | 3002 | `AuthnFailed` | `YAF.Http` |
 | 4001 | `SecurityEventInformation` | `YAF.Security` |
@@ -102,6 +115,16 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | 5011 | `MessageHandlerFailed` | `YAF.Infrastructure` |
 | 5012 | `TopologyChecked` | `YAF.Infrastructure` |
 | 5013 | `PublishedEventOffTopic` | `YAF.Infrastructure` |
+| 5014 | `JobRunnerStarted` | `YAF.Infrastructure` |
+| 5015 | `JobFailed` | `YAF.Infrastructure` |
+| 5016 | `JobParked` | `YAF.Infrastructure` |
+| 5017 | `JobRunnerFailed` | `YAF.Infrastructure` |
+| 5018 | `CronTriggerStarted` | `YAF.Infrastructure` |
+| 5019 | `CronTriggerFailed` | `YAF.Infrastructure` |
+| 5020 | `CronOccurrencesSkipped` | `YAF.Infrastructure` |
+| 5021 | `ProcessMessageIgnored` | `YAF.Infrastructure` |
+| 5022 | `SingletonWorkerStarted` | `YAF.Infrastructure` |
+| 5023 | `SingletonWorkerFailed` | `YAF.Infrastructure` |
 | 6001 | `BrokerConnectionLost` | `YAF.Messaging.RabbitMq` |
 | 6002 | `BrokerConnectionRecovered` | `YAF.Messaging.RabbitMq` |
 | 6003 | `BrokerSettlementFailed` | `YAF.Messaging.RabbitMq` |
