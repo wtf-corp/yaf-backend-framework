@@ -12,10 +12,13 @@ namespace YAF.Analyzers.Handlers;
 /// registration of every request handler, stream query handler, domain event handler and validator as a scoped service, and a switch on
 /// the runtime type of a request, stream query or domain event to the <c>IRequestRunner</c> call with its static types. Every integration
 /// event handler is registered as a scoped service of its own type and listed once per event type it handles, with its consumer name
-/// (<c>[Consumer]</c>, or its type name; 06 §4) and a typed invoker. A type the
+/// (<c>[Consumer]</c>, or its type name; 06 §4) and a typed invoker. So is every job handler, once per job type it runs, and every cron
+/// job, with the name and default schedule of its <c>[CronJob]</c> (07 §1, §3); a cron job without it, or with a blank name, has no name
+/// and is refused like a struct. Whether a job type has <c>[Job]</c>, and whether it has one handler, the registry of the jobs checks at startup. A type the
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
 /// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
-/// domain or integration event handler of an event the registry can name, and a handler or validator that is a struct (which <c>AddScoped</c> refuses):
+/// domain or integration event handler of an event the registry can name, a job handler of a job it can name, a cron job, and a handler,
+/// validator or cron job that is a struct (which <c>AddScoped</c> refuses):
 /// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
 /// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
 /// file-local, the registry is reached only through the attribute and is invisible to every other assembly, so that a friend assembly with
@@ -51,12 +54,14 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         if (!RegistryNaming.CanName(type, compilation))
         {
             // Not registrable; a validator is kept by name, so that Emit can refuse a handled request that would run without it, and an
-            // event handler (not itself generic) of an event the registry can name, so that Emit refuses it instead of leaving it out.
+            // event handler or job handler (not itself generic) of an event or job the registry can name, and a cron job (not itself
+            // generic), so that Emit refuses it instead of leaving it out.
             return type.AllInterfaces.Select(contract => Contract(contract) switch
                 {
                     "YAF.Application.Validation.IValidator`1" =>
                         new Entry(Kind.Unnamed, type.ToDisplayString(), contract.TypeArguments[0].ToDisplayString(s_typeFormat), null, 0),
                     "YAF.Application.IDomainEventHandler`1" or "YAF.Application.Messaging.IIntegrationEventHandler`1"
+                        or "YAF.Application.Jobs.IJobHandler`1" or "YAF.Application.Scheduling.ICronJob"
                         when !type.IsGenericType && RegistryNaming.CanNameAll(contract.TypeArguments, compilation) =>
                         new Entry(Kind.UnnamedEventHandler, type.ToDisplayString(), string.Empty, null, 0),
                     _ => null,
@@ -81,6 +86,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                     break;
                 case "YAF.Application.IRequestHandler`2" or "YAF.Application.IStreamQueryHandler`2" or "YAF.Application.IDomainEventHandler`1"
                     or "YAF.Application.Messaging.IIntegrationEventHandler`1" or "YAF.Application.Validation.IValidator`1"
+                    or "YAF.Application.Jobs.IJobHandler`1" or "YAF.Application.Scheduling.ICronJob"
                     when type.TypeKind == TypeKind.Struct:
                     entries.Add(new Entry(Kind.StructHandler, type.ToDisplayString(), string.Empty, null, 0));
                     break;
@@ -99,6 +105,12 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                 case "YAF.Application.Validation.IValidator`1" when named:
                     entries.Add(new Entry(Kind.Validator, name, arguments[0], null, 0));
                     break;
+                case "YAF.Application.Jobs.IJobHandler`1" when named:
+                    entries.Add(new Entry(Kind.Job, name, arguments[0], null, 0));
+                    break;
+                case "YAF.Application.Scheduling.ICronJob":
+                    entries.Add(CronJob(type, name));
+                    break;
             }
         }
 
@@ -114,6 +126,22 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
             .Select(attribute => attribute.ConstructorArguments.FirstOrDefault().Value as string)
             .FirstOrDefault() ?? type.Name;
 
+    // The name and default schedule in [CronJob] on the cron job itself (the attribute is not inherited); without it, or with a blank name,
+    // the cron job has no name.
+    private static Entry CronJob(INamedTypeSymbol type, string name)
+    {
+        var attribute = type.GetAttributes()
+            .FirstOrDefault(attribute => attribute.AttributeClass?.ToDisplayString() == "YAF.Application.Scheduling.CronJobAttribute");
+        if (attribute?.ConstructorArguments.FirstOrDefault().Value is not string cronName || string.IsNullOrWhiteSpace(cronName))
+        {
+            return new Entry(Kind.UnnamedCronJob, type.ToDisplayString(), string.Empty, null, 0);
+        }
+
+        var schedule = attribute.NamedArguments.Where(argument => argument.Key == "DefaultSchedule")
+            .Select(argument => argument.Value.Value as string).FirstOrDefault();
+        return new Entry(Kind.CronJob, name, cronName, schedule, 0);
+    }
+
     // How many base types a request or event has, so that the switch tests a derived type before its base (no case subsumes a later one).
     private static int Depth(ITypeSymbol? type)
     {
@@ -128,16 +156,18 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Entry> found)
     {
-        var entries = found.Distinct().Where(entry => entry.Kind is not (Kind.Unnamed or Kind.UnnamedEventHandler or Kind.StructHandler)).ToList();
+        var entries = found.Distinct()
+            .Where(entry => entry.Kind is not (Kind.Unnamed or Kind.UnnamedEventHandler or Kind.StructHandler or Kind.UnnamedCronJob)).ToList();
         var unnamedEventHandlers = Names(found, Kind.UnnamedEventHandler);
         var structHandlers = Names(found, Kind.StructHandler);
-        if (entries.Count == 0 && unnamedEventHandlers.Count == 0 && structHandlers.Count == 0)
+        var unnamedCronJobs = Names(found, Kind.UnnamedCronJob);
+        if (entries.Count == 0 && unnamedEventHandlers.Count == 0 && structHandlers.Count == 0 && unnamedCronJobs.Count == 0)
         {
             return;
         }
 
         var register = new StringBuilder();
-        foreach (var entry in entries.Where(entry => entry.Kind is not (Kind.Declared or Kind.IntegrationEvent)))
+        foreach (var entry in entries.Where(entry => entry.Kind is not (Kind.Declared or Kind.IntegrationEvent or Kind.Job or Kind.CronJob)))
         {
             var service = entry.Kind switch
             {
@@ -150,10 +180,10 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
                 .Append(service).Append(", ").Append(entry.Type).AppendLine(">(services);");
         }
 
-        // An integration event handler is registered once as its own type, whatever the number of events it handles: the invoker of each
-        // registration resolves it by that type, so that two handlers of one event are both found.
+        // An integration event handler, a job handler and a cron job are registered once as their own type, whatever the number of events
+        // or jobs they handle: the invoker of each registration resolves them by that type, so that two handlers of one event are both found.
         var integrationEventHandlers = entries.Where(entry => entry.Kind == Kind.IntegrationEvent).ToList();
-        foreach (var handler in integrationEventHandlers.Select(entry => entry.Type).Distinct())
+        foreach (var handler in entries.Where(entry => entry.Kind is Kind.IntegrationEvent or Kind.Job or Kind.CronJob).Select(entry => entry.Type).Distinct())
         {
             register.Append("            global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<")
                 .Append(handler).AppendLine(">(services);");
@@ -161,6 +191,11 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
         var integrationEventRegistrations = string.Join(", ", integrationEventHandlers.Select(entry =>
             $"global::YAF.Application.Registration.IntegrationEventHandlerRegistration.Create<{entry.Target}, {entry.Type}>({SymbolDisplay.FormatLiteral(entry.Result!, quote: true)})"));
+
+        var jobHandlerRegistrations = string.Join(", ", entries.Where(entry => entry.Kind == Kind.Job).Select(entry =>
+            $"global::YAF.Application.Registration.JobHandlerRegistration.Create<{entry.Target}, {entry.Type}>()"));
+        var cronJobRegistrations = string.Join(", ", entries.Where(entry => entry.Kind == Kind.CronJob).Select(entry =>
+            $"global::YAF.Application.Registration.CronJobRegistration.Create<{entry.Type}>({SymbolDisplay.FormatLiteral(entry.Target, quote: true)}, {(entry.Result is null ? "null" : SymbolDisplay.FormatLiteral(entry.Result, quote: true))})"));
 
         // A validator the registry cannot name, of a request it handles, fails the registration instead of being left out (fail closed).
         var handled = entries.Where(entry => entry.Kind is Kind.Request or Kind.Stream).Select(entry => entry.Target).ToList();
@@ -170,8 +205,9 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         var refusals = new[]
             {
                 Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
-                Refusal("name these event handlers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
+                Refusal("name these event handlers, job handlers or cron jobs, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
                 Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
+                Refusal("name these cron jobs, which have no [CronJob] with a name", unnamedCronJobs, "carry [CronJob(name)]"),
             }
             .Where(refusal => refusal is not null).ToList();
         if (refusals.Count > 0)
@@ -197,6 +233,12 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
 
                     public global::System.Collections.Generic.IReadOnlyCollection<global::YAF.Application.Registration.IntegrationEventHandlerRegistration> IntegrationEventHandlers { get; } =
                         new global::YAF.Application.Registration.IntegrationEventHandlerRegistration[] { {{integrationEventRegistrations}} };
+
+                    public global::System.Collections.Generic.IReadOnlyCollection<global::YAF.Application.Registration.JobHandlerRegistration> JobHandlers { get; } =
+                        new global::YAF.Application.Registration.JobHandlerRegistration[] { {{jobHandlerRegistrations}} };
+
+                    public global::System.Collections.Generic.IReadOnlyCollection<global::YAF.Application.Registration.CronJobRegistration> CronJobs { get; } =
+                        new global::YAF.Application.Registration.CronJobRegistration[] { {{cronJobRegistrations}} };
 
                     public void Register(global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                     {
@@ -274,12 +316,22 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         IntegrationEvent,
         Validator,
 
+        // A job handler: Target is the job type.
+        Job,
+
+        // A cron job: Target is its name, Result its default schedule.
+        CronJob,
+
         // A validator the registry cannot name: Type is its name for the message, Target the request it validates.
         Unnamed,
 
-        // An event handler the registry cannot name, and a handler or validator that is a struct: Type is its name for the message.
+        // An event handler, job handler or cron job the registry cannot name, and a handler, validator or cron job that is a struct: Type is
+        // its name for the message.
         UnnamedEventHandler,
         StructHandler,
+
+        // A cron job without [CronJob]: Type is its name for the message.
+        UnnamedCronJob,
     }
 
     private sealed record Entry(Kind Kind, string Type, string Target, string? Result, int Depth);
