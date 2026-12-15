@@ -145,7 +145,7 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
     });
 
     // Strict on required members (06 §5): a member whose type is not nullable must be present.
-    private static void RequireNonNullable(JsonTypeInfo info)
+    internal static void RequireNonNullable(JsonTypeInfo info)
     {
         foreach (var property in info.Kind == JsonTypeInfoKind.Object ? info.Properties : [])
         {
@@ -155,7 +155,7 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
 
     // Gives a typed id the converter its generated part declares. The System.Text.Json generator does not see what another generator adds to
     // a type of the same assembly, so for an id declared beside its context the metadata is that of an object without members.
-    private sealed class TypedIdConverterFactory : JsonConverterFactory
+    internal sealed class TypedIdConverterFactory : JsonConverterFactory
     {
         public override bool CanConvert(Type typeToConvert) => typeToConvert.IsAssignableTo(typeof(ITypedId)) && ConverterType(typeToConvert) is not null;
 
@@ -165,7 +165,7 @@ internal sealed class EnvelopeSerializer(IntegrationEventRegistry registry)
         private static Type? ConverterType(Type type) => type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType;
     }
 
-    private sealed class UtcMillisecondsConverter : JsonConverter<DateTimeOffset>
+    internal sealed class UtcMillisecondsConverter : JsonConverter<DateTimeOffset>
     {
         public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDateTimeOffset();
 
