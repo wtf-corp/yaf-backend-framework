@@ -200,6 +200,8 @@ YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.ScheduledFor.get -> System.DateTim
 YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.ScheduledFor.set -> void
 YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.get -> string!
 YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.set -> void
+YAF.Persistence.EfCore.Jobs.IJobStatements
+YAF.Persistence.EfCore.Jobs.IJobStatements.TryInsert(YAF.Persistence.EfCore.Jobs.JobRow! row) -> bool
 YAF.Persistence.EfCore.Jobs.IJobsDbContext
 YAF.Persistence.EfCore.Jobs.JobRow
 YAF.Persistence.EfCore.Jobs.JobRow.Attempts.get -> int
@@ -243,6 +245,7 @@ YAF.Persistence.EfCore.Jobs.JobRow.Timeout.get -> System.TimeSpan?
 YAF.Persistence.EfCore.Jobs.JobRow.Timeout.set -> void
 YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.get -> string?
 YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.set -> void
+YAF.Persistence.EfCore.Jobs.YafJobsPersistenceExtensions
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.Messaging.IInboxDbContext
@@ -407,6 +410,7 @@ override YAF.Persistence.EfCore.Paging.PagedList<T>.GetHashCode() -> int
 override YAF.Persistence.EfCore.Paging.PagedList<T>.ToString() -> string!
 override YAF.Persistence.EfCore.YafDbContext.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder! configurationBuilder) -> void
 static YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions.AddYafDesignTimeContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static YAF.Persistence.EfCore.Jobs.YafJobsPersistenceExtensions.UseJobs<TContext>(this YAF.Infrastructure.Jobs.YafJobsBuilder! builder) -> YAF.Infrastructure.Jobs.YafJobsBuilder!
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseInbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseOutbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
 static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
