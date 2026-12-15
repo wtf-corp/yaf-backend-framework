@@ -846,3 +846,5 @@ YAF.Application.Scheduling.QuietHoursOptions.Start.set -> void
 YAF.Application.Scheduling.QuietHoursOptions.TimeZone.get -> string?
 YAF.Application.Scheduling.QuietHoursOptions.TimeZone.set -> void
 YAF.Application.YafApplicationBuilder.AddQuietHours() -> YAF.Application.YafApplicationBuilder!
+YAF.Application.Pipeline.NoTransactionAttribute
+YAF.Application.Pipeline.NoTransactionAttribute.NoTransactionAttribute() -> void
