@@ -807,3 +807,29 @@ YAF.Application.Processes.ProcessManager<TState>.Data.get -> TState!
 YAF.Application.Processes.ProcessManager<TState>.ProcessManager() -> void
 YAF.Application.Processes.ProcessState
 YAF.Application.Processes.ProcessState.ProcessState() -> void
+YAF.Application.Registration.CronJobRegistration
+YAF.Application.Registration.CronJobRegistration.CronJobType.get -> System.Type!
+YAF.Application.Registration.CronJobRegistration.DefaultSchedule.get -> string?
+YAF.Application.Registration.CronJobRegistration.InvokeAsync(System.IServiceProvider! scope, YAF.Application.Scheduling.CronContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Registration.CronJobRegistration.Name.get -> string!
+static YAF.Application.Registration.CronJobRegistration.Create<TCronJob>(string! name, string? defaultSchedule) -> YAF.Application.Registration.CronJobRegistration!
+YAF.Application.Registration.IHandlerRegistry.CronJobs.get -> System.Collections.Generic.IReadOnlyCollection<YAF.Application.Registration.CronJobRegistration!>!
+YAF.Application.Registration.IHandlerRegistry.JobHandlers.get -> System.Collections.Generic.IReadOnlyCollection<YAF.Application.Registration.JobHandlerRegistration!>!
+YAF.Application.Registration.IHandlerRegistry.ProcessManagers.get -> System.Collections.Generic.IReadOnlyCollection<YAF.Application.Registration.ProcessManagerRegistration!>!
+YAF.Application.Registration.JobHandlerRegistration
+YAF.Application.Registration.JobHandlerRegistration.HandlerType.get -> System.Type!
+YAF.Application.Registration.JobHandlerRegistration.InvokeAsync(System.IServiceProvider! scope, YAF.Application.Jobs.IJob! job, YAF.Application.Jobs.JobContext! context, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Registration.JobHandlerRegistration.JobType.get -> System.Type!
+static YAF.Application.Registration.JobHandlerRegistration.Create<TJob, THandler>() -> YAF.Application.Registration.JobHandlerRegistration!
+YAF.Application.Registration.ProcessManagerRegistration
+YAF.Application.Registration.ProcessManagerRegistration.Handles<TMessage>() -> YAF.Application.Registration.ProcessManagerRegistration!
+YAF.Application.Registration.ProcessManagerRegistration.HandlesTimeout<TTimeout>() -> YAF.Application.Registration.ProcessManagerRegistration!
+YAF.Application.Registration.ProcessManagerRegistration.InvokeAsync(System.IServiceProvider! scope, object! message, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Core.Results.Result>
+YAF.Application.Registration.ProcessManagerRegistration.MessageTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+YAF.Application.Registration.ProcessManagerRegistration.Name.get -> string!
+YAF.Application.Registration.ProcessManagerRegistration.ProcessType.get -> System.Type!
+YAF.Application.Registration.ProcessManagerRegistration.StartedBy<TMessage>() -> YAF.Application.Registration.ProcessManagerRegistration!
+YAF.Application.Registration.ProcessManagerRegistration.StartMessageTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+YAF.Application.Registration.ProcessManagerRegistration.StateType.get -> System.Type!
+YAF.Application.Registration.ProcessManagerRegistration.TimeoutTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+static YAF.Application.Registration.ProcessManagerRegistration.Create<TProcess, TState>(string! name) -> YAF.Application.Registration.ProcessManagerRegistration!
