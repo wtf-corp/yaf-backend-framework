@@ -4,8 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Application.Context;
+using YAF.Application.Registration;
 using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Infrastructure.Health;
@@ -18,7 +20,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// audit trail's registrations stay in this file. A context that does not implement <see cref="IAuditDbContext"/> gets nothing (Q9). The
 /// one context of the host that does gets <see cref="AuditOptions"/>, the scoped <see cref="IAuditSealer"/>, <see cref="IAuditCheckpoints"/> and
 /// <see cref="IAuditChainVerifier"/> on that context with the <c>audit</c> ring required, the <see cref="TableAuditAnchor"/> as the default
-/// <see cref="IAuditAnchor"/>, which an anchor the app registers replaces, the
+/// <see cref="IAuditAnchor"/>, which an anchor the app registers replaces, the cron job <see cref="AuditChainVerificationJob"/>, which a host
+/// without <c>AddYafJobs</c> does not run, the
 /// <see cref="AuditSealerService"/>, a hosted singleton that takes no scoped service, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
 /// <c>yaf.audit.&lt;context&gt;</c> on it. These services are the host's, not bound per context, so a context that implements
 /// <see cref="IAuditDbContext"/> after another context was registered is refused with an <see cref="InvalidOperationException"/> naming
@@ -62,6 +65,13 @@ internal static class AuditRegistration
 
             // An anchor registered before or after this one wins; the table anchor writes to the table of the context it verified.
             services.TryAddScoped<IAuditAnchor>(TableAnchor<TContext>);
+
+            // The public seam for a package's cron job (plan 0032, T30). The job comes from a factory, so that a host without the elevation service
+            // of AddYafApplication still passes validation on build.
+            services.AddScoped(provider => new AuditChainVerificationJob(
+                provider.GetRequiredService<IAuditChainVerifier>(), provider.GetRequiredService<ITenantElevation>()));
+            services.AddSingleton(CronJobRegistration.Create<AuditChainVerificationJob>(
+                AuditChainVerificationJob.CronJobName, AuditChainVerificationJob.DefaultSchedule));
 
             // One sealer loop per host: an audited context is refused after another context, and AddYafDbContext returns early for one already
             // registered. The descriptors are read once the container is built, when every hosted service is registered.
