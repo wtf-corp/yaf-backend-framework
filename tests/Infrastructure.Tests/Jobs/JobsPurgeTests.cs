@@ -214,22 +214,25 @@ public sealed class JobsPurgeTests : IDisposable
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new EventRecorder(_events))
             .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped(_ => new OpenUnitOfWork()).AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<OpenUnitOfWork>())
-            .AddScoped<IJobStore>(provider => new WatchedJobStore(_jobs, before => Purged(provider, nameof(IJobStore), before)))
-            .AddScoped<ICronOccurrenceStore>(
-                provider => new WatchedOccurrenceStore(_occurrences, before => Purged(provider, nameof(ICronOccurrenceStore), before)))
+            .AddScoped<IJobStore>(provider => new WatchedJobStore(_jobs, before => PurgeAsync(provider, nameof(IJobStore), before, _jobs.PurgeAsync)))
+            .AddScoped<ICronOccurrenceStore>(provider => new WatchedOccurrenceStore(
+                _occurrences, before => PurgeAsync(provider, nameof(ICronOccurrenceStore), before, _occurrences.PurgeAsync)))
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         builder.AddYafJobs(_ => { });
-        builder.Services.AddSingleton(CronJobRegistration.Create<OtherCronJob>(Other, "0 0 5 * * *"));
+        builder.Services.AddSingleton(CronJobRegistration.Create<ICronJob>(Other, "0 0 5 * * *"));
         var host = builder.Build();
         _hosts.Add(host);
         return host;
     }
 
-    private void Purged(IServiceProvider scope, string store, DateTimeOffset before)
+    // Records the purge of a store and the state of its scope, moves the clock on and runs the purge.
+    private ValueTask<int> PurgeAsync(
+        IServiceProvider scope, string store, DateTimeOffset before, Func<DateTimeOffset, CancellationToken, ValueTask<int>> purge)
     {
         _purges.Enqueue(new PurgeCall(store, before, scope.GetRequiredService<ITenantScope>().IsCrossTenant,
             scope.GetRequiredService<OpenUnitOfWork>().IsOpen, scope.GetRequiredService<IExecutionContextAccessor>().Current.Actor.Name));
         _clock.Advance(TimeSpan.FromMinutes(1));
+        return purge(before, Ct);
     }
 
     // What a store's purge was given, and the state of the scope the store belongs to.
@@ -256,13 +259,7 @@ public sealed class JobsPurgeTests : IDisposable
         }
     }
 
-    // Abstract, so that the generated registry of this assembly does not list it; no test runs it.
-    private abstract class OtherCronJob : ICronJob
-    {
-        public abstract ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct);
-    }
-
-    private sealed class WatchedOccurrenceStore(ICronOccurrenceStore inner, Action<DateTimeOffset> purged) : ICronOccurrenceStore
+    private sealed class WatchedOccurrenceStore(ICronOccurrenceStore inner, Func<DateTimeOffset, ValueTask<int>> purge) : ICronOccurrenceStore
     {
         public ValueTask<DateTimeOffset?> LastAsync(string jobName, CancellationToken ct) => inner.LastAsync(jobName, ct);
 
@@ -272,14 +269,10 @@ public sealed class JobsPurgeTests : IDisposable
         public ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
             inner.RecordSkippedAsync(jobName, scheduledFor, ct);
 
-        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
-        {
-            purged(before);
-            return inner.PurgeAsync(before, ct);
-        }
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => purge(before);
     }
 
-    private sealed class WatchedJobStore(IJobStore inner, Action<DateTimeOffset> purged) : IJobStore
+    private sealed class WatchedJobStore(IJobStore inner, Func<DateTimeOffset, ValueTask<int>> purge) : IJobStore
     {
         public bool TryAdd(StoredJob job) => inner.TryAdd(job);
 
@@ -302,10 +295,6 @@ public sealed class JobsPurgeTests : IDisposable
 
         public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => inner.MeasureAsync(queue, ct);
 
-        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
-        {
-            purged(before);
-            return inner.PurgeAsync(before, ct);
-        }
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => purge(before);
     }
 }
