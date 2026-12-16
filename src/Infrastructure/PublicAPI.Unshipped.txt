@@ -387,3 +387,13 @@ override YAF.Infrastructure.Processes.StoredProcess.GetHashCode() -> int
 override YAF.Infrastructure.Processes.StoredProcess.ToString() -> string!
 static YAF.Infrastructure.Processes.StoredProcess.operator !=(YAF.Infrastructure.Processes.StoredProcess? left, YAF.Infrastructure.Processes.StoredProcess? right) -> bool
 static YAF.Infrastructure.Processes.StoredProcess.operator ==(YAF.Infrastructure.Processes.StoredProcess? left, YAF.Infrastructure.Processes.StoredProcess? right) -> bool
+YAF.Infrastructure.Workers.IDistributedLock
+YAF.Infrastructure.Workers.IDistributedLock.TryAcquireAsync(string! name, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Workers.IDistributedLockHandle?>
+YAF.Infrastructure.Workers.IDistributedLockHandle
+YAF.Infrastructure.Workers.IDistributedLockHandle.Lost.get -> System.Threading.CancellationToken
+YAF.Infrastructure.Workers.ISingletonWorker
+YAF.Infrastructure.Workers.ISingletonWorker.Interval.get -> System.TimeSpan
+YAF.Infrastructure.Workers.ISingletonWorker.Name.get -> string!
+YAF.Infrastructure.Workers.ISingletonWorker.RunAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Workers.YafSingletonWorkerExtensions
+static YAF.Infrastructure.Workers.YafSingletonWorkerExtensions.AddYafSingletonWorker<TWorker>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
