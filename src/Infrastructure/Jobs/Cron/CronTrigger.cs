@@ -27,6 +27,17 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
     private const string Origin = "cron-trigger";
     private const string Queue = "cron";
 
+    // Records an occurrence of the cron job at this instant, with its job row of queue cron, for JobsTestHooks (15 §3.2), in a standing scope of
+    // its own: whatever the job's schedule, and also when it is disabled.
+    internal async Task TriggerAsync(string name, CancellationToken ct)
+    {
+        var registry = services.GetRequiredService<CronRegistry>();
+        var job = registry.Jobs.FirstOrDefault(job => job.Name == name)
+            ?? throw new InvalidOperationException($"No cron job of this host is named {name}: register it in AddYafJobs.");
+        await InStandingScopeAsync(
+            scope => NewTick(scope, registry).TriggerAsync(job, scope.GetRequiredService<TimeProvider>().GetUtcNow(), ct), ct).ConfigureAwait(false);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var registry = services.GetRequiredService<CronRegistry>();
@@ -37,20 +48,7 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
 
         try
         {
-            var scope = services.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
-            {
-                var seed = new ExecutionContextSeed(null, Principal.System(Origin), null, CorrelationId.New(), Origin);
-                using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
-                {
-                    var elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, stoppingToken)
-                        .ConfigureAwait(false);
-                    await using (elevation.ConfigureAwait(false))
-                    {
-                        await LoopAsync(scope.ServiceProvider, registry, stoppingToken).ConfigureAwait(false);
-                    }
-                }
-            }
+            await InStandingScopeAsync(scope => LoopAsync(scope, registry, stoppingToken), stoppingToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException && stoppingToken.IsCancellationRequested)
         {
@@ -62,13 +60,33 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
         }
     }
 
+    private async Task InStandingScopeAsync(Func<IServiceProvider, Task> work, CancellationToken ct)
+    {
+        var scope = services.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var seed = new ExecutionContextSeed(null, Principal.System(Origin), null, CorrelationId.New(), Origin);
+            using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
+            {
+                var elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, ct).ConfigureAwait(false);
+                await using (elevation.ConfigureAwait(false))
+                {
+                    await work(scope.ServiceProvider).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    private static Tick NewTick(IServiceProvider scope, CronRegistry registry) => new(
+        registry, scope.GetRequiredService<ICronOccurrenceStore>(), scope.GetRequiredService<IJobSignal>(),
+        scope.GetRequiredService<IOptions<JobsOptions>>().Value.MaxAttempts, scope.GetRequiredService<ILogger<CronTrigger>>());
+
     private static async Task LoopAsync(IServiceProvider scope, CronRegistry registry, CancellationToken ct)
     {
         var monitor = scope.GetRequiredService<IOptionsMonitor<CronOptions>>();
         var time = scope.GetRequiredService<TimeProvider>();
         var logger = scope.GetRequiredService<ILogger<CronTrigger>>();
-        var tick = new Tick(registry, scope.GetRequiredService<ICronOccurrenceStore>(), scope.GetRequiredService<IJobSignal>(),
-            scope.GetRequiredService<IOptions<JobsOptions>>().Value.MaxAttempts, logger);
+        var tick = NewTick(scope, registry);
         var beat = monitor.CurrentValue.TickInterval;
         var heartbeat = scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}", beat);
         Log.Started(logger, beat);
@@ -122,6 +140,16 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
                 {
                     Log.Failed(logger, exception.GetType().ToString(), $"cron job {job.Name} is tried again on the next tick");
                 }
+            }
+        }
+
+        // An instant already recorded, as by a second call while a test's clock stands still, moves the occurrence to the next millisecond.
+        public async Task TriggerAsync(CronJobRegistration job, DateTimeOffset now, CancellationToken ct)
+        {
+            var occurrence = now;
+            while (!await store.TryTriggerAsync(job.Name, occurrence, Row(job, occurrence, now), ct).ConfigureAwait(false))
+            {
+                occurrence = occurrence.AddMilliseconds(1);
             }
         }
 
