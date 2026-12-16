@@ -70,7 +70,13 @@ public static class YafPostgresServiceCollectionExtensions
     /// <para>
     /// For a context that implements <see cref="IJobsDbContext"/> it also registers the scoped <see cref="IJobStatements"/>, unless one is
     /// registered already: a job's row is inserted with <c>INSERT … ON CONFLICT DO NOTHING</c> in the transaction open on the context, so a
-    /// second schedule with the deduplication key of a pending or running job writes nothing and raises no error.
+    /// second schedule with the deduplication key of a pending or running job writes nothing and raises no error. It also registers the hosted
+    /// listener that wakes the job runners when another instance commits a job: on <c>ConnectionStrings:&lt;connectionName&gt;-direct</c>
+    /// only, it sends <c>LISTEN yaf_jobs</c> and wakes the runners on each notification. Without that connection string the runners poll every
+    /// <c>Jobs:PollInterval</c>. Log event <c>JobsWakeUpMode</c> says at start which mode is active. The listener does not run in a migrator
+    /// host nor in a host without a job store. When that connection string is set when this method is called, it also replaces the
+    /// <see cref="YAF.Infrastructure.Jobs.IJobSignal"/>, whichever of this method and <c>AddYafJobs</c> is called first: after a commit that
+    /// scheduled a job it wakes the local runners at once and sends <c>NOTIFY yaf_jobs</c> in the background, as the outbox's notifier does.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -201,6 +207,8 @@ public static class YafPostgresServiceCollectionExtensions
         if (typeof(IJobsDbContext).IsAssignableFrom(typeof(TContext)))
         {
             builder.Services.TryAddScoped<IJobStatements>(services => new PostgresJobStatements(services.GetRequiredService<TContext>()));
+            var services = builder.Services;
+            JobsWakeUp.Add(services, configuration, connectionName, () => services.Any(IsMigratorWorker));
         }
 
         return builder;
