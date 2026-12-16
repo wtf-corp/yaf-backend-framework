@@ -364,3 +364,26 @@ YAF.Infrastructure.Jobs.YafJobsBuilder
 YAF.Infrastructure.Jobs.YafJobsBuilder.AddHandlersFrom<TMarker>() -> YAF.Infrastructure.Jobs.YafJobsBuilder!
 YAF.Infrastructure.Jobs.YafJobsBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 YAF.Infrastructure.Jobs.YafJobsExtensions
+YAF.Infrastructure.Processes.IProcessStateStore
+YAF.Infrastructure.Processes.IProcessStateStore.CreateForUpdateAsync(string! type, string! key, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<(YAF.Infrastructure.Processes.StoredProcess! Process, bool Created)>
+YAF.Infrastructure.Processes.IProcessStateStore.LoadForUpdateAsync(string! type, string! key, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Processes.StoredProcess?>
+YAF.Infrastructure.Processes.IProcessStateStore.Save(YAF.Infrastructure.Processes.StoredProcess! process) -> void
+YAF.Infrastructure.Processes.StoredProcess
+YAF.Infrastructure.Processes.StoredProcess.<Clone>$() -> YAF.Infrastructure.Processes.StoredProcess!
+YAF.Infrastructure.Processes.StoredProcess.Data.get -> string!
+YAF.Infrastructure.Processes.StoredProcess.Data.init -> void
+YAF.Infrastructure.Processes.StoredProcess.Deconstruct(out string! Type, out string! Key, out string! Data, out string! Status, out int Version) -> void
+YAF.Infrastructure.Processes.StoredProcess.Equals(YAF.Infrastructure.Processes.StoredProcess? other) -> bool
+YAF.Infrastructure.Processes.StoredProcess.Key.get -> string!
+YAF.Infrastructure.Processes.StoredProcess.Status.get -> string!
+YAF.Infrastructure.Processes.StoredProcess.Status.init -> void
+YAF.Infrastructure.Processes.StoredProcess.StoredProcess(string! Type, string! Key, string! Data, string! Status, int Version) -> void
+YAF.Infrastructure.Processes.StoredProcess.Type.get -> string!
+YAF.Infrastructure.Processes.StoredProcess.Version.get -> int
+const YAF.Infrastructure.Processes.StoredProcess.Active = "active" -> string!
+const YAF.Infrastructure.Processes.StoredProcess.Completed = "completed" -> string!
+override YAF.Infrastructure.Processes.StoredProcess.Equals(object? obj) -> bool
+override YAF.Infrastructure.Processes.StoredProcess.GetHashCode() -> int
+override YAF.Infrastructure.Processes.StoredProcess.ToString() -> string!
+static YAF.Infrastructure.Processes.StoredProcess.operator !=(YAF.Infrastructure.Processes.StoredProcess? left, YAF.Infrastructure.Processes.StoredProcess? right) -> bool
+static YAF.Infrastructure.Processes.StoredProcess.operator ==(YAF.Infrastructure.Processes.StoredProcess? left, YAF.Infrastructure.Processes.StoredProcess? right) -> bool
