@@ -247,6 +247,27 @@ YAF.Persistence.EfCore.Jobs.JobRow.Timeout.set -> void
 YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.get -> string?
 YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.set -> void
 YAF.Persistence.EfCore.Jobs.YafJobsPersistenceExtensions
+YAF.Persistence.EfCore.Processes.IProcessDbContext
+YAF.Persistence.EfCore.Processes.ProcessStateRow
+YAF.Persistence.EfCore.Processes.ProcessStateRow.CorrelationKey.get -> string!
+YAF.Persistence.EfCore.Processes.ProcessStateRow.CorrelationKey.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Processes.ProcessStateRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Data.get -> string!
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Data.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Id.get -> System.Guid
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Id.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.ProcessType.get -> string!
+YAF.Persistence.EfCore.Processes.ProcessStateRow.ProcessType.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Status.get -> string!
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Status.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Processes.ProcessStateRow.TenantId.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.UpdatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Processes.ProcessStateRow.UpdatedAt.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Version.get -> int
+YAF.Persistence.EfCore.Processes.ProcessStateRow.Version.set -> void
+YAF.Persistence.EfCore.Processes.ProcessStateRow.ProcessStateRow() -> void
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.Messaging.IInboxDbContext
