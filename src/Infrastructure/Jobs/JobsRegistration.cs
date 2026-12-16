@@ -51,7 +51,7 @@ internal static class JobsRegistration
         // The descriptors are read when the container is built, so a migrator worker added after AddYafJobs is seen.
         services.AddSingleton<JobExecution>();
         services.AddSingleton<IStartupCheck>(provider => new JobStoreStartupCheck(
-            provider.GetRequiredService<IServiceProviderIsService>(), MigratorHost.IsMigrator(services)));
+            provider.GetRequiredService<IServiceProviderIsService>(), provider.GetRequiredService<CronRegistry>(), MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new CronTrigger(provider, MigratorHost.IsMigrator(services)));
         services.AddSingleton<JobsBacklogMonitor>();
@@ -105,14 +105,16 @@ file sealed class JobRegistryStartupCheck(IServiceProvider provider) : IStartupC
     }
 }
 
-// Fails the start of a host that runs jobs and has no store (plan 0032, "A host without a store"), instead of the first claim of each runner;
-// a migrator runs no runner and needs none.
-file sealed class JobStoreStartupCheck(IServiceProviderIsService services, bool migrator) : IStartupCheck
+// Fails the start of a host that runs jobs and has no store, or has cron jobs and no occurrence store (plan 0032, "A host without a store"),
+// instead of the first claim of each runner or the trigger's first tick; a migrator runs no runner and needs none.
+file sealed class JobStoreStartupCheck(IServiceProviderIsService services, CronRegistry cron, bool migrator) : IStartupCheck
 {
     public string Name => "jobs-store";
 
-    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(migrator || services.IsService(typeof(IJobStore))
-        ? StartupCheckResult.Ok()
-        : StartupCheckResult.Failed($"AddYafJobs runs the jobs of this host from an {nameof(IJobStore)}, and none is registered: call "
-            + "UseJobs<TContext>() in AddYafJobs with the unit-of-work context."));
+    // A host with cron jobs also needs the occurrence store its trigger writes through (T28).
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(
+        migrator || (services.IsService(typeof(IJobStore)) && (cron.Jobs.Count == 0 || services.IsService(typeof(ICronOccurrenceStore))))
+            ? StartupCheckResult.Ok()
+            : StartupCheckResult.Failed($"AddYafJobs runs the jobs of this host from an {nameof(IJobStore)}, and its cron jobs through an "
+                + $"{nameof(ICronOccurrenceStore)}, and one is not registered: call UseJobs<TContext>() in AddYafJobs with the unit-of-work context."));
 }

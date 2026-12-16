@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Reflection;
+using System.Reflection.Emit;
 using Infrastructure.Tests.Jobs.Fixtures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +11,7 @@ using YAF.Application.Scheduling;
 using YAF.Application.Security;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
+using YAF.Domain.Events;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Jobs.Cron;
@@ -232,6 +235,71 @@ public sealed class CronTriggerTests : IDisposable
         _events.Where(e => e.Type == SecurityEventTypes.ElevationStarted && e.Reason == "cron-trigger").Should().ContainSingle();
     }
 
+    // A job whose store call keeps failing is logged and passed over; the jobs after it are still triggered.
+    [Fact]
+    public async Task JobWhoseStoreFails_DoesNotStopTheJobsAfterIt()
+    {
+        Recorded(Marker, s_nine);
+        _store.FailReadsOf(EveryMinute);
+        _clock.SetNow(s_nine.AddSeconds(70));
+
+        await StartAsync([], Job(EveryMinute, "* * * * *"), Job(Marker, "* * * * *"));
+        await _store.UntilAsync(store => store.Jobs.Count == 1, Ct);
+
+        _store.Jobs.Single().Name.Should().Be(Marker);
+    }
+
+    // The cron jobs of an assembly reach the trigger through AddHandlersFrom and its generated registry, here a stand-in that lists one. The
+    // cron job the host registered itself is kept (created here, it is seen as used: CA1812).
+    [Fact]
+    public async Task CronJobOfAnAssembly_IsRegisteredByAddHandlersFromAndTriggered()
+    {
+        Recorded(EveryMinute, s_nine);
+        _clock.SetNow(s_nine.AddSeconds(70));
+
+        await StartAsync([], jobs =>
+        {
+            jobs.Services.AddScoped(_ => new StandInCronJob<OneCronJobRegistry>());
+            AddHandlersFrom(jobs, new OneCronJobRegistry());
+        });
+        await _store.UntilAsync(store => store.Jobs.Count == 1, Ct);
+
+        _store.Jobs.Single().Name.Should().Be(EveryMinute);
+        _hosts.Single().Services.GetRequiredService<CronRegistry>().Jobs.Should().ContainSingle().Which.CronJobType.Should().Be<StandInCronJob<OneCronJobRegistry>>();
+    }
+
+    [Fact]
+    public void AddHandlersFrom_RegistersTheCronJobAsAScopedServiceOfItsType()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+
+        builder.AddYafJobs(jobs => AddHandlersFrom(jobs, new OneCronJobRegistry()));
+
+        builder.Services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(StandInCronJob<OneCronJobRegistry>))
+            .Which.Lifetime.Should().Be(ServiceLifetime.Scoped);
+    }
+
+    [Fact]
+    public void AddHandlersFrom_TwoCronJobsWithOneName_Throws()
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+
+        var add = () => builder.AddYafJobs(jobs => AddHandlersFrom(jobs, new DuplicateCronJobRegistry()));
+
+        add.Should().Throw<TargetInvocationException>().WithInnerExceptionExactly<InvalidOperationException>()
+            .Which.Message.Should().Contain(EveryMinute).And.Contain(nameof(ListedCronJob)).And.Contain(nameof(OtherCronJob));
+    }
+
+    // The plan's "A host without a store": a host with cron jobs needs the occurrence store, which UseJobs registers.
+    [Fact]
+    public async Task HostWithCronJobsAndNoOccurrenceStore_FailsTheStartNamingUseJobs()
+    {
+        var start = () => StartAsync([], jobs => JobsRegistration.Cron(jobs.Services).Add(Job(EveryMinute, "* * * * *")), withOccurrenceStore: false);
+
+        (await start.Should().ThrowAsync<Microsoft.Extensions.Options.OptionsValidationException>()).Which.Message.Should()
+            .Contain(nameof(ICronOccurrenceStore)).And.Contain("UseJobs");
+    }
+
     private static CronJobRegistration Job(string name, string defaultSchedule) => CronJobRegistration.Create<ListedCronJob>(name, defaultSchedule);
 
     private void Recorded(string jobName, DateTimeOffset scheduledFor) => _store.Record(jobName, scheduledFor, "triggered", scheduledFor);
@@ -247,7 +315,10 @@ public sealed class CronTriggerTests : IDisposable
 
     // A host with AddYafApplication and AddYafJobs with the cron jobs, the test's clock, security events, signal and occurrence store, and a
     // heartbeat registry of its own.
-    private async Task StartAsync(KeyValuePair<string, string?>[] settings, params CronJobRegistration[] cronJobs)
+    private Task StartAsync(KeyValuePair<string, string?>[] settings, params CronJobRegistration[] cronJobs) =>
+        StartAsync(settings, jobs => Array.ForEach(cronJobs, JobsRegistration.Cron(jobs.Services).Add));
+
+    private async Task StartAsync(KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool withOccurrenceStore = true)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection(settings);
@@ -256,14 +327,29 @@ public sealed class CronTriggerTests : IDisposable
             .AddSingleton<IHeartbeatRegistry>(_heartbeats)
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton<IJobStore>(new InMemoryJobStore(_clock.TimeProvider))
-            .AddSingleton<ICronOccurrenceStore>(_store)
             .AddSingleton<IJobSignal>(_signal)
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
-        builder.AddYafJobs(jobs => Array.ForEach(cronJobs, JobsRegistration.Cron(jobs.Services).Add));
+        if (withOccurrenceStore)
+        {
+            builder.Services.AddSingleton<ICronOccurrenceStore>(_store);
+        }
+
+        builder.AddYafJobs(configure);
         var host = builder.Build();
         _hosts.Add(host);
         _configuration = (IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>();
         await host.StartAsync(Ct).ConfigureAwait(false);
+    }
+
+    // Calls AddHandlersFrom with a marker of a dynamic assembly whose [YafHandlers] names the registry's type, as the generator's attribute
+    // does; AddHandlersFrom creates its own instance (the one given here is seen as used: CA1812).
+    private static void AddHandlersFrom(YafJobsBuilder jobs, StandInRegistry registry)
+    {
+        var type = registry.GetType();
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName($"CronStandIn.{type.Name}"), AssemblyBuilderAccess.Run,
+            [new CustomAttributeBuilder(typeof(YafHandlersAttribute).GetConstructor([typeof(Type)])!, [type])]);
+        var marker = assembly.DefineDynamicModule("CronStandIn").DefineType("Marker", TypeAttributes.Public).CreateType();
+        typeof(YafJobsBuilder).GetMethod(nameof(YafJobsBuilder.AddHandlersFrom))!.MakeGenericMethod(marker).Invoke(jobs, null);
     }
 
     private sealed class EventRecorder(ConcurrentQueue<SecurityEvent> events) : ISecurityEventRecorder
@@ -301,5 +387,60 @@ public sealed class CronTriggerTests : IDisposable
     private abstract class ListedCronJob : ICronJob
     {
         public abstract ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct);
+    }
+
+    private abstract class OtherCronJob : ListedCronJob;
+
+    // Generic, so that the generated registry of this assembly does not list it, and concrete, so that a host can be built with it.
+    private sealed class StandInCronJob<TRegistry> : ICronJob
+        where TRegistry : StandInRegistry
+    {
+        public ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+    }
+
+    // What a generated registry gives AddHandlersFrom: here only cron jobs.
+    private abstract class StandInRegistry : IHandlerRegistry
+    {
+        public IReadOnlyCollection<Type> DeclaredRequests => [];
+
+        public IReadOnlyCollection<Type> HandledRequests => [];
+
+        public IReadOnlyCollection<IntegrationEventHandlerRegistration> IntegrationEventHandlers => [];
+
+        public abstract IReadOnlyCollection<CronJobRegistration> CronJobs { get; }
+
+        public void Register(IServiceCollection services)
+        {
+        }
+
+        public bool TrySend<TResult>(IRequest<TResult> request, IRequestRunner runner, CancellationToken ct, out ValueTask<TResult> result)
+        {
+            result = default;
+            return false;
+        }
+
+        public bool TryStream<TItem>(IStreamQuery<TItem> query, IRequestRunner runner, CancellationToken ct, out IAsyncEnumerable<TItem> items)
+        {
+            items = AsyncEnumerable.Empty<TItem>();
+            return false;
+        }
+
+        public bool TryPublish(IDomainEvent domainEvent, IRequestRunner runner, CancellationToken ct, out ValueTask<Result> result)
+        {
+            result = default;
+            return false;
+        }
+    }
+
+    private sealed class OneCronJobRegistry : StandInRegistry
+    {
+        public override IReadOnlyCollection<CronJobRegistration> CronJobs =>
+            [CronJobRegistration.Create<StandInCronJob<OneCronJobRegistry>>(EveryMinute, "* * * * *")];
+    }
+
+    private sealed class DuplicateCronJobRegistry : StandInRegistry
+    {
+        public override IReadOnlyCollection<CronJobRegistration> CronJobs =>
+            [Job(EveryMinute, "* * * * *"), CronJobRegistration.Create<OtherCronJob>(EveryMinute, "* * * * *")];
     }
 }

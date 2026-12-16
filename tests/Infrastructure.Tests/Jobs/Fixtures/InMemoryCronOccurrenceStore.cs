@@ -14,6 +14,7 @@ internal sealed class InMemoryCronOccurrenceStore(TimeProvider time) : ICronOccu
     private readonly List<StoredJob> _jobs = [];
     private readonly List<(Func<InMemoryCronOccurrenceStore, bool> Condition, TaskCompletionSource Reached)> _waiters = [];
     private int _reads;
+    private string? _failing;
 
     public IReadOnlyList<CronOccurrence> Occurrences => Read<IReadOnlyList<CronOccurrence>>(() => [.. _occurrences]);
 
@@ -22,8 +23,16 @@ internal sealed class InMemoryCronOccurrenceStore(TimeProvider time) : ICronOccu
     // How often the latest occurrence of a job was read: once per enabled job on each tick.
     public int Reads => Read(() => _reads);
 
+    // Makes every read of the job's latest occurrence throw, as a store that keeps failing for one job would.
+    public void FailReadsOf(string jobName) => _failing = jobName;
+
     public ValueTask<DateTimeOffset?> LastAsync(string jobName, CancellationToken ct)
     {
+        if (jobName == _failing)
+        {
+            throw new InvalidOperationException($"The store failed for {jobName}.");
+        }
+
         DateTimeOffset? last = null;
         Change(() =>
         {

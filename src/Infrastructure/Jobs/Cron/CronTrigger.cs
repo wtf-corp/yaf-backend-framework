@@ -20,8 +20,8 @@ namespace YAF.Infrastructure.Jobs.Cron;
 // instances the occurrence's key picks one winner; the loser writes nothing. A job with no recorded occurrence starts at the first one after
 // this instance first saw it, so a first deploy triggers nothing from the past. After each occurrence it triggered it calls IJobSignal.Notify,
 // since that transaction is the store's own, not a unit of work. It beats yaf.cron-trigger (07 §4) at least once per tick interval it started
-// with, also when a reload lengthens the interval. A tick whose store fails is logged by the exception's type only (12 §2 rule 3), and the next
-// tick tries again. No trigger runs in a migrator host or in a host without cron jobs.
+// with, also when a reload lengthens the interval. A job whose store fails is logged by the exception's type only (12 §2 rule 3) and its name,
+// the jobs after it go on, and the next tick tries it again. No trigger runs in a migrator host or in a host without cron jobs.
 internal sealed partial class CronTrigger(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "cron-trigger";
@@ -107,34 +107,48 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
         // When this instance first saw each job that had no recorded occurrence.
         private readonly Dictionary<string, DateTimeOffset> _firstSeen = new(StringComparer.Ordinal);
 
+        // A job whose store fails is logged by the exception's type and its name, and the jobs after it go on; it is tried again on the next
+        // tick.
         public async Task RunAsync(CronOptions options, DateTimeOffset now, CancellationToken ct)
         {
             var zone = TimeZoneInfo.FindSystemTimeZoneById(options.TimeZone);
             foreach (var job in registry.Jobs)
             {
-                options.Jobs.TryGetValue(job.Name, out var configured);
-                if (configured is { Enabled: false } || !CronSchedule.TryParse(configured?.Schedule ?? job.DefaultSchedule, out var schedule, out _))
+                try
                 {
-                    continue;
+                    await RunAsync(job, options, zone, now, ct).ConfigureAwait(false);
                 }
+                catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
+                {
+                    Log.Failed(logger, exception.GetType().ToString(), $"cron job {job.Name} is tried again on the next tick");
+                }
+            }
+        }
 
-                var last = await store.LastAsync(job.Name, ct).ConfigureAwait(false);
-                if (last is null && _firstSeen.TryAdd(job.Name, now))
-                {
-                    continue;
-                }
+        private async Task RunAsync(CronJobRegistration job, CronOptions options, TimeZoneInfo zone, DateTimeOffset now, CancellationToken ct)
+        {
+            options.Jobs.TryGetValue(job.Name, out var configured);
+            if (configured is { Enabled: false } || !CronSchedule.TryParse(configured?.Schedule ?? job.DefaultSchedule, out var schedule, out _))
+            {
+                return;
+            }
 
-                var (trigger, skipped) = DueOccurrences.Between(schedule, zone, last ?? _firstSeen[job.Name], now, options.CatchUpWindow);
-                if (skipped.Count > 0)
-                {
-                    await store.RecordSkippedAsync(job.Name, skipped, ct).ConfigureAwait(false);
-                    Log.Skipped(logger, skipped.Count, job.Name);
-                }
+            var last = await store.LastAsync(job.Name, ct).ConfigureAwait(false);
+            if (last is null && _firstSeen.TryAdd(job.Name, now))
+            {
+                return;
+            }
 
-                if (trigger is { } occurrence && await store.TryTriggerAsync(job.Name, occurrence, Row(job, occurrence, now), ct).ConfigureAwait(false))
-                {
-                    signal.Notify();
-                }
+            var (trigger, skipped) = DueOccurrences.Between(schedule, zone, last ?? _firstSeen[job.Name], now, options.CatchUpWindow);
+            if (skipped.Count > 0)
+            {
+                await store.RecordSkippedAsync(job.Name, skipped, ct).ConfigureAwait(false);
+                Log.Skipped(logger, skipped.Count, job.Name);
+            }
+
+            if (trigger is { } occurrence && await store.TryTriggerAsync(job.Name, occurrence, Row(job, occurrence, now), ct).ConfigureAwait(false))
+            {
+                signal.Notify();
             }
         }
 
