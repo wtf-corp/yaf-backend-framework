@@ -25,16 +25,24 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
     private const string Running = "the next run claims again";
     private const string Stopped = "the runner has stopped";
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (migrator)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         var queues = services.GetRequiredService<IOptions<JobsOptions>>().Value.Queues.Keys;
         var instance = Guid.CreateVersion7(services.GetRequiredService<TimeProvider>().GetUtcNow()).ToString("N");
-        return Task.WhenAll(queues.Select(queue => RunAsync(queue, $"{Origin}:{queue}:{instance}", stoppingToken)));
+        var runners = queues.Select(queue => RunAsync(queue, $"{Origin}:{queue}:{instance}", stoppingToken)).ToList();
+
+        // A runner that faults faults the service at once, as the outbox relay does, rather than once the others have stopped.
+        while (runners.Count > 0)
+        {
+            var ended = await Task.WhenAny(runners).ConfigureAwait(false);
+            await ended.ConfigureAwait(false);
+            runners.Remove(ended);
+        }
     }
 
     private async Task RunAsync(string queue, string holder, CancellationToken stoppingToken)

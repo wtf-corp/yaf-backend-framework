@@ -109,17 +109,26 @@ public sealed class JobRunnerTests : IDisposable
         _clock.Now.Should().Be(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
     }
 
-    // A runner stuck in a handler for three intervals turns liveness unhealthy (07 §4, §5 item 5).
+    // Idle runners beat on each poll, so four intervals after registration none is stalled; a runner stuck in a handler for three intervals
+    // turns liveness unhealthy (07 §4, §5 item 5).
     [Fact]
     public async Task Runner_BeatsItsHeartbeat()
     {
-        Add("default", "wait");
         await StartAsync();
-        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+        await _watch.UntilAsync(watch => watch.Claims.Select(claim => claim.Queue).Distinct().Count() == 3, Ct);
         var heartbeats = _host!.Services.GetRequiredService<HeartbeatRegistry>();
+        await AdvanceOnePollAsync();
+        await AdvanceOnePollAsync();
+        await AdvanceOnePollAsync();
+        await AdvanceOnePollAsync();
+        var stalledWhileIdle = heartbeats.AnyStalled();
+        Add("default", "wait");
+        _host.Services.GetRequiredService<IJobSignal>().Notify();
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
 
         _clock.Advance(s_poll * 3);
 
+        stalledWhileIdle.Should().BeFalse();
         heartbeats.AnyStalled().Should().BeTrue();
         heartbeats.Invoking(registry => registry.Register("yaf.job-runner.default", s_poll)).Should().Throw<InvalidOperationException>();
     }
@@ -170,6 +179,14 @@ public sealed class JobRunnerTests : IDisposable
         (record.Level, record.GetStructuredStateValue("ExceptionType")).Should().Be((LogLevel.Error, typeof(InvalidOperationException).ToString()));
         record.Message.Should().Be("A run of the job runner of queue default failed with System.InvalidOperationException; the next run claims again");
         logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
+    }
+
+    // Moves the clock by one poll interval and waits until the runner of each queue has claimed again, so has beaten.
+    private async Task AdvanceOnePollAsync()
+    {
+        var claims = _watch.Claims.GroupBy(claim => claim.Queue).ToDictionary(group => group.Key, group => group.Count());
+        _clock.Advance(s_poll);
+        await _watch.UntilAsync(watch => claims.All(queue => watch.ClaimsOf(queue.Key) > queue.Value), Ct).ConfigureAwait(false);
     }
 
     // A due row of the probe job in the tenant above, as the scheduler writes it.
