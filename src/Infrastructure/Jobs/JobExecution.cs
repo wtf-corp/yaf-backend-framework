@@ -6,6 +6,7 @@ using YAF.Application.Errors;
 using YAF.Application.Jobs;
 using YAF.Application.Pipeline;
 using YAF.Core.Results;
+using YAF.Infrastructure.Jobs.Cron;
 
 namespace YAF.Infrastructure.Jobs;
 
@@ -16,7 +17,9 @@ namespace YAF.Infrastructure.Jobs;
 // handler's changes, and a completion that finds the claim lost fails that unit of work, so they roll back. A job without a tenant is left
 // for the runner to complete after the commit (Q2). Every failure, an exception included, is returned as an outcome for the runner to
 // settle (T25); only a cancellation of the runner's token passes. Each attempt is the span yaf.job {JobName} and is timed (T26); it runs
-// without the runner's execution context, so the runner's log scope and span are neither in the job's records nor its parent.
+// without the runner's execution context, so the runner's log scope and span are neither in the job's records nor its parent. A row of queue
+// cron is an occurrence of a cron job (T29): origin cron, actor Principal.System("cron:<name>"), no tenant and no initiator, run by
+// CronExecution.
 internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry registry, JobPayloadSerializer serializer, IMeterFactory meterFactory)
 {
     public const string Origin = "job";
@@ -50,7 +53,9 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
         await using (scope.ConfigureAwait(false))
         {
             var provider = scope.ServiceProvider;
-            var seed = new ExecutionContextSeed(job.Tenant, Principal.System($"job:{job.Name}"), job.Initiator, job.CorrelationId, Origin);
+            var seed = job.Queue == CronExecution.Queue
+                ? new ExecutionContextSeed(job.Tenant, CronExecution.Actor(job.Name), null, job.CorrelationId, CronExecution.Origin)
+                : new ExecutionContextSeed(job.Tenant, Principal.System($"job:{job.Name}"), job.Initiator, job.CorrelationId, Origin);
             using (provider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
             {
                 try
@@ -68,17 +73,12 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
 
     private async ValueTask<JobOutcome> RunHandlerAsync(IServiceProvider provider, StoredJob job, Activity? activity, CancellationToken ct)
     {
-        var entry = registry.TryFind(job.Name, out var found)
-            ? found
-            : throw new InvalidOperationException(
-                $"No job type of this host is named {job.Name}: register its handler in AddYafJobs, or deploy the rename after its queue has drained.");
-        var payload = (IJob)serializer.Read(provider.GetRequiredService<JobPayloadProtection>().Restore(job), entry.Type);
-        var context = new JobContext(job.Id, job.Name, job.Queue, job.Attempts + 1);
+        var work = job.Queue == CronExecution.Queue ? CronExecution.Prepare(provider, job) : Prepare(provider, job);
         var lost = false;
-        var result = await provider.GetRequiredService<EntryPointPipeline>().RunAsync(payload, entry.Handler.HandlerType, job.Timeout,
+        var result = await provider.GetRequiredService<EntryPointPipeline>().RunAsync(work.Payload, work.HandlerType, job.Timeout,
             async token =>
             {
-                var handled = await entry.Handler.InvokeAsync(provider, payload, context, token).ConfigureAwait(false);
+                var handled = await work.InvokeAsync(token).ConfigureAwait(false);
                 lost = handled.IsSuccess && job.Tenant is not null && !provider.GetRequiredService<IJobStore>().Complete(job);
                 return lost ? Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError()) : handled;
             },
@@ -93,4 +93,18 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
             : lost ? JobOutcome.ClaimLost
             : JobOutcome.Of(result.Errors);
     }
+
+    private Work Prepare(IServiceProvider provider, StoredJob job)
+    {
+        var entry = registry.TryFind(job.Name, out var found)
+            ? found
+            : throw new InvalidOperationException(
+                $"No job type of this host is named {job.Name}: register its handler in AddYafJobs, or deploy the rename after its queue has drained.");
+        var payload = (IJob)serializer.Read(provider.GetRequiredService<JobPayloadProtection>().Restore(job), entry.Type);
+        var context = new JobContext(job.Id, job.Name, job.Queue, job.Attempts + 1);
+        return new Work(payload, entry.Handler.HandlerType, token => entry.Handler.InvokeAsync(provider, payload, context, token));
+    }
+
+    // What the pipeline runs for one row: the payload its input guard reads, the type whose [Timeout] sets the limit, and the handler's call.
+    internal readonly record struct Work(object Payload, Type HandlerType, Func<CancellationToken, ValueTask<Result>> InvokeAsync);
 }
