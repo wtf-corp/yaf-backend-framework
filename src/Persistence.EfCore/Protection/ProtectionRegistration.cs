@@ -3,7 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using YAF.Application.Authorization;
 using YAF.Application.Configuration;
+using YAF.Application.Jobs;
+using YAF.Application.Registration;
 using YAF.Application.Security.Protection;
 using YAF.Core.Classification;
 using YAF.Domain.Mementos;
@@ -19,7 +22,8 @@ namespace YAF.Persistence.EfCore.Protection;
 /// singleton that takes no scoped service; the field protector, scoped as the key ring, for a context whose model has a protected field or
 /// that implements <see cref="ISubjectKeysDbContext"/>, which then requires the <c>encryption</c> and <c>lookup</c> rings; and for such a
 /// context its <see cref="IReEncryption"/>, a singleton that takes no scoped service, and the readiness check of its re-encryption, degraded
-/// while values are left (<c>12</c> §6). A context that implements <see cref="IAuditDbContext"/> and reaches an audited class, as the audit
+/// while values are left (<c>12</c> §6), and the cron job <c>yaf.reencrypt</c> with the job it schedules, which a host with
+/// <c>AddYafJobs</c> runs (<c>07</c> §3; plan 0032, T56). A context that implements <see cref="IAuditDbContext"/> and reaches an audited class, as the audit
 /// interceptor decides it (a class marked <see cref="AuditedAttribute"/>, or an aggregate or child data class not marked
 /// <see cref="NotAuditedAttribute"/>), whose memento has a <see cref="StoredInClearAttribute"/> member also gets the field protector
 /// and the two rings, which the audit trail seals that member with (<c>05</c> §7), but no re-encryption: the audit's values are never
@@ -78,6 +82,13 @@ internal static class ProtectionRegistration
                 HealthStatus.Degraded,
                 [YafHealthTags.Ready],
                 TimeSpan.FromSeconds(2)));
+
+            // A factory, so that a host without AddYafJobs, which has no scheduler and no trigger, still passes validation on build.
+            services.TryAddScoped(provider => new ReEncryptionCron(
+                provider.GetRequiredService<IJobScheduler>(), provider.GetRequiredService<ITenantElevation>()));
+            services.TryAddScoped<ReEncryptionJobHandler>();
+            services.AddSingleton(CronJobRegistration.Create<ReEncryptionCron>(ReEncryptionCron.Name, ReEncryptionCron.DefaultSchedule));
+            services.AddSingleton(JobHandlerRegistration.Create<ReEncryptionJob, ReEncryptionJobHandler>());
         }
 
         return services;
