@@ -33,6 +33,7 @@ namespace YAF.Persistence.EfCore.UnitOfWork;
 /// decides, and signals for the rows of the joined run too. A host without messaging has no outbox signal, one without jobs no job signal.
 /// A job row is never tracked: the scope's <see cref="EfJobStore"/> counts the rows it wrote, and an attempt signals when that count grew
 /// between the start of its transaction and its commit, so neither an earlier command of the scope nor an earlier attempt leaves one behind.
+/// Each attempt marks its transaction on the context as the unit of work's, the only one a row of the outbox or of the jobs is written in.
 /// A retried attempt first clears the context's change tracker and the aggregate tracker. Runs in an activity <c>yaf.uow</c> of source
 /// <c>YAF.Persistence.EfCore</c> with <c>yaf.uow.retries</c>, <c>yaf.uow.domain_events</c> and, when there is an execution context, its
 /// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c>, and counts retries in
@@ -179,6 +180,7 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
         {
+            _db.UnitOfWorkTransaction = transaction;
             var result = await RunRoundsAsync(work, attempt, ct).ConfigureAwait(false);
             if (result.IsSuccess)
             {

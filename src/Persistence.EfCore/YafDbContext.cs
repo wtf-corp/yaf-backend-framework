@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using YAF.Persistence.EfCore.Conventions;
 
 namespace YAF.Persistence.EfCore;
@@ -40,6 +41,13 @@ public abstract class YafDbContext : DbContext
     internal Guid? CurrentTenantId => Services.TenantScope.TenantId?.Value;
 
     internal Guid[] AdditionalTenantIds => [.. Services.TenantScope.AdditionalTenants.Select(tenant => tenant.Value)];
+
+    // The transaction of the unit of work open on the context, which the unit of work sets as it begins: the only one a row of yaf_outbox or
+    // yaf_jobs is written in, so that one written in a query transaction, which saves nothing, throws (plan 0032, T44).
+    internal IDbContextTransaction? UnitOfWorkTransaction { get; set; }
+
+    // Whether the transaction open on the context is the unit of work's.
+    internal bool InUnitOfWork => Database.CurrentTransaction is { } transaction && transaction == UnitOfWorkTransaction;
 
     /// <summary>
     /// Converts the typed members of the data classes declared in the derived context's assembly: a typed id to its <see cref="Guid"/>,
