@@ -17,6 +17,7 @@ using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
@@ -78,10 +79,13 @@ public sealed class JobRunnerTests : IDisposable
         await _watch.UntilAsync(watch => watch.Claims.Select(claim => claim.Queue).Distinct().Count() == 3, Ct);
         _clock.Advance(s_poll);
         await _watch.UntilAsync(watch => watch.ClaimsOf("default") >= 2, Ct);
+        await _watch.UntilAsync(watch => watch.Events.Any(e => e.Reason == "cron-trigger"), Ct);
 
-        var started = _watch.Events.Where(e => e.Type == SecurityEventTypes.ElevationStarted).ToList();
+        var started = _watch.Events.Where(e => e.Type == SecurityEventTypes.ElevationStarted).Select(e => e.Reason);
 
-        started.Should().HaveCount(3, "one runner for each of default, cron and maintenance").And.OnlyContain(e => e.Reason == "job-runner");
+        started.Should().BeEquivalentTo(
+            ["job-runner", "job-runner", "job-runner", "cron-trigger"],
+            "one runner for each of default, cron and maintenance, and the trigger of yaf.jobs.purge");
     }
 
     [Fact]
@@ -218,7 +222,8 @@ public sealed class JobRunnerTests : IDisposable
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         if (withStore)
         {
-            builder.Services.AddSingleton<IJobStore>(new WatchedStore(_store, _watch));
+            builder.Services.AddSingleton<IJobStore>(new WatchedStore(_store, _watch))
+                .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider));
         }
 
         builder.AddYafJobs(_ => { });

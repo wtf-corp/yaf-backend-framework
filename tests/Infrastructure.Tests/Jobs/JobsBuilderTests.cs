@@ -10,6 +10,7 @@ using YAF.Application.Registration;
 using YAF.Infrastructure;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
@@ -74,7 +75,8 @@ public sealed class JobsBuilderTests
     public async Task HandlerRegistrationInTheContainer_IsListedBesideTheAssemblys()
     {
         var builder = Builder();
-        builder.Services.AddSingleton<IJobStore>(new InMemoryJobStore(TimeProvider.System));
+        builder.Services.AddSingleton<IJobStore>(new InMemoryJobStore(TimeProvider.System))
+            .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(TimeProvider.System));
         builder.Services.AddSingleton(SampleJobs.Listed(new RemindSpeaker(SyntheticData.Email(1))));
 
         // What the runners the host starts need beside the store (T23).

@@ -19,7 +19,8 @@ namespace YAF.Infrastructure.Jobs;
 // the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21); and
 // the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
 // what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28); and the checks of
-// the cron configuration, at start and on reload, with the CronJobRegistration services in the registry (T30).
+// the cron configuration, at start and on reload, with the CronJobRegistration services in the registry (T30); and the cron job
+// yaf.jobs.purge (T31).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -57,9 +58,13 @@ internal static class JobsRegistration
         // The descriptors are read when the container is built, so a migrator worker added after AddYafJobs is seen.
         services.AddSingleton<JobExecution>();
         services.AddSingleton<IStartupCheck>(provider => new JobStoreStartupCheck(
-            provider.GetRequiredService<IServiceProviderIsService>(), Cron(services), MigratorHost.IsMigrator(services)));
+            provider.GetRequiredService<IServiceProviderIsService>(), MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new CronTrigger(provider, MigratorHost.IsMigrator(services)));
+
+        // A factory, as for IJobScheduler: the purge is registered in every host, a migrator host without a store included.
+        services.AddScoped(provider => ActivatorUtilities.CreateInstance<JobsPurge>(provider));
+        services.AddSingleton(CronJobRegistration.Create<JobsPurge>(JobsPurge.Name, JobsPurge.DefaultSchedule));
         services.AddSingleton<JobsBacklogMonitor>();
         services.AddHealthChecks().Add(new HealthCheckRegistration(
             JobsHealthCheck.Name,
@@ -112,17 +117,15 @@ file sealed class JobRegistryStartupCheck(IServiceProvider provider) : IStartupC
     }
 }
 
-// Fails the start of a host that runs jobs and has no store, or has cron jobs and no occurrence store (plan 0032, "A host without a store"),
-// instead of the first claim of each runner or the trigger's first tick; a migrator runs no runner and needs none.
-file sealed class JobStoreStartupCheck(IServiceProviderIsService services, CronRegistry cron, bool migrator) : IStartupCheck
+// Fails the start of a host that runs jobs and has no store or no occurrence store (plan 0032, "A host without a store"), instead of the
+// first claim of each runner or the trigger's first tick; a migrator runs no runner and needs none.
+file sealed class JobStoreStartupCheck(IServiceProviderIsService services, bool migrator) : IStartupCheck
 {
     public string Name => "jobs-store";
 
-    // A host with cron jobs, of its assemblies or as CronJobRegistration services, also needs the occurrence store its trigger writes through
-    // (T28, T30).
+    // Every host has the cron job yaf.jobs.purge (T31), so it also needs the occurrence store its trigger writes through.
     public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(
-        migrator || (services.IsService(typeof(IJobStore))
-            && ((cron.Jobs.Count == 0 && !services.IsService(typeof(CronJobRegistration))) || services.IsService(typeof(ICronOccurrenceStore))))
+        migrator || (services.IsService(typeof(IJobStore)) && services.IsService(typeof(ICronOccurrenceStore)))
             ? StartupCheckResult.Ok()
             : StartupCheckResult.Failed($"AddYafJobs runs the jobs of this host from an {nameof(IJobStore)}, and its cron jobs through an "
                 + $"{nameof(ICronOccurrenceStore)}, and one is not registered: call UseJobs<TContext>() in AddYafJobs with the unit-of-work context."));

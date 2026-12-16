@@ -16,6 +16,7 @@ using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Infrastructure.Messaging.Outbox;
 using YAF.Testing;
 
@@ -281,6 +282,7 @@ public sealed class JobRunnerFailureTests : IDisposable
             .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton<IJobStore>(_store)
+            .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider))
             .AddSingleton(JobHandlerRegistration.Create<Probe, FailureProbe<Probe>>())
             .AddScoped(_ => new FailureProbe<Probe>(_runs))
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));

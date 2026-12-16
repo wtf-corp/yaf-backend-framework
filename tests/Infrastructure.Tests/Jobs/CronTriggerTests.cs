@@ -265,7 +265,8 @@ public sealed class CronTriggerTests : IDisposable
         await _store.UntilAsync(store => store.Jobs.Count == 1, Ct);
 
         _store.Jobs.Single().Name.Should().Be(EveryMinute);
-        _hosts.Single().Services.GetRequiredService<CronRegistry>().Jobs.Should().ContainSingle().Which.CronJobType.Should().Be<StandInCronJob<OneCronJobRegistry>>();
+        _hosts.Single().Services.GetRequiredService<CronRegistry>().Jobs.Select(job => job.CronJobType).Should()
+            .BeEquivalentTo([typeof(StandInCronJob<OneCronJobRegistry>), typeof(JobsPurge)]);
     }
 
     [Fact]
@@ -314,14 +315,14 @@ public sealed class CronTriggerTests : IDisposable
     }
 
     // A host with AddYafApplication and AddYafJobs with the cron jobs, the test's clock, security events, signal and occurrence store, and a
-    // heartbeat registry of its own.
+    // heartbeat registry of its own. The purge AddYafJobs registers is disabled, so that the reads counted are those of the test's cron jobs.
     private Task StartAsync(KeyValuePair<string, string?>[] settings, params CronJobRegistration[] cronJobs) =>
         StartAsync(settings, jobs => Array.ForEach(cronJobs, JobsRegistration.Cron(jobs.Services).Add));
 
     private async Task StartAsync(KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool withOccurrenceStore = true)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
-        builder.Configuration.AddInMemoryCollection(settings);
+        builder.Configuration.AddInMemoryCollection([KeyValuePair.Create($"Cron:Jobs:{JobsPurge.Name}:Enabled", (string?)"false"), .. settings]);
         _heartbeats = new HeartbeatRecorder(new HeartbeatRegistry(_clock.TimeProvider));
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new EventRecorder(_events))
             .AddSingleton<IHeartbeatRegistry>(_heartbeats)

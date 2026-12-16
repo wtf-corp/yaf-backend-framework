@@ -11,6 +11,7 @@ using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
@@ -175,6 +176,7 @@ public sealed class JobRunnerConcurrencyTests : IDisposable
             .AddSingleton<IHeartbeatRegistry>(provider => provider.GetRequiredService<HeartbeatRegistry>())
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton<IJobStore>(new CountingStore(_store, _claims))
+            .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider))
             .AddSingleton(JobHandlerRegistration.Create<Probe, GatedProbe<Probe>>())
             .AddScoped(_ => new GatedProbe<Probe>(_gates))
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
