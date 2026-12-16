@@ -10,7 +10,8 @@ using StringReader = YAF.Application.Input.StringReader;
 namespace YAF.Infrastructure.Processes;
 
 // The outputs of one handled message (04 §9; plan 0032, T34). They are kept until the router has the handler's success and calls WriteTo with
-// the scope's services, so a failed handler leaves none. What could not be delivered is refused at the call. Send is T67's.
+// the scope's services, so a failed handler leaves none. What could not be delivered is refused at the call, except
+// a command the host does not register (T67): only the scope's services know the registered ones, so WriteTo refuses it before it schedules the job.
 internal sealed class ProcessContext(ProcessManagerRegistration process, string key, TimeProvider time) : IProcessContext
 {
     private readonly List<Action<IServiceProvider>> _outputs = [];
@@ -24,7 +25,22 @@ internal sealed class ProcessContext(ProcessManagerRegistration process, string 
         _outputs.Add(services => services.GetRequiredService<IIntegrationEventPublisher>().Publish(integrationEvent));
     }
 
-    public void Send<TResult>(ICommand<TResult> command) => throw new NotSupportedException();
+    public void Send<TResult>(ICommand<TResult> command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var type = command.GetType();
+        ProcessSendPayload.Check(type);
+        var job = new ProcessSendJob(type.ToString(), ProcessSendPayload.Write(command, type));
+        _outputs.Add(services =>
+        {
+            if (ProcessSendJobHandler.Find(services.GetRequiredService<ApplicationRegistrations>(), job.Command) != type)
+            {
+                throw new InvalidOperationException($"Command {type} has no handler in this host: call AddHandlersFrom with its assembly in AddYafApplication.");
+            }
+
+            services.GetRequiredService<IJobScheduler>().Schedule(job);
+        });
+    }
 
     // The strings are checked here, as the job's own check sees them only inside the payload's JSON, where they are escaped.
     public void RequestTimeout<TTimeout>(TTimeout timeout, TimeSpan delay)
