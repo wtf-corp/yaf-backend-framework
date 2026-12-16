@@ -109,8 +109,8 @@ public sealed class JobRunnerTests : IDisposable
         _clock.Now.Should().Be(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
     }
 
-    // Idle runners beat on each poll, so four intervals after registration none is stalled; a runner stuck in a handler for three intervals
-    // turns liveness unhealthy (07 §4, §5 item 5).
+    // Idle runners beat on each poll, so four intervals after registration none is stalled; a runner whose four slots (MaxConcurrency) are
+    // stuck in handlers for three intervals turns liveness unhealthy (07 §4, §5 item 5).
     [Fact]
     public async Task Runner_BeatsItsHeartbeat()
     {
@@ -122,9 +122,13 @@ public sealed class JobRunnerTests : IDisposable
         await AdvanceOnePollAsync();
         await AdvanceOnePollAsync();
         var stalledWhileIdle = heartbeats.AnyStalled();
-        Add("default", "wait");
+        for (var slot = 0; slot < 4; slot++)
+        {
+            Add("default", "wait");
+        }
+
         _host.Services.GetRequiredService<IJobSignal>().Notify();
-        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+        await _watch.UntilAsync(watch => watch.Runs.Count == 4, Ct);
 
         _clock.Advance(s_poll * 3);
 
