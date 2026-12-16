@@ -22,6 +22,7 @@ using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
@@ -256,6 +257,7 @@ public sealed partial class JobTelemetryTests : IDisposable
             .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton<IJobStore>(_store)
+            .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider))
             .AddSingleton(JobHandlerRegistration.Create<Probe, TelemetryProbe<Probe>>())
             .AddScoped(provider => new TelemetryProbe<Probe>(_runs, provider.GetRequiredService<ILogger<JobTelemetryTests>>()))
             .Configure<JobsOptions>(options => options.Queues["default"].MaxConcurrency = 1)
