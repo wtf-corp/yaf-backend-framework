@@ -171,13 +171,20 @@ YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Messag
 YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>
 YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.AsyncIdentity(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
 YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.EventIsHandledAsTheSystemPrincipalAndStampedWithTheInitiatorAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.JobOfAUserWhoLostThePermissionStillRunsAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.JobRowNamingAnotherUserGainsNoneOfTheirRightsAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.JobRunsAsTheSystemPrincipalWithTheSchedulerAsInitiatorAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestAsAConsumerIsRefusedAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestFromAJobIsRefusedAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.SystemOnlyRequestFromAJobRunsAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.SystemOnlyRequestOfTheConsumerRunsAsync() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequestAsAConsumerIsRefusedAsync() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequestFromAJobIsRefusedAsync() -> System.Threading.Tasks.Task!
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.CreateEvent() -> YAF.Core.Messaging.IIntegrationEvent!
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.EffectOf(TDbContext! db, YAF.Core.Messaging.IIntegrationEvent! integrationEvent) -> System.Linq.IQueryable<YAF.Persistence.EfCore.AggregateData!>!
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequest.get -> object!
 abstract YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.PermissionRequestPermission.get -> YAF.Application.Authorization.Permission!
+virtual YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.CreateJob() -> YAF.Application.Jobs.IJob?
 virtual YAF.Testing.Integration.Security.AsyncIdentity<TEntryPoint, TDbContext>.UserScopedRequest.get -> object?
 virtual YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.MessagingConfiguration() -> System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string?>>!
 const YAF.Testing.Integration.YafRabbitMqFixture.Image = "rabbitmq:4.4" -> string!
