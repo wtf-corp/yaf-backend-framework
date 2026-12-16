@@ -1,4 +1,5 @@
 using YAF.Application.Context;
+using YAF.Core.Ids;
 using YAF.Infrastructure.Jobs;
 
 namespace YAF.Persistence.EfCore.Jobs;
@@ -7,13 +8,13 @@ namespace YAF.Persistence.EfCore.Jobs;
 /// Writes <c>yaf_jobs</c> through the unit-of-work context (<c>07</c> §1; plan 0032, "How a row is written"). A scheduled job's row is written
 /// at once by the provider's <see cref="IJobStatements.TryInsert"/> in the transaction of the unit of work open on the context, so it
 /// commits with the change, a rollback leaves none, and a retried attempt, whose transaction is a new one, writes it once. The handler's
-/// tracked changes are not flushed. Settling, measuring and purging are in <c>EfJobStore.Settling.cs</c>; claiming is not supported yet: no
-/// host runs a runner on this store. Outside an elevation every member reaches only the context's tenants (plan 0032, "What isolates
-/// yaf_jobs"): with row-level security off that is the one layer left.
+/// tracked changes are not flushed. A claim is the provider's <see cref="IJobStatements.ClaimAsync"/>; settling, measuring and purging are in
+/// <c>EfJobStore.Settling.cs</c>. Outside an elevation every member reaches only the context's tenants, and a claim none (plan 0032, "What
+/// isolates yaf_jobs"): with row-level security off that is the one layer left.
 /// </summary>
 /// <param name="db">The unit-of-work context; it implements <see cref="IJobsDbContext"/>.</param>
 /// <param name="statements">The provider's statements on the context.</param>
-/// <param name="timeProvider">Gives the time a job is completed and until when a claim is extended.</param>
+/// <param name="timeProvider">Gives the time a claim is due against, a job is completed and until when a claim is extended.</param>
 internal sealed partial class EfJobStore(YafDbContext db, IJobStatements statements, TimeProvider timeProvider) : IJobStore
 {
     public bool TryAdd(StoredJob job)
@@ -53,7 +54,51 @@ internal sealed partial class EfJobStore(YafDbContext db, IJobStatements stateme
         });
     }
 
-    public ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct) => throw NotYet();
+    public async ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+
+        // The runner claims inside its elevation; outside one the claim reads none, whatever the policy.
+        if (!db.IsCrossTenant)
+        {
+            return [];
+        }
+
+        var rows = await statements.ClaimAsync(claim, timeProvider.GetUtcNow(), ct).ConfigureAwait(false);
+        return [.. rows.Select(Stored)];
+    }
+
+    private static StoredJob Stored(JobRow row) => new(JobId.From(row.Id), row.Tenant is { } tenant ? TenantId.From(tenant) : null, row.Name,
+        row.Queue, row.Payload, CorrelationId.From(row.CorrelationId), row.MaxAttempts, row.CreatedAt)
+    {
+        Initiator = Initiator(row.Initiator),
+        TraceParent = row.TraceParent,
+        DeduplicationKey = row.DeduplicationKey,
+        Timeout = row.Timeout,
+        NotBefore = row.NotBefore,
+        Attempts = row.Attempts,
+        ClaimedBy = row.ClaimedBy,
+        ClaimNumber = row.ClaimNumber,
+    };
+
+    // Reads <kind>:<id> back, as TryAdd writes it.
+    private static PrincipalRef? Initiator(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var separator = value.IndexOf(':', StringComparison.Ordinal);
+        var kind = value[..separator] switch
+        {
+            "user" => PrincipalKind.User,
+            "service" => PrincipalKind.Service,
+            "system" => PrincipalKind.System,
+            _ => PrincipalKind.Anonymous,
+        };
+        return new PrincipalRef(kind, UserId.From(Guid.Parse(value[(separator + 1)..])));
+    }
 
     // The initiator is written <kind>:<id>, as the audit trail writes a principal.
     private static string Kind(PrincipalKind kind) => kind switch
@@ -63,6 +108,4 @@ internal sealed partial class EfJobStore(YafDbContext db, IJobStatements stateme
         PrincipalKind.System => "system",
         _ => "anonymous",
     };
-
-    private static NotSupportedException NotYet() => new("The job store only adds rows so far; claiming comes with the runner.");
 }
