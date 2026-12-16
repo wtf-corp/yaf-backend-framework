@@ -19,6 +19,7 @@ using YAF.Persistence.EfCore.PostgreSql.Messaging;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Processes;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
+using YAF.Persistence.EfCore.PostgreSql.Workers;
 using YAF.Persistence.EfCore.Processes;
 
 namespace YAF.Persistence.EfCore.PostgreSql;
@@ -84,6 +85,14 @@ public static class YafPostgresServiceCollectionExtensions
     /// For a context that implements <see cref="IProcessDbContext"/> it also registers the scoped <see cref="IProcessStateLocks"/>, unless one
     /// is registered already: a process is created with <c>INSERT … ON CONFLICT DO NOTHING</c> and read with <c>SELECT … FOR UPDATE</c> in the
     /// unit of work's transaction, so the messages of one process are handled one after the other.
+    /// </para>
+    /// <para>
+    /// When <c>ConnectionStrings:&lt;connectionName&gt;-direct</c> is set when this method is called, it also registers the host's
+    /// <see cref="YAF.Infrastructure.Workers.IDistributedLock"/> for singleton workers: a session advisory lock on an unpooled connection of
+    /// its own from that connection string, never on the main one, held until the handle is disposed or the connection breaks. It takes the
+    /// place of the lease lock, whichever of this method and <c>AddYafLeaseLock</c> is called first, and leaves a lock the app registered
+    /// itself. Without that connection string it registers no lock, and a host with a singleton worker calls <c>AddYafLeaseLock</c>. Log
+    /// event <c>SingletonLockMode</c> says at start which mode is active.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -223,6 +232,7 @@ public static class YafPostgresServiceCollectionExtensions
             builder.Services.TryAddScoped<IProcessStateLocks>(services => new ForUpdateProcessLocks(services.GetRequiredService<TContext>()));
         }
 
+        DistributedLockSelection.Add(builder.Services, configuration, connectionName);
         return builder;
     }
 
