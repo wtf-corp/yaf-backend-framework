@@ -10,13 +10,20 @@ namespace YAF.Persistence.EfCore.Jobs;
 /// commits with the change, a rollback leaves none, and a retried attempt, whose transaction is a new one, writes it once. The handler's
 /// tracked changes are not flushed. A claim is the provider's <see cref="IJobStatements.ClaimAsync"/>; settling, measuring and purging are in
 /// <c>EfJobStore.Settling.cs</c>. Outside an elevation every member reaches only the context's tenants, and a claim none (plan 0032, "What
-/// isolates yaf_jobs"): with row-level security off that is the one layer left.
+/// isolates yaf_jobs"): with row-level security off that is the one layer left. The store counts the rows it wrote, in <see cref="Written"/>,
+/// so that the unit of work wakes the runners after a commit that wrote one (plan 0032, T43): a job row is never tracked.
 /// </summary>
 /// <param name="db">The unit-of-work context; it implements <see cref="IJobsDbContext"/>.</param>
 /// <param name="statements">The provider's statements on the context.</param>
 /// <param name="timeProvider">Gives the time a claim is due against, a job is completed and until when a claim is extended.</param>
 internal sealed partial class EfJobStore(YafDbContext db, IJobStatements statements, TimeProvider timeProvider) : IJobStore
 {
+    /// <summary>
+    /// The rows <see cref="TryAdd"/> wrote in this scope, committed or not; never reset, so a unit of work compares the count at the start of
+    /// its attempt with the count at its commit.
+    /// </summary>
+    public int Written { get; private set; }
+
     public bool TryAdd(StoredJob job)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -32,7 +39,7 @@ internal sealed partial class EfJobStore(YafDbContext db, IJobStatements stateme
                 $"Job {job.Name} is scheduled for a tenant this scope may not reach: outside an elevation a job runs in one of the scope's tenants.");
         }
 
-        return statements.TryInsert(new JobRow
+        var written = statements.TryInsert(new JobRow
         {
             Id = job.Id.Value,
             Tenant = job.Tenant?.Value,
@@ -52,6 +59,12 @@ internal sealed partial class EfJobStore(YafDbContext db, IJobStatements stateme
             CreatedAt = job.CreatedAt,
             Status = "pending",
         });
+        if (written)
+        {
+            Written++;
+        }
+
+        return written;
     }
 
     public async ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct)
