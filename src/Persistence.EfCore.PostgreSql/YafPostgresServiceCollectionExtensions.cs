@@ -17,7 +17,9 @@ using YAF.Persistence.EfCore.PostgreSql.Audit;
 using YAF.Persistence.EfCore.PostgreSql.Jobs;
 using YAF.Persistence.EfCore.PostgreSql.Messaging;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
+using YAF.Persistence.EfCore.PostgreSql.Processes;
 using YAF.Persistence.EfCore.PostgreSql.Tenancy;
+using YAF.Persistence.EfCore.Processes;
 
 namespace YAF.Persistence.EfCore.PostgreSql;
 
@@ -77,6 +79,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// host nor in a host without a job store. When that connection string is set when this method is called, it also replaces the
     /// <see cref="YAF.Infrastructure.Jobs.IJobSignal"/>, whichever of this method and <c>AddYafJobs</c> is called first: after a commit that
     /// scheduled a job it wakes the local runners at once and sends <c>NOTIFY yaf_jobs</c> in the background, as the outbox's notifier does.
+    /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IProcessDbContext"/> it also registers the scoped <see cref="IProcessStateLocks"/>, unless one
+    /// is registered already: a process is created with <c>INSERT … ON CONFLICT DO NOTHING</c> and read with <c>SELECT … FOR UPDATE</c> in the
+    /// unit of work's transaction, so the messages of one process are handled one after the other.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
@@ -209,6 +216,11 @@ public static class YafPostgresServiceCollectionExtensions
             builder.Services.TryAddScoped<IJobStatements>(services => new PostgresJobStatements(services.GetRequiredService<TContext>()));
             var services = builder.Services;
             JobsWakeUp.Add(services, configuration, connectionName, () => services.Any(IsMigratorWorker));
+        }
+
+        if (typeof(IProcessDbContext).IsAssignableFrom(typeof(TContext)))
+        {
+            builder.Services.TryAddScoped<IProcessStateLocks>(services => new ForUpdateProcessLocks(services.GetRequiredService<TContext>()));
         }
 
         return builder;
