@@ -69,6 +69,8 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
     // what they run already. A store that fails throws here. Cancelling ends the wait, not the jobs.
     internal async Task<int> RunDueAsync(CancellationToken ct)
     {
+        // Read before the first wait, so that a run that ends during it counts.
+        var first = Volatile.Read(ref _ended);
         var ready = Task.WhenAll(services.GetRequiredService<IOptions<JobsOptions>>().Value.Queues.Keys.Select(queue => Ready(queue).Task));
         await Task.WhenAny(ready, ExecuteTask ?? Task.CompletedTask).WaitAsync(ct).ConfigureAwait(false);
         if (ExecuteTask is not { IsCompleted: false })
@@ -77,7 +79,6 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
 
         var cycles = await ready.ConfigureAwait(false);
-        var first = Volatile.Read(ref _ended);
         while (true)
         {
             // Nothing is left once a pass claims nothing and no run ended since it began: a run may have scheduled a job the pass missed.

@@ -100,6 +100,26 @@ public sealed class JobsTestHooksTests : IDisposable
         _store.Rows.Should().OnlyContain(row => row.Status == JobStatus.Succeeded);
     }
 
+    // The run ends while the hook still waits for the first claim of another queue. With one slot, the runner of default claims again only once
+    // that run was counted.
+    [Fact]
+    public async Task RunDue_WhenARunEndsBeforeEveryQueueHasClaimed_CountsIt()
+    {
+        Add("wait");
+        var store = new HeldStore(_store);
+        var hooks = Hooks(configure: services => services.AddSingleton<IJobStore>(store)
+            .Configure<JobsOptions>(options => options.Queues["default"].MaxConcurrency = 1));
+        await _host!.StartAsync(Ct);
+
+        var run = hooks.RunDueAsync(Ct);
+        _runs.Release.SetResult();
+        await store.DefaultClaimedAgain.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        store.ReleaseReports.SetResult();
+        var count = await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        count.Should().Be(1);
+    }
+
     [Fact]
     public async Task RunDue_OfAHostThatIsNotStarted_Throws()
     {
@@ -162,7 +182,7 @@ public sealed class JobsTestHooksTests : IDisposable
     }
 
     // Builds a host with the probe job, the cron job and the further queue reports, and gives its hooks.
-    private JobsTestHooks Hooks(string? environment = null)
+    private JobsTestHooks Hooks(string? environment = null, Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = environment ?? Environments.Development });
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider)
@@ -177,6 +197,7 @@ public sealed class JobsTestHooksTests : IDisposable
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         builder.AddYafJobs(_ => { });
         builder.Services.Configure<JobsOptions>(options => options.Queues["reports"] = new JobQueueOptions());
+        configure?.Invoke(builder.Services);
         _host = builder.Build();
         return _host.Services.GetRequiredService<JobsTestHooks>();
     }
@@ -192,6 +213,51 @@ public sealed class JobsTestHooksTests : IDisposable
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Add(string name) => _names.Enqueue(name);
+    }
+
+    // Holds each claim of the queue reports until the test releases them, and tells when the queue default is claimed a second time.
+    private sealed class HeldStore(InMemoryJobStore inner) : IJobStore
+    {
+        private int _defaultClaims;
+
+        public TaskCompletionSource ReleaseReports { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource DefaultClaimedAgain { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct)
+        {
+            if (claim.Queue == "reports")
+            {
+                await ReleaseReports.Task.WaitAsync(ct).ConfigureAwait(false);
+            }
+            else if (claim.Queue == "default" && Interlocked.Increment(ref _defaultClaims) == 2)
+            {
+                DefaultClaimedAgain.SetResult();
+            }
+
+            return await inner.ClaimAsync(claim, ct).ConfigureAwait(false);
+        }
+
+        public bool TryAdd(StoredJob job) => inner.TryAdd(job);
+
+        public bool Complete(StoredJob job) => inner.Complete(job);
+
+        public ValueTask<bool> CompleteAsync(StoredJob job, CancellationToken ct) => inner.CompleteAsync(job, ct);
+
+        public ValueTask<bool> RecordFailureAsync(StoredJob job, JobStatus status, int attempts, DateTimeOffset notBefore, string lastError,
+                                                  CancellationToken ct) =>
+            inner.RecordFailureAsync(job, status, attempts, notBefore, lastError, ct);
+
+        public ValueTask<bool> RescheduleAsync(StoredJob job, DateTimeOffset notBefore, CancellationToken ct) => inner.RescheduleAsync(job, notBefore, ct);
+
+        public ValueTask ExtendClaimsAsync(IReadOnlyCollection<StoredJob> jobs, TimeSpan duration, CancellationToken ct) =>
+            inner.ExtendClaimsAsync(jobs, duration, ct);
+
+        public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) => inner.ReleaseClaimsAsync(jobs, ct);
+
+        public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => inner.MeasureAsync(queue, ct);
+
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
     }
 
     // The occurrence store over the job store, so that a triggered occurrence's job row is one a runner claims, as in the database.
