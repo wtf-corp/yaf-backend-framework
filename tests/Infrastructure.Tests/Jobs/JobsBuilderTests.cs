@@ -4,9 +4,11 @@ using Infrastructure.Tests.Jobs.Fixtures;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using YAF.Application;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Infrastructure;
+using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
 using YAF.Testing;
 
@@ -74,6 +76,9 @@ public sealed class JobsBuilderTests
         var builder = Builder();
         builder.Services.AddSingleton<IJobStore>(new InMemoryJobStore(TimeProvider.System));
         builder.Services.AddSingleton(SampleJobs.Listed(new RemindSpeaker(SyntheticData.Email(1))));
+
+        // What the runners the host starts need beside the store (T23).
+        builder.Services.AddYafApplication(_ => { }).AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(TimeProvider.System));
         builder.AddYafJobs(jobs => jobs.AddHandlersFrom<JobsBuilderTests>());
         using var host = builder.Build();
         await host.StartAsync(Ct).ConfigureAwait(true);

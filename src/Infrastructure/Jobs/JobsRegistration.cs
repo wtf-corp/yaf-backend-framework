@@ -4,12 +4,14 @@ using YAF.Application.Configuration;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Application.Security.Protection;
+using YAF.Infrastructure.Messaging;
 
 namespace YAF.Infrastructure.Jobs;
 
 // What AddYafJobs registers once per host (plan 0032, T19): the sections of jobs and cron, the job registry, and the in-process JobSignal as
 // the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace;
-// and the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21).
+// the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21); and
+// the runners of the queues with the execution of one job (T23), and the start check that a store is registered.
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -37,6 +39,12 @@ internal static class JobsRegistration
 
         // A factory, so that a host whose IJobStore comes with persistence later still passes validation on build.
         services.TryAddScoped<IJobScheduler>(provider => ActivatorUtilities.CreateInstance<JobScheduler>(provider));
+
+        // The descriptors are read when the container is built, so a migrator worker added after AddYafJobs is seen.
+        services.AddSingleton<JobExecution>();
+        services.AddSingleton<IStartupCheck>(provider => new JobStoreStartupCheck(
+            provider.GetRequiredService<IServiceProviderIsService>(), MigratorHost.IsMigrator(services)));
+        services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
         return registry;
     }
 
@@ -71,4 +79,16 @@ file sealed class JobRegistryStartupCheck(IServiceProvider provider) : IStartupC
             return ValueTask.FromResult(StartupCheckResult.Failed(exception.Message));
         }
     }
+}
+
+// Fails the start of a host that runs jobs and has no store (plan 0032, "A host without a store"), instead of the first claim of each runner;
+// a migrator runs no runner and needs none.
+file sealed class JobStoreStartupCheck(IServiceProviderIsService services, bool migrator) : IStartupCheck
+{
+    public string Name => "jobs-store";
+
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(migrator || services.IsService(typeof(IJobStore))
+        ? StartupCheckResult.Ok()
+        : StartupCheckResult.Failed($"AddYafJobs runs the jobs of this host from an {nameof(IJobStore)}, and none is registered: call "
+            + "UseJobs<TContext>() in AddYafJobs with the unit-of-work context."));
 }

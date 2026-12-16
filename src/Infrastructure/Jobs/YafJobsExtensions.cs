@@ -7,7 +7,9 @@ public static class YafJobsExtensions
 {
     /// <summary>
     /// Registers background work: the sections <c>Jobs</c> and <c>Cron</c>, the runners' local wake-up as the default <see cref="IJobSignal"/>,
-    /// which a provider may replace, and the job handlers <paramref name="configure"/> names. Calling it again registers nothing twice.
+    /// which a provider may replace, the job handlers <paramref name="configure"/> names, and a hosted runner for each queue of
+    /// <c>Jobs:Queues</c>. A host that registers no <see cref="IJobStore"/>, such as through <c>UseJobs</c> of a persistence package, fails its
+    /// start; a migrator host runs no runner and needs none. Calling it again registers nothing twice.
     /// </summary>
     /// <param name="builder">The host's builder.</param>
     /// <param name="configure">Names the job handlers, and the store of a persistence package.</param>
@@ -17,7 +19,8 @@ public static class YafJobsExtensions
     /// <example>
     /// <code language="csharp">
     /// builder.AddYafJobs(jobs => jobs
-    ///     .AddHandlersFrom&lt;ApplicationModule&gt;());
+    ///     .AddHandlersFrom&lt;ApplicationModule&gt;()
+    ///     .UseJobs&lt;CatalogDbContext&gt;());
     /// </code>
     /// </example>
     public static IHostApplicationBuilder AddYafJobs(this IHostApplicationBuilder builder, Action<YafJobsBuilder> configure)
