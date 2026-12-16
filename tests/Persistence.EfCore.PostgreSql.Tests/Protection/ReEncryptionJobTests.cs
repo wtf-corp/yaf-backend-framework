@@ -178,8 +178,8 @@ public sealed class ReEncryptionJobTests(YafPostgreSqlFixture postgres) : IClass
     private static CronJobRegistration CronJob(IHost host) => host.Services.GetServices<CronJobRegistration>().Single(job => job.Name == Name);
 
     // The cron jobs with a triggered occurrence once the sentinel has one: a second cron job on the schedule of yaf.reencrypt, which the
-    // trigger looks at after it on the same tick. The audit feature's hourly yaf.audit.verify is off: the host registers it too, and it would be
-    // in the list.
+    // trigger looks at after it on the same tick. The host's other cron jobs are off, or they could be in the list too: the audit feature's hourly
+    // yaf.audit.verify, and yaf.jobs.purge of 03:15, which the clock can pass before the sentinel is read.
     private async Task<List<string>> OccurrencesOfADayAsync(params KeyValuePair<string, string?>[] settings)
     {
         using var host = await BuildAsync(
@@ -188,6 +188,7 @@ public sealed class ReEncryptionJobTests(YafPostgreSqlFixture postgres) : IClass
                 .. settings,
                 KeyValuePair.Create<string, string?>("Cron:CatchUpWindow", "1.00:00:00"),
                 KeyValuePair.Create<string, string?>("Cron:Jobs:yaf.audit.verify:Enabled", "false"),
+                KeyValuePair.Create<string, string?>("Cron:Jobs:yaf.jobs.purge:Enabled", "false"),
             ],
             configure: services => services
                 .AddSingleton(CronJobRegistration.Create<ReEncryptionCron>(Sentinel, "0 30 2 * * *"))
