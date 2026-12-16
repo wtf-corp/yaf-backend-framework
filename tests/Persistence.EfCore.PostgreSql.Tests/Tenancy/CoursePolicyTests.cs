@@ -34,7 +34,7 @@ public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFix
 
         protectedTables.Should().BeEquivalentTo([
             "courses", "lessons", "learners", "yaf_subject_keys", "yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor",
-            "yaf_business_events", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead", "yaf_jobs",
+            "yaf_business_events", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead", "yaf_jobs", "yaf_process_state",
         ]);
     }
 

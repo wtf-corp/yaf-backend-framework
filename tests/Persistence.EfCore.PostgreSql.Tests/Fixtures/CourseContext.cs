@@ -4,6 +4,7 @@ using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Events;
 using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
+using YAF.Persistence.EfCore.Processes;
 using YAF.Persistence.EfCore.Protection;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Fixtures;
@@ -11,7 +12,7 @@ namespace Persistence.EfCore.PostgreSql.Tests.Fixtures;
 // The context of the test model. Its schema comes only from the migrations in Migrations/, made with dotnet ef (05 §9).
 internal sealed class CourseContext(DbContextOptions<CourseContext> options, IYafDbContextServices services)
     : YafDbContext(options, services), ISubjectKeysDbContext, IAuditDbContext, IBusinessEventsDbContext, ISecurityEventsDbContext,
-        IOutboxDbContext, IInboxDbContext, IJobsDbContext
+        IOutboxDbContext, IInboxDbContext, IJobsDbContext, IProcessDbContext
 {
     public DbSet<CourseData> Courses => Set<CourseData>();
 
