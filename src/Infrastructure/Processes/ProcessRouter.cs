@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Processes;
+using YAF.Application.Registration;
 using YAF.Application.Telemetry;
 using YAF.Core.Results;
 
@@ -43,7 +44,7 @@ internal sealed partial class ProcessRouter(
         Func<TMessage, IProcessContext, CancellationToken, ValueTask<Result>> handle =
             timeoutKey is not null ? ((IHandlesTimeout<TMessage>)process).HandleAsync
             : starts ? ((IStartedBy<TMessage>)process).HandleAsync : ((IHandles<TMessage>)process).HandleAsync;
-        var context = new ProcessContext(registration, key, time);
+        var context = new ProcessContext(registration, key, time, services.GetRequiredService<ApplicationRegistrations>());
         var result = await handle(message, context, ct).ConfigureAwait(false);
         if (result.IsSuccess)
         {

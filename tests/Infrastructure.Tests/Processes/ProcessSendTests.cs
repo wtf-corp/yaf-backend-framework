@@ -107,12 +107,14 @@ public sealed class ProcessSendTests : IDisposable
     }
 
     [Fact]
-    public async Task Send_OfACommandTheHostDoesNotRegister_ThrowsAndSchedulesNothing()
+    public async Task Send_OfACommandTheHostDoesNotRegister_ThrowsAtTheCallAndWritesNothing()
     {
+        (await ThrownByAsync<InvalidOperationException>(new Unlisted<int>(1))).Should().Contain("Unlisted").And.Contain("AddHandlersFrom");
+
         var route = () => RouteAsync(_tenant, context => context.Send(new Unlisted<int>(1)));
 
-        (await route.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("Unlisted").And.Contain("AddHandlersFrom");
-        _jobs.Rows.Should().BeEmpty();
+        await route.Should().ThrowAsync<InvalidOperationException>();
+        (_jobs.Rows.Count, _rows.Count).Should().Be((0, 0));
     }
 
     [Theory]
