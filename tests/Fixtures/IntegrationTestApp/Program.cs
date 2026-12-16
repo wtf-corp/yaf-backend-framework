@@ -4,13 +4,17 @@ using YAF.Application;
 using YAF.Http;
 using YAF.Http.Authentication;
 using YAF.Http.MinimalApis;
+using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Messaging;
+using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
+using YAF.Persistence.EfCore.Processes;
+using YAF.Persistence.EfCore.Workers;
 
-// The smallest app with a YAF context: its own clock, the context on PostgreSQL over ConnectionStrings:app, an outbox, an inbox and a
-// consumer, bearer authentication, API keys from its own store, and one endpoint per kind of authorization, mapped from the IEndpoint types
-// of this assembly.
+// The smallest app with a YAF context: its own clock, the context on PostgreSQL over ConnectionStrings:app, an outbox, an inbox, a
+// consumer and background work, bearer authentication, API keys from its own store, and one endpoint per kind of authorization, mapped from
+// the IEndpoint types of this assembly.
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -35,6 +39,14 @@ builder.AddYafMessaging(messaging => messaging
     .PublishEventsFrom(typeof(Program).Assembly)
     .AddHandlersFrom<Program>()
     .UseTransportFromConfiguration());
+
+// Background work in the app's context: the job runners and the cron trigger, the state of process managers, and the lease row as the lock
+// of singleton workers (plan 0032, T58).
+builder.AddYafJobs(jobs => jobs
+    .UseJobs<TestAppContext>()
+    .UseProcessState<TestAppContext>()
+    .AddHandlersFrom<Program>());
+builder.Services.AddYafLeaseLock<TestAppContext>();
 builder.AddYafHttp(http => http.AddAuthentication());
 
 var app = builder.Build();
