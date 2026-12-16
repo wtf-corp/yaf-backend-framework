@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using YAF.Application.Context;
 using YAF.Application.Errors;
 using YAF.Application.Messaging;
@@ -63,4 +64,32 @@ internal sealed class NestedState : ProcessState
     public List<Door> Doors { get; } = [new("")];
 
     internal sealed record Door([property: SecretData] string Code);
+}
+
+// Members that are written and cannot be read back: a get-only collection, a computed member, and below them a private setter and a readonly field.
+internal sealed class LossyState : ProcessState
+{
+    public readonly int Opened = 1;
+
+    public List<Guid> Seats { get; } = [];
+
+    public bool IsFull => Seats.Count > 1;
+
+    public Dictionary<string, Row?> Rows { get; set; } = new() { ["a"] = new Row() };
+
+    internal record struct Row
+    {
+        public int Number { get; private set; }
+    }
+}
+
+// What is read back through a setter or a constructor, and a computed member that is not written.
+internal sealed class RestorableState : ProcessState
+{
+    public List<Seat> Seats { get; set; } = [new(1)];
+
+    [JsonIgnore]
+    public bool IsFull => Seats.Count > 1;
+
+    internal sealed record Seat(int Number);
 }

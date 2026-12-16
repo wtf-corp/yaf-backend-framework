@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Compliance.Classification;
 using YAF.Application.Processes;
 using YAF.Application.Registration;
@@ -64,7 +65,30 @@ internal abstract class ProcessStateAccess
     protected static JsonSerializerOptions Json { get; } = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, IncludeFields = true, Converters = { new JsonStringEnumConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
+
+    // The paths of the members the serializer writes and cannot read back, through neither a setter nor a constructor, such as a get-only
+    // collection: the next message would find them empty and save them so. Reads the types below the state as the serializer does.
+    public static IEnumerable<string> LostMembers(Type type) => LostMembers(type, type.Name, []);
+
+    private static IEnumerable<string> LostMembers(Type type, string path, HashSet<Type> visited)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (!visited.Add(type))
+        {
+            return [];
+        }
+
+        var info = Json.GetTypeInfo(type);
+        return info.Properties.Where(property => property.Get is not null)
+            .Select(property => (Path: $"{path}.{(property.AttributeProvider as MemberInfo)?.Name ?? property.Name}", Property: property))
+            .SelectMany(member => member.Property is { Set: null, AssociatedParameter: null }
+                ? [member.Path]
+                : LostMembers(member.Property.PropertyType, member.Path, visited))
+            .Concat(new[] { info.KeyType, info.ElementType }.Concat(info.PolymorphismOptions?.DerivedTypes.Select(derived => derived.DerivedType) ?? [])
+                .OfType<Type>().SelectMany(part => LostMembers(part, path, visited)));
+    }
 
     public abstract string KeyOf(object process, object message);
 

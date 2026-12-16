@@ -66,7 +66,7 @@ internal sealed partial class ProcessRouter(
     private static partial class Log
     {
         [LoggerMessage(EventId = TelemetryCatalog.ProcessMessageIgnored, EventName = nameof(TelemetryCatalog.ProcessMessageIgnored), Level = LogLevel.Information,
-            Message = "A message {MessageType} for an {ProcessStatus} process of {Process} was acknowledged and not handled")]
+            Message = "A message {MessageType} was acknowledged and not handled; its process of {Process} is {ProcessStatus}")]
         public static partial void Ignored(ILogger logger, string messageType, string processStatus, string process);
     }
 }

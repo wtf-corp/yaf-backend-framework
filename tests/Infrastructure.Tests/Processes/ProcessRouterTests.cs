@@ -155,6 +155,25 @@ public sealed class ProcessRouterTests : IDisposable
             .Contain("PersonalState.Email").And.Contain("NestedState.Doors.Code").And.NotContain("OrderProcess");
     }
 
+    // Such a member would come back empty with the second message, and the next save would overwrite what the first stored.
+    [Fact]
+    public async Task StateWithAMemberThatCannotBeReadBack_FailsTheStartNamingItAndTheRemedy()
+    {
+        var start = () => StartAsync(Listed<LossyState>("tests.lossy"));
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain("LossyState.Opened").And.Contain("LossyState.Seats").And.Contain("LossyState.IsFull").And.Contain("LossyState.Rows.Number")
+            .And.Contain("public setter").And.Contain("[JsonIgnore]");
+    }
+
+    [Fact]
+    public async Task StateReadBackThroughSettersAndConstructors_Starts()
+    {
+        var start = () => StartAsync(Listed<RestorableState>("tests.restorable"));
+
+        await start.Should().NotThrowAsync();
+    }
+
     [Fact]
     public async Task HostWithAddYafJobsAProcessManagerAndNoStateStore_FailsTheStartNamingUseProcessState()
     {
