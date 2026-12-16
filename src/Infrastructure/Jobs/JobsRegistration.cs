@@ -11,6 +11,7 @@ using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs.Cron;
 using YAF.Infrastructure.Jobs.Health;
 using YAF.Infrastructure.Messaging;
+using YAF.Infrastructure.Processes;
 
 namespace YAF.Infrastructure.Jobs;
 
@@ -20,7 +21,7 @@ namespace YAF.Infrastructure.Jobs;
 // the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
 // what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28); and the checks of
 // the cron configuration, at start and on reload, with the CronJobRegistration services in the registry (T30); and the cron job
-// yaf.jobs.purge (T31).
+// yaf.jobs.purge (T31); and, in a host with a process manager, the job yaf.process.timeout, with the check of the timeout types (T34).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -41,7 +42,11 @@ internal static class JobsRegistration
         services.AddSingleton(provider => provider.GetRequiredKeyedService<CronRegistry>(CronAssembliesKey)
             .With(provider.GetServices<CronJobRegistration>()));
         services.AddSingleton(provider => provider.GetRequiredKeyedService<JobRegistry>(AssembliesKey)
-            .With(provider.GetServices<JobHandlerRegistration>()));
+            .With(provider.GetServices<JobHandlerRegistration>().Concat(provider.GetRequiredService<ProcessRegistry>().Processes.Any()
+                ? [JobHandlerRegistration.Create<ProcessTimeoutJob, ProcessTimeoutJobHandler>()]
+                : [])));
+        services.AddScoped<ProcessTimeoutJobHandler>();
+        services.AddSingleton<IStartupCheck>(provider => new ProcessTimeoutStartupCheck(provider.GetRequiredService<ProcessRegistry>()));
         services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider));
         JobsOptionsRegistration.Add(services);
         services.AddSingleton<IValidateOptions<CronOptions>>(provider => new CronConfigurationValidator(provider, MigratorHost.IsMigrator(services)));
