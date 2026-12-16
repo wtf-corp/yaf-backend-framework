@@ -117,27 +117,37 @@ public sealed partial class JobTelemetryTests : IDisposable
             && (string?)m.Tags["queue"] == "default" && (string?)m.Tags["job_name"] == "tests.probe");
     }
 
-    // With one slot, the waiting job holds it, so the job due 30 s ago stays pending; the cycle that claimed measures the queue.
+    // With one slot, the waiting job holds it, so the job due 30 s ago stays pending; the queue is measured after the poll interval.
     [Fact]
     public async Task PendingAndLag_AreMeasuredAfterACycle()
     {
-        var waiting = Row("wait", createdAt: _clock.Now - TimeSpan.FromMinutes(1));
         var due = Row("ok", createdAt: _clock.Now - TimeSpan.FromSeconds(30));
-        Build(waiting, due);
+        Build(Row("wait", createdAt: _clock.Now - TimeSpan.FromMinutes(1)), due);
         using var pending = Collect<long>(TelemetryCatalog.JobsPendingMetric);
         using var lag = Collect<double>(TelemetryCatalog.JobsLagMetric);
-
         await _host!.StartAsync(Ct);
 
-        await UntilAsync(() =>
-        {
-            pending.RecordObservableInstruments();
-            lag.RecordObservableInstruments();
-            return pending.GetMeasurementSnapshot().Any(m => (string?)m.Tags["queue"] == "default" && m.Value == 1);
-        });
+        var measured = await MeasuredLagAsync(pending, lag);
 
-        pending.GetMeasurementSnapshot().Should().OnlyContain(m => m.Tags.Count == 1).And.Contain(m => (string?)m.Tags["queue"] == "cron");
-        lag.GetMeasurementSnapshot().Last(m => (string?)m.Tags["queue"] == "default").Value.Should().BeApproximately(30, 0.01);
+        measured.Should().BeApproximately((_clock.Now - due.NotBefore).TotalSeconds, 0.001);
+        pending.GetMeasurementSnapshot().Should().OnlyContain(m => m.Tags.Count == 1);
+    }
+
+    // Work that arrives while every slot stays taken is measured all the same, although no claim runs.
+    [Fact]
+    public async Task Gauges_RiseWhileEverySlotIsTaken()
+    {
+        Build(Row("wait"));
+        using var pending = Collect<long>(TelemetryCatalog.JobsPendingMetric);
+        using var lag = Collect<double>(TelemetryCatalog.JobsLagMetric);
+        await _host!.StartAsync(Ct);
+        await UntilAsync(() => _runs.Contains("wait"));
+        var due = Row("ok");
+        _store.TryAdd(due);
+
+        var measured = await MeasuredLagAsync(pending, lag);
+
+        measured.Should().BeApproximately((_clock.Now - due.NotBefore).TotalSeconds, 0.001).And.BePositive();
     }
 
     [Fact]
@@ -181,6 +191,21 @@ public sealed partial class JobTelemetryTests : IDisposable
 
     [LoggerMessage(EventId = 9301, Level = LogLevel.Information, Message = "The probe ran")]
     private static partial void Ran(ILogger logger);
+
+    // Once the waiting job holds the slot, moves the clock past the poll interval and waits for the measurement of queue default with one
+    // pending job; returns its lag.
+    private async Task<double> MeasuredLagAsync(MetricCollector<long> pending, MetricCollector<double> lag)
+    {
+        await UntilAsync(() => _runs.Contains("wait")).ConfigureAwait(false);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        await UntilAsync(() =>
+        {
+            pending.RecordObservableInstruments();
+            return pending.GetMeasurementSnapshot().Any(m => (string?)m.Tags["queue"] == "default" && m.Value == 1);
+        }).ConfigureAwait(false);
+        lag.RecordObservableInstruments();
+        return lag.GetMeasurementSnapshot().Last(m => (string?)m.Tags["queue"] == "default").Value;
+    }
 
     private MetricCollector<T> Collect<T>(string instrument)
         where T : struct => new(_host!.Services.GetRequiredService<IMeterFactory>(), TelemetryCatalog.InfrastructureSource, instrument);
