@@ -2,13 +2,14 @@ using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Configuration;
 using YAF.Application.UnitOfWork;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Persistence.EfCore.UnitOfWork;
 
 namespace YAF.Persistence.EfCore.Jobs;
 
-// What UseJobs registers for the unit-of-work context (plan 0032, T40): the job store on the scope's context over the provider's statements,
-// and the start check that a provider registered them. It refuses a context without IJobsDbContext and one that is not the unit-of-work
-// context, since a job's row is written in that unit of work's transaction.
+// What UseJobs registers for the unit-of-work context (plan 0032, T40, T47): the job store and the cron occurrence store on the scope's
+// context over the provider's statements, and the start check that a provider registered them. It refuses a context without IJobsDbContext
+// and one that is not the unit-of-work context, since a job's row is written in that unit of work's transaction.
 internal static class JobsPersistenceRegistration
 {
     internal static void Add<TContext>(IServiceCollection services)
@@ -42,6 +43,8 @@ internal static class JobsPersistenceRegistration
         }
 
         services.AddScoped<IJobStore>(provider => new EfJobStore(
+            provider.GetRequiredService<TContext>(), provider.GetRequiredService<IJobStatements>(), provider.GetRequiredService<TimeProvider>()));
+        services.AddScoped<ICronOccurrenceStore>(provider => new EfCronOccurrenceStore(
             provider.GetRequiredService<TContext>(), provider.GetRequiredService<IJobStatements>(), provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IStartupCheck>(provider => new JobStatementsStartupCheck(
             provider.GetRequiredService<IServiceProviderIsService>(), typeof(TContext)));
