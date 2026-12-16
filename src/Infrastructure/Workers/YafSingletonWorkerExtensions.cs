@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using YAF.Application.Configuration;
 using YAF.Infrastructure.Messaging;
 
@@ -9,14 +10,19 @@ namespace YAF.Infrastructure.Workers;
 public static class YafSingletonWorkerExtensions
 {
     /// <summary>
-    /// Registers <typeparamref name="TWorker"/> as a singleton <see cref="ISingletonWorker"/>. Registering the same worker again registers
-    /// nothing twice. The call registers the worker and the check of its name; it starts no loop and registers no
-    /// <see cref="IDistributedLock"/>.
+    /// Registers <typeparamref name="TWorker"/> as a singleton <see cref="ISingletonWorker"/> and the hosted service that runs the workers of
+    /// this host while it holds their locks. Registering the same worker again registers nothing twice. The call registers no
+    /// <see cref="IDistributedLock"/>; a persistence package does.
     /// </summary>
-    /// <remarks>Two worker types with one <see cref="ISingletonWorker.Name"/> would share one lock, and one of them would never run. They are
-    /// refused when the host starts, not by this call, since a name is known only once its worker is built: a startup check builds the workers
-    /// and fails the start with an <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> that names the types. A migrator host
-    /// is not checked.</remarks>
+    /// <remarks>
+    /// <para>Every instance asks for the lock of each worker every five seconds, so another one takes over within seconds once the holder stops
+    /// or loses the lock. A run that throws is logged by the exception's type, and the worker is tried again, on this instance or on another.
+    /// Each worker's loop has the heartbeat <c>yaf.singleton.&lt;name&gt;</c>, which <c>AddYafInfrastructure</c> makes part of liveness: a long
+    /// run does not stall it, but a run that blocks its thread, or that goes on after it was cancelled, does.</para>
+    /// <para>The start of the host fails with an <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> when no
+    /// <see cref="IDistributedLock"/> is registered, and when two worker types have one <see cref="ISingletonWorker.Name"/>: they would share
+    /// one lock, and one of them would never run. A migrator host runs no worker and is not checked.</para>
+    /// </remarks>
     /// <typeparam name="TWorker">The worker; its constructor takes no scoped service.</typeparam>
     /// <param name="services">The application's services.</param>
     /// <returns><paramref name="services"/>.</returns>
@@ -33,6 +39,8 @@ public static class YafSingletonWorkerExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISingletonWorker, TWorker>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStartupCheck, SingletonWorkerStartupCheck>(
             provider => new SingletonWorkerStartupCheck(provider, MigratorHost.IsMigrator(services))));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SingletonWorkerHost>(
+            provider => new SingletonWorkerHost(provider, MigratorHost.IsMigrator(services))));
 
         // The runner of the startup checks, so that the refusal does not depend on AddYafApplication or AddYafOptions being called.
         StartupChecks.Register(services);
@@ -40,7 +48,8 @@ public static class YafSingletonWorkerExtensions
     }
 }
 
-// Refuses two workers with one name. It resolves the workers when it runs, so that a migrator, which runs none, does not build them.
+// Refuses a host without a lock, and two workers with one name. It resolves both when it runs, so that a migrator, which runs no worker, does
+// not build them.
 file sealed class SingletonWorkerStartupCheck(IServiceProvider provider, bool migrator) : IStartupCheck
 {
     public string Name => "singleton-workers";
@@ -58,6 +67,12 @@ file sealed class SingletonWorkerStartupCheck(IServiceProvider provider, bool mi
             .Select(workers => $"The singleton workers {string.Join(" and ", workers.Select(worker => worker.GetType().FullName))} have one "
                 + $"name, '{workers.Key}', and would share one lock: give each a name of its own.")
             .ToList();
+        if (provider.GetService<IDistributedLock>() is null)
+        {
+            failures.Add($"The singleton workers of this host need an {nameof(IDistributedLock)}, and none is registered: call "
+                + "AddYafLeaseLock<TContext>() with the unit-of-work context beside AddYafSingletonWorker.");
+        }
+
         return ValueTask.FromResult(failures.Count == 0 ? StartupCheckResult.Ok() : StartupCheckResult.Failed(string.Join(" ", failures)));
     }
 }
