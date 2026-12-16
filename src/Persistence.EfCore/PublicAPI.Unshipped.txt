@@ -424,6 +424,17 @@ YAF.Persistence.EfCore.SharedAcrossTenantsAttribute.SharedAcrossTenantsAttribute
 YAF.Persistence.EfCore.Specifications.SpecificationTranslator
 YAF.Persistence.EfCore.UnitOfWork.IQueryTransactionInterceptor
 YAF.Persistence.EfCore.UnitOfWork.IQueryTransactionInterceptor.QueryTransactionStarted(System.Data.Common.DbTransaction! transaction) -> void
+YAF.Persistence.EfCore.Workers.ILeasesDbContext
+YAF.Persistence.EfCore.Workers.LeaseRow
+YAF.Persistence.EfCore.Workers.LeaseRow.ExpiresAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Workers.LeaseRow.ExpiresAt.set -> void
+YAF.Persistence.EfCore.Workers.LeaseRow.Holder.get -> string!
+YAF.Persistence.EfCore.Workers.LeaseRow.Holder.set -> void
+YAF.Persistence.EfCore.Workers.LeaseRow.LeaseRow() -> void
+YAF.Persistence.EfCore.Workers.LeaseRow.Name.get -> string!
+YAF.Persistence.EfCore.Workers.LeaseRow.Name.set -> void
+YAF.Persistence.EfCore.Workers.LeaseRow.RenewedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Workers.LeaseRow.RenewedAt.set -> void
 YAF.Persistence.EfCore.YafDbContext
 YAF.Persistence.EfCore.YafDbContext.Services.get -> YAF.Persistence.EfCore.IYafDbContextServices!
 YAF.Persistence.EfCore.YafDbContext.YafDbContext(Microsoft.EntityFrameworkCore.DbContextOptions! options, YAF.Persistence.EfCore.IYafDbContextServices! services) -> void

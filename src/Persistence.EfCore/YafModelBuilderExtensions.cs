@@ -7,6 +7,7 @@ using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Processes;
 using YAF.Persistence.EfCore.Protection;
 using YAF.Persistence.EfCore.Tenancy;
+using YAF.Persistence.EfCore.Workers;
 
 namespace YAF.Persistence.EfCore;
 
@@ -71,6 +72,10 @@ public static class YafModelBuilderExtensions
     /// <c>correlation_key</c>. For another context it maps no such table.
     /// </para>
     /// <para>
+    /// For a context that implements <see cref="ILeasesDbContext"/> it maps <see cref="LeaseRow"/> to <c>yaf_leases</c> (key <c>name</c>),
+    /// shared across tenants with no filter. For another context it maps no such table.
+    /// </para>
+    /// <para>
     /// For each protected member of a data class that implements <see cref="YAF.Application.Security.Protection.IProtectedData"/>, the
     /// length set on its <c>…Protected</c> member is the clear length of a <see cref="string"/> or <see cref="byte"/>[] value; for an
     /// <c>EmailAddress</c>, <c>Currency</c> or <c>Percentage</c> YAF uses its own maximum. YAF sets the column to the length of the longest
@@ -97,6 +102,7 @@ public static class YafModelBuilderExtensions
         MessagingModel.Apply(modelBuilder, context);
         JobsModel.Apply(modelBuilder, context);
         ProcessModel.Apply(modelBuilder, context);
+        LeasesModel.Apply(modelBuilder, context);
         TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);
     }
