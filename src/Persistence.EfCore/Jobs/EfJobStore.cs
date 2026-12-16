@@ -11,7 +11,8 @@ namespace YAF.Persistence.EfCore.Jobs;
 /// tracked changes are not flushed. A claim is the provider's <see cref="IJobStatements.ClaimAsync"/>; settling, measuring and purging are in
 /// <c>EfJobStore.Settling.cs</c>. Outside an elevation every member reaches only the context's tenants, and a claim none (plan 0032, "What
 /// isolates yaf_jobs"): with row-level security off that is the one layer left. The store counts the rows it wrote, in <see cref="Written"/>,
-/// so that the unit of work wakes the runners after a commit that wrote one (plan 0032, T43): a job row is never tracked.
+/// so that the unit of work wakes the runners after a commit that wrote one (plan 0032, T43): a job row is never tracked. A row is refused in
+/// any other transaction than the unit of work's, such as a query transaction, which refuses every write.
 /// </summary>
 /// <param name="db">The unit-of-work context; it implements <see cref="IJobsDbContext"/>.</param>
 /// <param name="statements">The provider's statements on the context.</param>
@@ -27,10 +28,10 @@ internal sealed partial class EfJobStore(YafDbContext db, IJobStatements stateme
     public bool TryAdd(StoredJob job)
     {
         ArgumentNullException.ThrowIfNull(job);
-        if (db.Database.CurrentTransaction is null)
+        if (!db.InUnitOfWork)
         {
             throw new InvalidOperationException(
-                $"No unit of work is active on {db.GetType().Name}: job {job.Name} is scheduled in the unit of work of a command.");
+                $"No unit of work is active on {db.GetType().Name}: job {job.Name} is scheduled in the unit of work of a command, never in a query or outside one.");
         }
 
         if (!db.IsCrossTenant && (job.Tenant is not { } tenant || !Tenants().Contains(tenant.Value)))

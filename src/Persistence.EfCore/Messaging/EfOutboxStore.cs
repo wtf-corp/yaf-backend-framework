@@ -9,7 +9,7 @@ namespace YAF.Persistence.EfCore.Messaging;
 /// tracker into the transaction of the unit of work open on the context, so it commits with the change, a rollback leaves none, and a retried
 /// attempt, which starts with a cleared change tracker, writes it once (<c>04</c> §11). Each write of the relay is one statement in a
 /// transaction of its own; a claim comes from <see cref="IOutboxClaims"/>, and the change tracker is cleared after each batch, because the
-/// relay's scope lives as long as the host.
+/// relay's scope lives as long as the host. A row is refused in any other transaction, such as a query transaction, which saves nothing.
 /// </summary>
 /// <param name="db">The unit-of-work context; it implements <see cref="IOutboxDbContext"/>.</param>
 /// <param name="claims">Gives the claim of the provider package; resolved at the first claim, so a scope that only publishes needs none.</param>
@@ -23,10 +23,10 @@ internal sealed class EfOutboxStore(YafDbContext db, Func<IOutboxClaims> claims,
     public void Add(OutboxMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (db.Database.CurrentTransaction is null)
+        if (!db.InUnitOfWork)
         {
             throw new InvalidOperationException(
-                $"No unit of work is active on {db.GetType().Name}: integration event {message.Type} is published in the unit of work of a command.");
+                $"No unit of work is active on {db.GetType().Name}: integration event {message.Type} is published in the unit of work of a command, never in a query or outside one.");
         }
 
         Outbox.Add(new OutboxRow
