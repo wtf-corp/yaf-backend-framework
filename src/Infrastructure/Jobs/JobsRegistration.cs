@@ -18,10 +18,12 @@ namespace YAF.Infrastructure.Jobs;
 // the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace;
 // the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21); and
 // the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
-// what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28).
+// what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28); and the checks of
+// the cron configuration, at start and on reload, with the CronJobRegistration services in the registry (T30).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
+    private const string CronAssembliesKey = "yaf.cron.assemblies";
 
     // The registry of the assemblies' jobs; registered with everything else on the first call, and returned as it is on a later one.
     internal static JobRegistry Add(IServiceCollection services)
@@ -34,11 +36,15 @@ internal static class JobsRegistration
 
         var registry = new JobRegistry();
         services.AddKeyedSingleton(AssembliesKey, registry);
-        services.AddSingleton(new CronRegistry());
+        services.AddKeyedSingleton(CronAssembliesKey, new CronRegistry());
+        services.AddSingleton(provider => provider.GetRequiredKeyedService<CronRegistry>(CronAssembliesKey)
+            .With(provider.GetServices<CronJobRegistration>()));
         services.AddSingleton(provider => provider.GetRequiredKeyedService<JobRegistry>(AssembliesKey)
             .With(provider.GetServices<JobHandlerRegistration>()));
         services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider));
         JobsOptionsRegistration.Add(services);
+        services.AddSingleton<IValidateOptions<CronOptions>>(provider => new CronConfigurationValidator(provider, MigratorHost.IsMigrator(services)));
+        services.AddSingleton<IStartupCheck>(provider => new CronStartupCheck(provider, MigratorHost.IsMigrator(services)));
         services.AddSingleton<JobSignal>();
         services.AddKeyedSingleton<IJobSignal>(JobServiceKeys.LocalSignal, (provider, _) => provider.GetRequiredService<JobSignal>());
         services.TryAddSingleton<IJobSignal>(provider => provider.GetRequiredService<JobSignal>());
@@ -51,7 +57,7 @@ internal static class JobsRegistration
         // The descriptors are read when the container is built, so a migrator worker added after AddYafJobs is seen.
         services.AddSingleton<JobExecution>();
         services.AddSingleton<IStartupCheck>(provider => new JobStoreStartupCheck(
-            provider.GetRequiredService<IServiceProviderIsService>(), provider.GetRequiredService<CronRegistry>(), MigratorHost.IsMigrator(services)));
+            provider.GetRequiredService<IServiceProviderIsService>(), Cron(services), MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new CronTrigger(provider, MigratorHost.IsMigrator(services)));
         services.AddSingleton<JobsBacklogMonitor>();
@@ -68,9 +74,10 @@ internal static class JobsRegistration
         return registry;
     }
 
-    // The registry of the cron jobs, which Add registers (T28).
+    // The registry of the assemblies' cron jobs, which Add registers (T28).
     internal static CronRegistry Cron(IServiceCollection services) =>
-        services.Select(descriptor => descriptor.IsKeyedService ? null : descriptor.ImplementationInstance).OfType<CronRegistry>().Single();
+        services.Where(descriptor => descriptor.IsKeyedService && Equals(descriptor.ServiceKey, CronAssembliesKey))
+            .Select(descriptor => descriptor.KeyedImplementationInstance).OfType<CronRegistry>().Single();
 
     // The ring of purpose messaging is required once a job type of the registry is classified, so a host without one needs no such key (T21).
     // Called after the configure callback of AddYafJobs, as Add is called before.
@@ -111,9 +118,11 @@ file sealed class JobStoreStartupCheck(IServiceProviderIsService services, CronR
 {
     public string Name => "jobs-store";
 
-    // A host with cron jobs also needs the occurrence store its trigger writes through (T28).
+    // A host with cron jobs, of its assemblies or as CronJobRegistration services, also needs the occurrence store its trigger writes through
+    // (T28, T30).
     public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(
-        migrator || (services.IsService(typeof(IJobStore)) && (cron.Jobs.Count == 0 || services.IsService(typeof(ICronOccurrenceStore))))
+        migrator || (services.IsService(typeof(IJobStore))
+            && ((cron.Jobs.Count == 0 && !services.IsService(typeof(CronJobRegistration))) || services.IsService(typeof(ICronOccurrenceStore))))
             ? StartupCheckResult.Ok()
             : StartupCheckResult.Failed($"AddYafJobs runs the jobs of this host from an {nameof(IJobStore)}, and its cron jobs through an "
                 + $"{nameof(ICronOccurrenceStore)}, and one is not registered: call UseJobs<TContext>() in AddYafJobs with the unit-of-work context."));
