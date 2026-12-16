@@ -42,7 +42,7 @@ internal static class JobsPersistenceRegistration
         }
 
         services.AddScoped<IJobStore>(provider => new EfJobStore(
-            provider.GetRequiredService<TContext>(), provider.GetRequiredService<IJobStatements>()));
+            provider.GetRequiredService<TContext>(), provider.GetRequiredService<IJobStatements>(), provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IStartupCheck>(provider => new JobStatementsStartupCheck(
             provider.GetRequiredService<IServiceProviderIsService>(), typeof(TContext)));
     }
