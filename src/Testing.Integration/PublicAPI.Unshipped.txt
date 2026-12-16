@@ -186,3 +186,11 @@ YAF.Testing.Integration.YafRabbitMqFixture.ConnectionString.get -> string!
 YAF.Testing.Integration.YafRabbitMqFixture.DisposeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafRabbitMqFixture.InitializeAsync() -> System.Threading.Tasks.ValueTask
 YAF.Testing.Integration.YafRabbitMqFixture.YafRabbitMqFixture() -> void
+YAF.Testing.Integration.CronOperations
+YAF.Testing.Integration.CronOperations.TriggerAsync(string! name, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.JobsOperations
+YAF.Testing.Integration.JobsOperations.Parked.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Jobs.JobInfo!>!
+YAF.Testing.Integration.JobsOperations.RunDueAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+YAF.Testing.Integration.JobsOperations.Scheduled<T>() -> System.Collections.Generic.IReadOnlyList<YAF.Application.Jobs.JobInfo!>!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Cron.get -> YAF.Testing.Integration.CronOperations!
+YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Jobs.get -> YAF.Testing.Integration.JobsOperations!
