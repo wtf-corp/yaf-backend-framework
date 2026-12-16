@@ -35,3 +35,26 @@ What the plan relies on and where it was checked. Dates are the day of the check
 - `src/Persistence.EfCore/Audit/AuditSealerService.cs`: the sealer runs on every instance, each batch under an advisory transaction lock; `IReEncryption` and `IAuditChainVerifier` are services with one entry each (plan 0023, Q2).
 - Both samples' `errors.approved.txt` list the `core.*` codes, so a ticket that adds one changes both files.
 - `Directory.Packages.props` has no pin for Cronos; `.editorconfig` holds per-file sections for marker interfaces (`ICapabilityCatalog.cs`, CA1040).
+
+## 5. The registry mirror of CI (2026-12-16)
+
+For T70. The pages were read on 2026-12-16.
+
+- **Docker, `registry-mirrors`** (`https://docs.docker.com/docker-hub/image-library/mirror/`). The key goes into `/etc/docker/daemon.json`. "Only the central Hub can be mirrored": images of other registries are not affected. The page does not say what the daemon does when a mirror lacks an image; Google's page does (next item).
+- **Docker, `docker info`** (`https://docs.docker.com/reference/cli/docker/system/info/`). The output lists the daemon's configured mirrors under "Registry Mirrors". It shows the configuration, not which registry served an image.
+- **Google, mirror.gcr.io** (`https://docs.cloud.google.com/artifact-registry/docs/pull-cached-dockerhub-images`, last updated 2026-12-10).
+  - What it caches: "frequently-accessed public Docker Hub images". Images no longer requested are removed periodically, and there is "no guarantee that a particular image will remain cached for an extended period of time".
+  - Fallback: the daemon checks the cache first; if the image is not found, it "fetches the image from the canonical repository on Docker Hub". "Pulling cached images does not count against Docker Hub rate limits."
+  - Freshness: cached images are "kept in sync with Docker Hub". No interval is given, so that a tag may for a time give an older image is our inference, not Google's statement. An image deleted from Docker Hub may stay in the cache "for up to several days".
+  - Google "doesn't validate, scan, or repair vulnerabilities" in the cached images.
+- **Ryuk in Testcontainers for .NET 4.17.0**, the version the two `Testcontainers.*` pins of `Directory.Packages.props` bring. Tag `4.17.0` (commit 5edbe99a), `https://github.com/testcontainers/testcontainers-dotnet/blob/4.17.0/src/Testcontainers/Containers/ResourceReaper.cs#L41`: `new DockerImage("testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0")`. A setting of Testcontainers can replace the image (line 142); this repository does not set it. A pull by digest guarantees that the image is always the same (`https://docs.docker.com/reference/cli/docker/image/pull/`, "Pull an image by digest"). A new version of Testcontainers may bring another image.
+- **Digests compared on 2026-12-16, by the orchestrator.** The mirror's: a `HEAD` request for `https://mirror.gcr.io/v2/<repository>/manifests/<tag>`, header `Docker-Content-Digest`. Docker Hub's: `docker buildx imagetools inspect <image>`. Equal for all four, on that day:
+
+  | Image | Digest on both |
+  |---|---|
+  | `testcontainers/ryuk:0.14.0` | `sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0` |
+  | `postgres:19` | `sha256:ffa9a6909478743bc0d0ad74a0540bba05b2986730665aa4ad8b092ec0422553` |
+  | `postgres:18.6` | `sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42` |
+  | `rabbitmq:4.4` | `sha256:adbc4978c0a963c7318bae4ba862473c9ed50d0383c647d27ee22de5af5e13e8` |
+
+- **CI run 49912027987** of pull request #1833 (head d83d1cc5). The step's log shows `Registry mirrors: ["https://mirror.gcr.io/"]` in `build-test` and in both `sample-transports` jobs; all three passed, and their logs hold no 429 from Docker Hub. This does not prove which registry served an image.
