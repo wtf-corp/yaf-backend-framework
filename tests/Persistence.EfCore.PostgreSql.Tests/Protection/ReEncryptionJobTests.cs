@@ -53,8 +53,13 @@ public sealed class ReEncryptionJobTests(YafPostgreSqlFixture postgres) : IClass
 
         result.ShouldSucceed();
         CronJob(host).DefaultSchedule.Should().Be("0 30 2 * * *");
-        (await RowsAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new { Name, Queue = "maintenance", Tenant = (Guid?)null, DeduplicationKey = Name, Status = "pending", Payload = "{}" });
+        (await RowsAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(new
+        {
+            Name, Queue = "maintenance", Tenant = (Guid?)null, DeduplicationKey = Name, Status = "pending", Payload = "{}",
+
+            // Its own, so that a Yaf:Pipeline:DefaultTimeout never cancels a long pass.
+            Timeout = (TimeSpan?)TimeSpan.FromDays(1),
+        });
         _events.Types.Should().Equal(SecurityEventTypes.ElevationStarted, SecurityEventTypes.ElevationEnded);
     }
 
@@ -144,17 +149,6 @@ public sealed class ReEncryptionJobTests(YafPostgreSqlFixture postgres) : IClass
 
         left.Errors.Should().ContainSingle().Which.Code.Should().Be(JobErrors.Retry(TimeSpan.Zero).Code);
         none.ShouldSucceed();
-    }
-
-    // A host that sets Yaf:Pipeline:DefaultTimeout would otherwise cancel a long pass, and each cancelled pass counts as a failed attempt.
-    [Fact]
-    public async Task ScheduledJob_HasATimeoutOfItsOwn()
-    {
-        using var host = await ScheduleOnlyHostAsync();
-
-        (await RunOccurrenceAsync(host)).ShouldSucceed();
-
-        (await RowsAsync()).Should().ContainSingle().Which.Timeout.Should().Be(TimeSpan.FromDays(1));
     }
 
     [Fact]
