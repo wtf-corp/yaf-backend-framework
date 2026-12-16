@@ -11,7 +11,9 @@ using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Domain;
+using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Messaging.Outbox;
+using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
 
 namespace YAF.Persistence.EfCore.UnitOfWork;
@@ -19,7 +21,8 @@ namespace YAF.Persistence.EfCore.UnitOfWork;
 /// <summary>
 /// Runs a command's work in one read-committed transaction of <typeparamref name="TContext"/>, inside the store's execution strategy
 /// (<c>04</c> §6, <c>05</c> §5): the work, then rounds of save, version sync, dequeue and publish until a round raises no event, then the
-/// commit, then, when the transaction wrote a row of <c>yaf_outbox</c>, one best-effort <see cref="IOutboxSignal.Notify"/>. A failed
+/// commit, then, when the transaction wrote a row of <c>yaf_outbox</c>, one best-effort <see cref="IOutboxSignal.Notify"/>, and when it wrote
+/// a row of <c>yaf_jobs</c>, one best-effort <see cref="IJobSignal.Notify"/> (<c>07</c> §1.1). A failed
 /// result of the work or of a domain event handler rolls back and is returned; events still raised after <see cref="MaxRounds"/> rounds
 /// roll back with <see cref="ApplicationErrors.DomainEventDepthExceeded"/>. A store conflict on save is thrown as
 /// <see cref="ConcurrencyConflictException"/>.
@@ -27,7 +30,9 @@ namespace YAF.Persistence.EfCore.UnitOfWork;
 /// <remarks>
 /// A command dispatched while a transaction is open on the context, such as from an entry point's unit of work, joins that transaction: it
 /// runs the work and its rounds, and neither begins, commits, rolls back, retries nor signals; the unit of work that opened the transaction
-/// decides, and signals for the rows of the joined run too. A host without messaging has no signal.
+/// decides, and signals for the rows of the joined run too. A host without messaging has no outbox signal, one without jobs no job signal.
+/// A job row is never tracked: the scope's <see cref="EfJobStore"/> counts the rows it wrote, and an attempt signals when that count grew
+/// between the start of its transaction and its commit, so neither an earlier command of the scope nor an earlier attempt leaves one behind.
 /// A retried attempt first clears the context's change tracker and the aggregate tracker. Runs in an activity <c>yaf.uow</c> of source
 /// <c>YAF.Persistence.EfCore</c> with <c>yaf.uow.retries</c>, <c>yaf.uow.domain_events</c> and, when there is an execution context, its
 /// <c>yaf.correlation_id</c> and <c>yaf.tenant_id</c>, and counts retries in
@@ -49,6 +54,8 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
     private readonly Meter _meter;
     private readonly Counter<long> _retries;
     private readonly IOutboxSignal? _signal;
+    private readonly IJobSignal? _jobSignal;
+    private readonly EfJobStore? _jobs;
 
     public EfUnitOfWork(
         TContext db,
@@ -58,7 +65,9 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         IMeterFactory meterFactory,
         YafActivity yafActivity,
         IExecutionContextAccessor accessor,
-        IOutboxSignal? signal = null)
+        IOutboxSignal? signal = null,
+        IJobSignal? jobSignal = null,
+        IJobStore? jobs = null)
     {
         _db = db;
         _tracker = tracker;
@@ -67,6 +76,8 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         _yafActivity = yafActivity;
         _accessor = accessor;
         _signal = signal;
+        _jobSignal = jobSignal;
+        _jobs = jobs as EfJobStore;
         _meter = UnitOfWorkTelemetry.CreateMeter(meterFactory);
         _retries = _meter.CreateCounter<long>(
             TelemetryCatalog.UnitOfWorkRetriesMetric, description: "Units of work retried after a transient store failure.");
@@ -162,6 +173,7 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
 
         // The rows this transaction writes, the joined runs' included, are those tracked at the commit beyond the ones tracked before it.
         var outboxRows = _signal is null ? 0 : EfOutboxStore.TrackedRows(_db);
+        var jobRows = _jobs?.Written ?? 0;
 
         // Disposing the transaction without a commit rolls it back, also when the work or a save throws.
         var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
@@ -173,7 +185,12 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
                 await transaction.CommitAsync(ct).ConfigureAwait(false);
                 if (_signal is not null && EfOutboxStore.TrackedRows(_db) > outboxRows)
                 {
-                    Signal(_signal);
+                    Signal(_signal.Notify);
+                }
+
+                if (_jobSignal is not null && _jobs?.Written > jobRows)
+                {
+                    Signal(_jobSignal.Notify);
                 }
             }
             else
@@ -230,16 +247,16 @@ internal sealed class EfUnitOfWork<TContext> : IUnitOfWork
         return result;
     }
 
-    // Wakes the relay, best effort: the commit has happened, and a relay that is not woken finds the rows at its next poll.
-    private static void Signal(IOutboxSignal signal)
+    // Wakes the relay or the runners, best effort: the commit has happened, and one that is not woken finds the rows at its next poll.
+    private static void Signal(Action notify)
     {
         try
         {
-            signal.Notify();
+            notify();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // Notify must not throw (IOutboxSignal); one that does is ignored rather than failing a command that has committed.
+            // Notify must not throw (IOutboxSignal, IJobSignal); one that does is ignored rather than failing a command that has committed.
         }
     }
 
