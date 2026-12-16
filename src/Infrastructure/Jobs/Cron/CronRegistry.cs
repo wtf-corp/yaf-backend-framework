@@ -7,14 +7,24 @@ namespace YAF.Infrastructure.Jobs.Cron;
 // resolves it (T30). The cron trigger reads it once the host runs.
 internal sealed class CronRegistry
 {
+    // With "system:cron:" it fills the 200 characters of the actor columns (07 §3).
+    internal const int MaxNameLength = 188;
+
     private readonly Dictionary<string, CronJobRegistration> _byName = new(StringComparer.Ordinal);
 
     public IReadOnlyCollection<CronJobRegistration> Jobs => _byName.Values;
 
-    // Refuses a second type under a name; the same type under the same name again is kept as it is.
+    // Refuses a name over the bound and a second type under a name; the same type under the same name again is kept as it is.
     public void Add(CronJobRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
+        if (registration.Name.Length > MaxNameLength)
+        {
+            throw new InvalidOperationException(
+                $"The name of cron job {registration.CronJobType} has {registration.Name.Length} characters, and at most {MaxNameLength} are "
+                + "allowed: give it a shorter [CronJob(name)].");
+        }
+
         if (!_byName.TryAdd(registration.Name, registration) && _byName[registration.Name].CronJobType != registration.CronJobType)
         {
             throw new InvalidOperationException(
