@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Infrastructure.Jobs.Cron;
+using YAF.Infrastructure.Processes;
 
 namespace YAF.Infrastructure.Jobs;
 
@@ -21,6 +22,7 @@ public sealed class YafJobsBuilder
         Services = services;
         _registry = registry;
         _cron = JobsRegistration.Cron(services);
+        ProcessRegistration.Add(services);
     }
 
     /// <summary>Gets the application's services, for the extensions of other packages, such as the job store of a persistence package.</summary>

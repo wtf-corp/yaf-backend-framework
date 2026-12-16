@@ -1,0 +1,253 @@
+using Infrastructure.Tests.Jobs.Fixtures;
+using Infrastructure.Tests.Messaging.ConsumerFixtures;
+using Infrastructure.Tests.Processes.Fixtures;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
+using YAF.Application;
+using YAF.Application.Context;
+using YAF.Application.Errors;
+using YAF.Application.Messaging;
+using YAF.Application.Processes;
+using YAF.Application.Registration;
+using YAF.Application.Telemetry;
+using YAF.Core.Ids;
+using YAF.Core.Results;
+using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
+using YAF.Infrastructure.Processes;
+using YAF.Testing;
+
+namespace Infrastructure.Tests.Processes;
+
+// 04 §9 (state, correlation, completed and unknown processes); plan 0032, T33, Q8 and "Process managers". A message is routed in a scope with
+// the caller's tenant; the host has no IUnitOfWork, so a router that opened one would fail.
+public sealed class ProcessRouterTests : IDisposable
+{
+    private const string Order = "order-0001";
+    private const string ProcessType = "process:Infrastructure.Tests.Processes.Fixtures.OrderProcess";
+
+    private readonly TestClock _clock = new();
+    private readonly Dictionary<(TenantId? Tenant, string Type, string Key), StoredProcess> _rows = [];
+    private TenantId _tenant = TenantId.New();
+    private IHost? _host;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _host?.Dispose();
+
+    [Fact]
+    public async Task StartMessage_CreatesTheProcessAndSavesItsData()
+    {
+        var result = await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+
+        result.IsSuccess.Should().BeTrue();
+        _rows.Should().ContainSingle();
+        Row().Should().Be(new StoredProcess(ProcessType, Order, $$"""{"tenant":"{{_tenant}}","steps":["placed"]}""", "active", Version: 1));
+    }
+
+    [Fact]
+    public async Task LaterMessage_LoadsTheStateByItsKey()
+    {
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced("order-0002"));
+
+        await RouteAsync<OrderProcess, OrderPaid>(new OrderPaid(Order));
+
+        Row().Data.Should().Contain("""["placed","paid"]""");
+        _rows[(_tenant, ProcessType, "order-0002")].Data.Should().Contain("""["placed"]""");
+    }
+
+    [Fact]
+    public async Task MessageForAnUnknownProcess_IsIgnoredAndLogged()
+    {
+        var result = await RouteAsync<OrderProcess, OrderPaid>(new OrderPaid(Order));
+
+        result.IsSuccess.Should().BeTrue();
+        _rows.Should().BeEmpty();
+        var record = Ignored().Should().ContainSingle().Which;
+        record.Level.Should().Be(LogLevel.Information);
+        record.Message.Should().Contain(ProcessType).And.Contain(nameof(OrderPaid)).And.Contain("unknown");
+        LogAssert.ContainsNo(_host!.Services.GetFakeLogCollector(), Order);
+    }
+
+    [Fact]
+    public async Task MessageForACompletedProcess_IsIgnored()
+    {
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+        var completed = _rows[(_tenant, ProcessType, Order)] = Row() with { Status = StoredProcess.Completed };
+
+        var later = await RouteAsync<OrderProcess, OrderPaid>(new OrderPaid(Order));
+        var start = await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+
+        (later.IsSuccess, start.IsSuccess, Row()).Should().Be((true, true, completed));
+        Ignored().Should().HaveCount(2).And.OnlyContain(log => log.Message.Contains("completed"));
+    }
+
+    [Fact]
+    public async Task SecondStartMessage_HandlesTheExistingProcess()
+    {
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+
+        Row().Data.Should().Contain("""["placed","placed"]""");
+    }
+
+    [Fact]
+    public async Task FailedHandler_SavesNothing()
+    {
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+        var before = Row();
+
+        var result = await RouteAsync<OrderProcess, OrderPaid>(new OrderPaid(Order, Refused: true));
+
+        result.ShouldFailWith(ApplicationErrors.ConcurrencyConflict);
+        Row().Should().Be(before);
+    }
+
+    [Fact]
+    public async Task Version_GrowsByOnePerMessage()
+    {
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+        var first = Row().Version;
+
+        await RouteAsync<OrderProcess, OrderPaid>(new OrderPaid(Order));
+
+        (first, Row().Version).Should().Be((1, 2));
+    }
+
+    [Fact]
+    public async Task Process_RunsInTheCallersTenant()
+    {
+        var first = _tenant;
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+        _tenant = TenantId.New();
+
+        await RouteAsync<OrderProcess, OrderPlaced>(new OrderPlaced(Order));
+
+        Row().Data.Should().Contain($"{_tenant}").And.Contain("""["placed"]""");
+        _rows[(first, ProcessType, Order)].Data.Should().Contain($"{first}").And.Contain("""["placed"]""");
+    }
+
+    // Through the generated adapter, which the consumer runtime calls under the registration's consumer name, the inbox key.
+    [Fact]
+    public async Task ProcessManagerWithAnExplicitConsumerName_UsesItAsInboxKeyAndProcessType()
+    {
+        var handler = RoutingHost().Services.GetRequiredService<ApplicationRegistrations>().Registries
+            .SelectMany(registry => registry.IntegrationEventHandlers).Single(registration => registration.Consumer == "tests.named-tickets");
+        var context = new MessageContext(MessageId.New(), "ticket", handler.Consumer, 1, _clock.Now, null);
+
+        await InScopeAsync(scope => handler.InvokeAsync(scope, new TicketIssuedV1("t-1"), context, Ct));
+
+        _rows.Keys.Should().Equal((_tenant, "tests.named-tickets", "t-1"));
+    }
+
+    [Fact]
+    public async Task StateWithAClassifiedMember_FailsTheStart()
+    {
+        var start = () => StartAsync(Listed<PersonalState>("tests.personal"), Listed<NestedState>("tests.nested"), Listed<OrderProcess.State>("tests.plain"));
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain("PersonalState.Email").And.Contain("NestedState.Doors.Code").And.NotContain("OrderProcess");
+    }
+
+    [Fact]
+    public async Task HostWithAddYafJobsAProcessManagerAndNoStateStore_FailsTheStartNamingUseProcessState()
+    {
+        var start = () => StartAsync(Builder(withStore: false));
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain("UseProcessState").And.Contain(nameof(OrderProcess));
+    }
+
+    [Fact]
+    public async Task HostWithAddYafJobsAndNoProcessManager_NeedsNoStateStore()
+    {
+        var builder = Builder(withStore: false);
+        builder.Services.AddSingleton(new ProcessRegistry([]));
+
+        var start = () => StartAsync(builder);
+
+        await start.Should().NotThrowAsync();
+    }
+
+    // A migrator handles no message, as it runs no job.
+    [Fact]
+    public async Task MigratorHostWithAProcessManager_NeedsNoStateStore()
+    {
+        var builder = Builder(withStore: false);
+        builder.Services.Add(ServiceDescriptor.Singleton(typeof(IHostedService), MigratorWorker.StandIn()));
+
+        var start = () => StartAsync(builder);
+
+        await start.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task ProcessManagerWhoseConsumerNameIsOverTheBound_FailsTheStartNamingConsumerAttribute()
+    {
+        var atTheBound = () => StartAsync(Listed<OrderProcess.State>(new string('a', 184)));
+        var over = () => StartAsync(Listed<OrderProcess.State>(new string('a', 185)));
+
+        await atTheBound.Should().NotThrowAsync();
+        (await over.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain("ListedProcess").And.Contain("[Consumer(name)]");
+    }
+
+    private static ProcessManagerRegistration Listed<TState>(string name)
+        where TState : ProcessState, new() => ProcessManagerRegistration.Create<ListedProcess<TState>, TState>(name);
+
+    private StoredProcess Row() => _rows[(_tenant, ProcessType, Order)];
+
+    private List<FakeLogRecord> Ignored() =>
+        [.. _host!.Services.GetFakeLogCollector().GetSnapshot().Where(log => log.Id.Id == TelemetryCatalog.ProcessMessageIgnored)];
+
+    private Task<Result> RouteAsync<TProcess, TMessage>(TMessage message)
+        where TProcess : class
+        where TMessage : notnull =>
+        InScopeAsync(scope => scope.GetRequiredService<IProcessRouter>().RouteAsync<TProcess, TMessage>(message, Ct));
+
+    private async Task<Result> InScopeAsync(Func<IServiceProvider, ValueTask<Result>> work)
+    {
+        using var scope = RoutingHost().Services.CreateScope();
+        return await work(scope.ServiceProvider).ConfigureAwait(false);
+    }
+
+    private IHost RoutingHost() => _host ??= Builder(withStore: true).Build();
+
+    private Task StartAsync(params ProcessManagerRegistration[] processes)
+    {
+        var builder = Builder(withStore: true);
+        builder.Services.AddSingleton(new ProcessRegistry(processes));
+        return StartAsync(builder);
+    }
+
+    private async Task StartAsync(HostApplicationBuilder builder)
+    {
+        _host?.Dispose();
+        _host = builder.Build();
+        await _host.StartAsync(Ct).ConfigureAwait(false);
+    }
+
+    // AddYafJobs is called twice, as two modules of a host do. The process managers are those the generated registry of this assembly lists.
+    private HostApplicationBuilder Builder(bool withStore)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Logging.AddFakeLogging();
+        builder.Services.AddMetrics().AddSingleton(_clock.TimeProvider)
+            .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
+            .AddSingleton<IJobStore>(new InMemoryJobStore(_clock.TimeProvider))
+            .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider))
+            .AddYafApplication(application => application.AddHandlersFrom<ProcessRouterTests>())
+            .AddScoped<IExecutionContextAccessor>(_ => FakeExecutionContext.ForSystem("consumer:tests", _tenant));
+        if (withStore)
+        {
+            builder.Services.AddScoped<IProcessStateStore>(scope => new InMemoryProcessStateStore(_rows, scope.GetRequiredService<IExecutionContextAccessor>()));
+        }
+
+        builder.AddYafJobs(_ => { }).AddYafJobs(_ => { });
+        return builder;
+    }
+}
