@@ -21,7 +21,8 @@ namespace YAF.Infrastructure.Jobs;
 // the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
 // what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28); and the checks of
 // the cron configuration, at start and on reload, with the CronJobRegistration services in the registry (T30); and the cron job
-// yaf.jobs.purge (T31); and, in a host with a process manager, the job yaf.process.timeout, with the check of the timeout types (T34);
+// yaf.jobs.purge (T31); and, in a host with a process manager, the jobs yaf.process.timeout, with the check of the timeout types (T34),
+// and yaf.process.send (T67);
 // and the hooks of YAF.Testing.Integration, which refuse to work in Production (T37).
 internal static class JobsRegistration
 {
@@ -44,9 +45,12 @@ internal static class JobsRegistration
             .With(provider.GetServices<CronJobRegistration>()));
         services.AddSingleton(provider => provider.GetRequiredKeyedService<JobRegistry>(AssembliesKey)
             .With(provider.GetServices<JobHandlerRegistration>().Concat(provider.GetRequiredService<ProcessRegistry>().Processes.Any()
-                ? [JobHandlerRegistration.Create<ProcessTimeoutJob, ProcessTimeoutJobHandler>()]
+                ? [JobHandlerRegistration.Create<ProcessTimeoutJob, ProcessTimeoutJobHandler>(), JobHandlerRegistration.Create<ProcessSendJob, ProcessSendJobHandler>()]
                 : [])));
         services.AddScoped<ProcessTimeoutJobHandler>();
+
+        // A factory, so that a host without AddYafApplication, and so without a dispatcher, still passes validation on build.
+        services.AddScoped(provider => ActivatorUtilities.CreateInstance<ProcessSendJobHandler>(provider));
         services.AddSingleton<IStartupCheck>(provider => new ProcessTimeoutStartupCheck(provider.GetRequiredService<ProcessRegistry>()));
         services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider));
         JobsOptionsRegistration.Add(services);
