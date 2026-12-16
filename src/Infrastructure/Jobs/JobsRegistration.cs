@@ -21,7 +21,8 @@ namespace YAF.Infrastructure.Jobs;
 // the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
 // what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28); and the checks of
 // the cron configuration, at start and on reload, with the CronJobRegistration services in the registry (T30); and the cron job
-// yaf.jobs.purge (T31); and, in a host with a process manager, the job yaf.process.timeout, with the check of the timeout types (T34).
+// yaf.jobs.purge (T31); and, in a host with a process manager, the job yaf.process.timeout, with the check of the timeout types (T34);
+// and the hooks of YAF.Testing.Integration, which refuse to work in Production (T37).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -66,6 +67,7 @@ internal static class JobsRegistration
             provider.GetRequiredService<IServiceProviderIsService>(), MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new CronTrigger(provider, MigratorHost.IsMigrator(services)));
+        services.AddSingleton(provider => new JobsTestHooks(provider));
 
         // A factory, as for IJobScheduler: the purge is registered in every host, a migrator host without a store included.
         services.AddScoped(provider => ActivatorUtilities.CreateInstance<JobsPurge>(provider));
