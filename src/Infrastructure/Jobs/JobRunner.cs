@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,8 @@ namespace YAF.Infrastructure.Jobs;
 // running handlers until the host's shutdown timeout ends, then cancels them and releases the claims it still holds (T24). Each outcome is
 // settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the claim, the settling and the release
 // are the standing scope's writes, so they go through one gate. A settling whose store fails is logged by type, and the job's claim expires.
-// No runner runs in a migrator host; any other host without an IJobStore fails its start (JobsRegistration).
+// Each cycle that claimed measures its queue for yaf.jobs.pending and yaf.jobs.lag, also while every slot stays taken (T26). No runner runs in
+// a migrator host; any other host without an IJobStore fails its start (JobsRegistration).
 internal sealed partial class JobRunner(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "job-runner";
@@ -62,7 +64,8 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         var queues = services.GetRequiredService<IOptions<JobsOptions>>().Value.Queues.Keys;
         var instance = Guid.CreateVersion7(services.GetRequiredService<TimeProvider>().GetUtcNow()).ToString("N");
         var handlers = _handlers.Token;
-        var runners = queues.Select(queue => RunAsync(queue, $"{Origin}:{queue}:{instance}", handlers, stoppingToken)).ToList();
+        var telemetry = new JobsTelemetry(services.GetRequiredService<IMeterFactory>(), services.GetRequiredService<TimeProvider>());
+        var runners = queues.Select(queue => RunAsync(queue, $"{Origin}:{queue}:{instance}", telemetry, handlers, stoppingToken)).ToList();
 
         // A runner that faults faults the service at once, as the outbox relay does, rather than once the others have stopped.
         while (runners.Count > 0)
@@ -73,7 +76,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
     }
 
-    private async Task RunAsync(string queue, string holder, CancellationToken handlers, CancellationToken stoppingToken)
+    private async Task RunAsync(string queue, string holder, JobsTelemetry telemetry, CancellationToken handlers, CancellationToken stoppingToken)
     {
         try
         {
@@ -87,7 +90,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                         .ConfigureAwait(false);
                     await using (elevation.ConfigureAwait(false))
                     {
-                        await LoopAsync(scope.ServiceProvider, queue, holder, handlers, stoppingToken).ConfigureAwait(false);
+                        await LoopAsync(scope.ServiceProvider, queue, holder, telemetry, handlers, stoppingToken).ConfigureAwait(false);
                     }
                 }
             }
@@ -102,7 +105,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
     }
 
-    private static async Task LoopAsync(IServiceProvider scope, string queue, string holder, CancellationToken handlers,
+    private static async Task LoopAsync(IServiceProvider scope, string queue, string holder, JobsTelemetry telemetry, CancellationToken handlers,
                                         CancellationToken stoppingToken)
     {
         var options = scope.GetRequiredService<IOptions<JobsOptions>>().Value;
@@ -111,10 +114,10 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         var logger = scope.GetRequiredService<ILogger<JobRunner>>();
         var store = scope.GetRequiredService<IJobStore>();
         using var gate = new SemaphoreSlim(1, 1);
-        var failures = new JobFailures(store, scope.GetRequiredService<ISecurityEventRecorder>(), time, gate, logger);
+        var failures = new JobFailures(store, scope.GetRequiredService<ISecurityEventRecorder>(), time, gate, telemetry, logger);
         var running = new RunningJobs(options.Queues[queue].MaxConcurrency, scope.GetRequiredService<JobExecution>(), SettleAsync);
         var cycle = new Cycle(store, running, failures, gate, holder, queue, options,
-            scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}.{queue}", options.PollInterval), logger);
+            scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}.{queue}", options.PollInterval), telemetry, logger);
         Log.Started(logger, queue, options.PollInterval);
         try
         {
@@ -187,10 +190,10 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
     }
 
     private sealed class Cycle(IJobStore store, RunningJobs running, JobFailures failures, SemaphoreSlim gate, string holder, string queue,
-                               JobsOptions options, Heartbeat heartbeat, ILogger logger)
+                               JobsOptions options, Heartbeat heartbeat, JobsTelemetry telemetry, ILogger logger)
     {
-        // Claims as many jobs as slots are free, at most Jobs:BatchSize, and starts them, but parks a job whose attempts are at its limit; true
-        // when it claimed any, so that another claim follows at once.
+        // Claims as many jobs as slots are free, at most Jobs:BatchSize, and starts them, but parks a job whose attempts are at its limit, then
+        // measures the queue; true when it claimed any, so that another claim follows at once. A failed measurement keeps the last one.
         public async Task<bool> RunAsync(CancellationToken handlers, CancellationToken ct)
         {
             heartbeat.Beat();
@@ -218,6 +221,16 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                     {
                         running.Start(job, handlers);
                     }
+                }
+
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    telemetry.Measured(queue, await store.MeasureAsync(queue, ct).ConfigureAwait(false));
+                }
+                finally
+                {
+                    gate.Release();
                 }
 
                 return batch.Count > 0;

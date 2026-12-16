@@ -14,8 +14,9 @@ namespace YAF.Infrastructure.Jobs;
 // job claimed with its attempts at the limit, because its runs kept losing their claim, is parked without running (deviation 11). The store
 // changes a row only while this runner still holds its claim, so a late outcome changes nothing; then nothing is logged or recorded. The
 // standing scope has one context, so its writes go through the gate one at a time; logs hold the exception's type or the error codes, never
-// a message or a value (12 §2 rule 3).
-internal sealed partial class JobFailures(IJobStore store, ISecurityEventRecorder recorder, TimeProvider time, SemaphoreSlim gate, ILogger logger)
+// a message or a value (12 §2 rule 3). A failed attempt and a parked job are counted only once the store changed the row (T26).
+internal sealed partial class JobFailures(IJobStore store, ISecurityEventRecorder recorder, TimeProvider time, SemaphoreSlim gate,
+                                          JobsTelemetry telemetry, ILogger logger)
 {
     // The last error of a job parked because its runs kept losing their claim: there is no exception and no error code.
     private const string ClaimExpired = "claim expired";
@@ -43,10 +44,10 @@ internal sealed partial class JobFailures(IJobStore store, ISecurityEventRecorde
                     await FailAsync(job, JobStatus.Failed, attempts, now, outcome.LastError!, Abandoned).ConfigureAwait(false);
                     break;
                 case JobOutcomeKind.InvalidPayload:
-                    await ParkAsync(job, attempts, outcome.LastError!).ConfigureAwait(false);
+                    await ParkAsync(job, attempts, outcome.LastError!, attempted: true).ConfigureAwait(false);
                     break;
                 case JobOutcomeKind.Failed when attempts >= job.MaxAttempts:
-                    await ParkAsync(job, attempts, outcome.LastError!).ConfigureAwait(false);
+                    await ParkAsync(job, attempts, outcome.LastError!, attempted: true).ConfigureAwait(false);
                     break;
                 case JobOutcomeKind.Failed:
                     await FailAsync(job, JobStatus.Pending, attempts, now + Backoff.Delay(attempts), outcome.LastError!, Retried).ConfigureAwait(false);
@@ -70,7 +71,7 @@ internal sealed partial class JobFailures(IJobStore store, ISecurityEventRecorde
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await ParkAsync(job, job.Attempts, ClaimExpired).ConfigureAwait(false);
+            await ParkAsync(job, job.Attempts, ClaimExpired, attempted: false).ConfigureAwait(false);
         }
         finally
         {
@@ -82,16 +83,25 @@ internal sealed partial class JobFailures(IJobStore store, ISecurityEventRecorde
     {
         if (await store.RecordFailureAsync(job, status, attempts, notBefore, lastError, CancellationToken.None).ConfigureAwait(false))
         {
+            telemetry.Failed(job);
             Log.Failed(logger, job.Id.ToString(), job.Name, lastError, attempts, then);
         }
     }
 
-    private async Task ParkAsync(StoredJob job, int attempts, string lastError)
+    // attempted: whether the job ran and failed this time, which counts as a failed attempt; a job parked unrun did not.
+    private async Task ParkAsync(StoredJob job, int attempts, string lastError, bool attempted)
     {
         if (!await store.RecordFailureAsync(job, JobStatus.Parked, attempts, time.GetUtcNow(), lastError, CancellationToken.None).ConfigureAwait(false))
         {
             return;
         }
+
+        if (attempted)
+        {
+            telemetry.Failed(job);
+        }
+
+        telemetry.Parked(job);
 
         recorder.Record(new SecurityEvent
         {

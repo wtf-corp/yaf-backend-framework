@@ -1,0 +1,341 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Infrastructure.Tests.Jobs.Fixtures;
+using Microsoft.Extensions.Compliance.Classification;
+using Microsoft.Extensions.Compliance.Redaction;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using YAF.Application;
+using YAF.Application.Context;
+using YAF.Application.Errors;
+using YAF.Application.Jobs;
+using YAF.Application.Registration;
+using YAF.Application.Security;
+using YAF.Application.Telemetry;
+using YAF.Application.UnitOfWork;
+using YAF.Core.Classification;
+using YAF.Core.Ids;
+using YAF.Core.Results;
+using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Jobs;
+using YAF.Testing;
+
+namespace Infrastructure.Tests.Jobs;
+
+// 12 §4 (row "Job execution": span yaf.job {JobName} of source YAF.Infrastructure.Jobs with yaf.job.attempt, linked to the scheduling trace;
+// errors), §1 (yaf.correlation_id on spans), §5 (yaf.jobs.* by queue and job name), §2 rule 6 and §9 items 1–3, the job part (a job's log
+// scope: the system principal and the pseudonymised initiator; no value of the payload or clear user id in any attribute or record); plan
+// 0032, T26. Each job runs through the hosted runner; time is the test's clock and moves only when a test moves it.
+public sealed partial class JobTelemetryTests : IDisposable
+{
+    private const string Scheduling = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    private const string Secret = "attendee-0001@example.test";
+
+    private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000d1"));
+    private static readonly UserId s_user = UserId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000d2"));
+
+    private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
+    private readonly ConcurrentQueue<string> _runs = new();
+    private readonly InMemoryJobStore _store;
+    private readonly SpanCapture _spans = new();
+    private IHost? _host;
+
+    public JobTelemetryTests() => _store = new InMemoryJobStore(_clock.TimeProvider);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private FakeLogCollector Logs => _host!.Services.GetFakeLogCollector();
+
+    public void Dispose()
+    {
+        _host?.Dispose();
+        _spans.Dispose();
+    }
+
+    [Fact]
+    public async Task Run_IsASpanLinkedToTheSchedulingTrace()
+    {
+        var row = Row("ok") with { TraceParent = Scheduling };
+        await Build(row).StartAsync(Ct);
+
+        var span = await SpanAsync(row);
+
+        var scheduling = ActivityContext.Parse(Scheduling, null);
+        (span.Source.Name, span.DisplayName, span.Kind).Should().Be((TelemetryCatalog.InfrastructureJobsSource, "yaf.job tests.probe", ActivityKind.Internal));
+        span.Links.Select(link => (link.Context.TraceId, link.Context.SpanId)).Should().Equal((scheduling.TraceId, scheduling.SpanId));
+        span.TraceId.Should().NotBe(scheduling.TraceId);
+    }
+
+    // A Failure result or an exception marks the span failed (12 §4); a conflict, like any business failure, leaves its status unset.
+    [Fact]
+    public async Task Span_CarriesAttemptAndCorrelationId()
+    {
+        var row = Row("ok") with { Attempts = 1 };
+        var thrown = Row("throw");
+        var conflict = Row("fail");
+        await Build(row, thrown, conflict).StartAsync(Ct);
+
+        var span = await SpanAsync(row);
+
+        span.TagObjects.Should().BeEquivalentTo(new Dictionary<string, object?>
+        {
+            ["yaf.job.attempt"] = 2,
+            ["yaf.correlation_id"] = row.CorrelationId.ToString(),
+        });
+        ((await SpanAsync(thrown)).Status, (await SpanAsync(conflict)).Status).Should().Be((ActivityStatusCode.Error, ActivityStatusCode.Unset));
+    }
+
+    [Fact]
+    public async Task Duration_IsRecordedByQueueAndJobName()
+    {
+        Build(Row("ok"), Row("fail"));
+        using var duration = Collect<double>(TelemetryCatalog.JobsDurationMetric);
+
+        await _host!.StartAsync(Ct);
+
+        await UntilAsync(() => duration.GetMeasurementSnapshot().Count == 2);
+        duration.GetMeasurementSnapshot().Should().OnlyContain(m => m.Value >= 0 && m.Tags.Count == 2
+            && (string?)m.Tags["queue"] == "default" && (string?)m.Tags["job_name"] == "tests.probe");
+    }
+
+    // A failed attempt is counted when the job returns to pending and when it is parked; a parked job once.
+    [Fact]
+    public async Task FailedAndParked_AreCounted()
+    {
+        Build(Row("fail", maxAttempts: 1), Row("fail", maxAttempts: 3));
+        using var failed = Collect<long>(TelemetryCatalog.JobsFailedMetric);
+        using var parked = Collect<long>(TelemetryCatalog.JobsParkedMetric);
+
+        await _host!.StartAsync(Ct);
+
+        await UntilAsync(() => failed.GetMeasurementSnapshot().Count == 2 && parked.GetMeasurementSnapshot().Count == 1);
+        failed.GetMeasurementSnapshot().Concat(parked.GetMeasurementSnapshot()).Should().OnlyContain(m => m.Value == 1 && m.Tags.Count == 2
+            && (string?)m.Tags["queue"] == "default" && (string?)m.Tags["job_name"] == "tests.probe");
+    }
+
+    // With one slot, the waiting job holds it, so the job due 30 s ago stays pending; the cycle that claimed measures the queue.
+    [Fact]
+    public async Task PendingAndLag_AreMeasuredAfterACycle()
+    {
+        var waiting = Row("wait", createdAt: _clock.Now - TimeSpan.FromMinutes(1));
+        var due = Row("ok", createdAt: _clock.Now - TimeSpan.FromSeconds(30));
+        Build(waiting, due);
+        using var pending = Collect<long>(TelemetryCatalog.JobsPendingMetric);
+        using var lag = Collect<double>(TelemetryCatalog.JobsLagMetric);
+
+        await _host!.StartAsync(Ct);
+
+        await UntilAsync(() =>
+        {
+            pending.RecordObservableInstruments();
+            lag.RecordObservableInstruments();
+            return pending.GetMeasurementSnapshot().Any(m => (string?)m.Tags["queue"] == "default" && m.Value == 1);
+        });
+
+        pending.GetMeasurementSnapshot().Should().OnlyContain(m => m.Tags.Count == 1).And.Contain(m => (string?)m.Tags["queue"] == "cron");
+        lag.GetMeasurementSnapshot().Last(m => (string?)m.Tags["queue"] == "default").Value.Should().BeApproximately(30, 0.01);
+    }
+
+    [Fact]
+    public async Task LogScope_HoldsTheSystemPrincipalAndThePseudonymisedInitiator()
+    {
+        var row = Row("ok");
+        await Build(row).StartAsync(Ct);
+
+        await UntilAsync(() => Logs.GetSnapshot().Any(record => record.Id.Id == 9301));
+
+        var record = Logs.GetSnapshot().Single(record => record.Id.Id == 9301);
+        var scope = record.Scopes.OfType<IReadOnlyList<KeyValuePair<string, object?>>>().Should().ContainSingle().Subject.ToDictionary();
+        scope["yaf.principal"].Should().Be("system:job:tests.probe");
+        scope["yaf.initiator"].Should().Be($"user:{Pseudonym(s_user.ToString())}");
+        (scope["yaf.tenant_id"], scope["yaf.correlation_id"], scope["yaf.origin"]).Should()
+            .Be((s_tenant.ToString(), row.CorrelationId.ToString(), "job"));
+    }
+
+    // The payload holds a value; the handler fails with it, throws it and the job is parked: no span attribute, measurement or log record
+    // holds it or the clear user id.
+    [Fact]
+    public async Task NoPayloadValue_IsInAnyAttributeOrRecord()
+    {
+        var failing = Row($"fail {Secret}", maxAttempts: 1);
+        var throwing = Row($"throw {Secret}", maxAttempts: 1);
+        Build(failing, throwing);
+        using var failed = Collect<long>(TelemetryCatalog.JobsFailedMetric);
+
+        await _host!.StartAsync(Ct);
+
+        await UntilAsync(() => Logs.GetSnapshot().Count(record => record.Id.Id == TelemetryCatalog.JobParked) == 2);
+
+        var values = (await SpanAsync(failing)).TagObjects.Concat((await SpanAsync(throwing)).TagObjects).Select(tag => tag.Value?.ToString())
+            .Concat(failed.GetMeasurementSnapshot().SelectMany(m => m.Tags.Values).Select(value => value?.ToString()));
+        values.Should().NotContain(value => value!.Contains(Secret, StringComparison.Ordinal) || value.Contains(s_user.ToString(), StringComparison.Ordinal));
+        LogAssert.ContainsNo(Logs, Secret);
+        LogAssert.ContainsNo(Logs, s_user.ToString());
+    }
+
+    private static string Pseudonym(string value) => $"p:{(uint)StringComparer.Ordinal.GetHashCode(value) % 100_000}";
+
+    [LoggerMessage(EventId = 9301, Level = LogLevel.Information, Message = "The probe ran")]
+    private static partial void Ran(ILogger logger);
+
+    private MetricCollector<T> Collect<T>(string instrument)
+        where T : struct => new(_host!.Services.GetRequiredService<IMeterFactory>(), TelemetryCatalog.InfrastructureSource, instrument);
+
+    private async Task<Activity> SpanAsync(StoredJob job)
+    {
+        await UntilAsync(() => _spans.Of(job).Count > 0).ConfigureAwait(false);
+        return _spans.Of(job).Single();
+    }
+
+    // Waits until the condition holds; the runner works on its own tasks.
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Yield();
+            limit.Token.ThrowIfCancellationRequested();
+        }
+    }
+
+    // A row of the probe job of the default queue, scheduled by the user, whose action says what the handler does; ids increase.
+    private StoredJob Row(string action, int maxAttempts = 3, DateTimeOffset? createdAt = null)
+    {
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+        var row = new StoredJob(JobId.From(Guid.CreateVersion7(_clock.Now)), s_tenant, "tests.probe", "default",
+            new JobPayloadSerializer().Write(new Probe(action), "tests.probe"), CorrelationId.New(), maxAttempts, createdAt ?? _clock.Now)
+        {
+            Initiator = new PrincipalRef(PrincipalKind.User, s_user),
+        };
+        _spans.Watch(row);
+        return row;
+    }
+
+    // A host with one slot on the default queue, the in-memory store holding the rows, and a redactor that pseudonymises personal values.
+    private IHost Build(params StoredJob[] rows)
+    {
+        foreach (var row in rows)
+        {
+            _store.TryAdd(row);
+        }
+
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Logging.AddFakeLogging();
+        builder.Services.AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new Recorder())
+            .AddSingleton<IRedactorProvider>(new PseudonymisingRedactorProvider())
+            .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
+            .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
+            .AddSingleton<IJobStore>(_store)
+            .AddSingleton(JobHandlerRegistration.Create<Probe, TelemetryProbe<Probe>>())
+            .AddScoped(provider => new TelemetryProbe<Probe>(_runs, provider.GetRequiredService<ILogger<JobTelemetryTests>>()))
+            .Configure<JobsOptions>(options => options.Queues["default"].MaxConcurrency = 1)
+            .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
+        builder.AddYafJobs(_ => { });
+        _host = builder.Build();
+        return _host;
+    }
+
+    private sealed class Recorder : ISecurityEventRecorder
+    {
+        public void Record(SecurityEvent securityEvent)
+        {
+        }
+    }
+
+    // Generic, so that the generated registry of this assembly does not list it. It logs, then fails, throws, waits or succeeds as the first
+    // word of its job's action says.
+    private sealed class TelemetryProbe<TJob>(ConcurrentQueue<string> runs, ILogger logger) : IJobHandler<TJob>
+        where TJob : IJob
+    {
+        public async ValueTask<Result> HandleAsync(TJob job, JobContext context, CancellationToken ct)
+        {
+            var action = ((Probe)(object)job).Action;
+            runs.Enqueue(action);
+            Ran(logger);
+            switch (action.Split(' ')[0])
+            {
+                case "fail":
+                    return Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError());
+                case "throw":
+                    throw new InvalidOperationException(action);
+                case "wait":
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+                    return Result.Success();
+                default:
+                    return Result.Success();
+            }
+        }
+    }
+
+    // Collects the stopped spans of source YAF.Infrastructure.Jobs whose correlation id is one of this test's rows; the source is static, so
+    // other tests' runners use it at the same time.
+    private sealed class SpanCapture : IDisposable
+    {
+        private readonly HashSet<string> _ids = [];
+        private readonly List<Activity> _stopped = [];
+        private readonly ActivityListener _listener;
+
+        public SpanCapture()
+        {
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == TelemetryCatalog.InfrastructureJobsSource,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity =>
+                {
+                    lock (_stopped)
+                    {
+                        if (_ids.Contains(activity.GetTagItem("yaf.correlation_id") as string ?? string.Empty))
+                        {
+                            _stopped.Add(activity);
+                        }
+                    }
+                },
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        public void Watch(StoredJob job)
+        {
+            lock (_stopped)
+            {
+                _ids.Add(job.CorrelationId.ToString());
+            }
+        }
+
+        public List<Activity> Of(StoredJob job)
+        {
+            lock (_stopped)
+            {
+                return [.. _stopped.Where(span => (string?)span.GetTagItem("yaf.correlation_id") == job.CorrelationId.ToString())];
+            }
+        }
+
+        public void Dispose() => _listener.Dispose();
+    }
+
+    private sealed class PseudonymisingRedactorProvider : IRedactorProvider
+    {
+        private static readonly DataClassificationSet s_personal = new(YafTaxonomy.Personal);
+
+        public Redactor GetRedactor(DataClassificationSet classifications) =>
+            s_personal.Equals(classifications) ? new PseudonymisingRedactor() : NullRedactor.Instance;
+    }
+
+    private sealed class PseudonymisingRedactor : Redactor
+    {
+        public override int GetRedactedLength(ReadOnlySpan<char> input) => Pseudonym(input.ToString()).Length;
+
+        public override int Redact(ReadOnlySpan<char> source, Span<char> destination)
+        {
+            var pseudonym = Pseudonym(source.ToString());
+            pseudonym.AsSpan().CopyTo(destination);
+            return pseudonym.Length;
+        }
+    }
+}
