@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,7 +23,9 @@ namespace YAF.Infrastructure.Jobs.Cron;
 // this instance first saw it, so a first deploy triggers nothing from the past. After each occurrence it triggered it calls IJobSignal.Notify,
 // since that transaction is the store's own, not a unit of work. It beats yaf.cron-trigger (07 §4) at least once per tick interval it started
 // with, also when a reload lengthens the interval. A job whose store fails is logged by the exception's type only (12 §2 rule 3) and its name,
-// the jobs after it go on, and the next tick tries it again. No trigger runs in a migrator host or in a host without cron jobs.
+// the jobs after it go on, and the next tick tries it again. Each attempt to trigger an occurrence is the span yaf.cron {JobName}, to which the
+// job's own span is linked, and the instance that wins counts what it triggered and skipped (12 §4, §5; T65). No
+// trigger runs in a migrator host or in a host without cron jobs.
 internal sealed partial class CronTrigger(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "cron-trigger";
@@ -46,6 +50,8 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
             return;
         }
 
+        // The loop outlives a span the host was started in, which is therefore not the parent of the trigger's spans.
+        Activity.Current = null;
         try
         {
             await InStandingScopeAsync(scope => LoopAsync(scope, registry, stoppingToken), stoppingToken).ConfigureAwait(false);
@@ -79,7 +85,8 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
 
     private static Tick NewTick(IServiceProvider scope, CronRegistry registry) => new(
         registry, scope.GetRequiredService<ICronOccurrenceStore>(), scope.GetRequiredService<IJobSignal>(),
-        scope.GetRequiredService<IOptions<JobsOptions>>().Value.MaxAttempts, scope.GetRequiredService<ILogger<CronTrigger>>());
+        scope.GetRequiredService<IOptions<JobsOptions>>().Value.MaxAttempts, new JobsTelemetry(scope.GetRequiredService<IMeterFactory>()),
+        scope.GetRequiredService<ILogger<CronTrigger>>());
 
     private static async Task LoopAsync(IServiceProvider scope, CronRegistry registry, CancellationToken ct)
     {
@@ -120,7 +127,8 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
         }
     }
 
-    private sealed class Tick(CronRegistry registry, ICronOccurrenceStore store, IJobSignal signal, int maxAttempts, ILogger logger)
+    private sealed class Tick(CronRegistry registry, ICronOccurrenceStore store, IJobSignal signal, int maxAttempts, JobsTelemetry telemetry,
+                              ILogger logger)
     {
         // When this instance first saw each job that had no recorded occurrence.
         private readonly Dictionary<string, DateTimeOffset> _firstSeen = new(StringComparer.Ordinal);
@@ -147,7 +155,7 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
         public async Task TriggerAsync(CronJobRegistration job, DateTimeOffset now, CancellationToken ct)
         {
             var occurrence = now;
-            while (!await store.TryTriggerAsync(job.Name, occurrence, Row(job, occurrence, now), ct).ConfigureAwait(false))
+            while (!await TryTriggerAsync(job, occurrence, now, ct).ConfigureAwait(false))
             {
                 occurrence = occurrence.AddMilliseconds(1);
             }
@@ -174,17 +182,53 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
                 Log.Skipped(logger, skipped.Count, job.Name);
             }
 
-            if (trigger is { } occurrence && await store.TryTriggerAsync(job.Name, occurrence, Row(job, occurrence, now), ct).ConfigureAwait(false))
+            if (trigger is { } occurrence)
             {
+                if (!await TryTriggerAsync(job, occurrence, now, ct).ConfigureAwait(false))
+                {
+                    // The instance that won the occurrence counts the skipped ones too.
+                    return;
+                }
+
                 signal.Notify();
             }
+
+            if (skipped.Count > 0)
+            {
+                telemetry.CronSkipped(job.Name, skipped.Count);
+            }
         }
+
+        // Records the occurrence with its job row, which carries the trace of this attempt; false when another instance has recorded it.
+        private async Task<bool> TryTriggerAsync(CronJobRegistration job, DateTimeOffset occurrence, DateTimeOffset now, CancellationToken ct)
+        {
+            var row = Row(job, occurrence, now);
+            using var activity = JobsTelemetry.StartCron(row, Instant(occurrence));
+            try
+            {
+                row = row with { TraceParent = activity is { IdFormat: ActivityIdFormat.W3C } ? activity.Id : null };
+                if (!await store.TryTriggerAsync(job.Name, occurrence, row, ct).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+            catch (Exception exception) when (!(exception is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+                throw;
+            }
+
+            telemetry.CronTriggered(job.Name);
+            return true;
+        }
+
+        private static string Instant(DateTimeOffset occurrence) =>
+            occurrence.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
         // The occurrence's job row of queue cron, without a tenant; its payload holds the occurrence the cron job is run for.
         private StoredJob Row(CronJobRegistration job, DateTimeOffset occurrence, DateTimeOffset now) => new(
             JobId.From(Guid.CreateVersion7(now)), null, job.Name, Queue,
-            string.Create(CultureInfo.InvariantCulture, $"{{\"scheduledFor\":\"{occurrence.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\"}}"),
-            CorrelationId.New(), maxAttempts, now);
+            $"{{\"scheduledFor\":\"{Instant(occurrence)}\"}}", CorrelationId.New(), maxAttempts, now);
     }
 
     private static partial class Log
