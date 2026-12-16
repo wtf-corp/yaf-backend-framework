@@ -4,6 +4,7 @@ using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Events;
 using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
+using YAF.Persistence.EfCore.Processes;
 using YAF.Persistence.EfCore.Protection;
 using YAF.Persistence.EfCore.Tenancy;
 
@@ -65,6 +66,11 @@ public static class YafModelBuilderExtensions
     /// <c>scheduled_for</c>). Both are shared across tenants with no filter. For another context it maps neither.
     /// </para>
     /// <para>
+    /// For a context that implements <see cref="IProcessDbContext"/> it maps <see cref="ProcessStateRow"/> to <c>yaf_process_state</c> (key
+    /// <c>id</c>), tenant-owned with the <c>tenant</c> filter, with a unique index on <c>tenant_id</c>, <c>process_type</c> and
+    /// <c>correlation_key</c>. For another context it maps no such table.
+    /// </para>
+    /// <para>
     /// For each protected member of a data class that implements <see cref="YAF.Application.Security.Protection.IProtectedData"/>, the
     /// length set on its <c>…Protected</c> member is the clear length of a <see cref="string"/> or <see cref="byte"/>[] value; for an
     /// <c>EmailAddress</c>, <c>Currency</c> or <c>Percentage</c> YAF uses its own maximum. YAF sets the column to the length of the longest
@@ -90,6 +96,7 @@ public static class YafModelBuilderExtensions
         EventsModel.Apply(modelBuilder, context);
         MessagingModel.Apply(modelBuilder, context);
         JobsModel.Apply(modelBuilder, context);
+        ProcessModel.Apply(modelBuilder, context);
         TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);
     }
