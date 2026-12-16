@@ -76,10 +76,11 @@ public sealed class JobsAcceptanceTests
         var options = new JobOptions(app.Clock.Now.AddSeconds(1), DeduplicationKey: "note");
 
         await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(first), options)).ConfigureAwait(true);
-        await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(duplicate), options)).ConfigureAwait(true);
+        var (second, _) = await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(duplicate), options)).ConfigureAwait(true);
         app.Clock.Advance(TimeSpan.FromSeconds(1));
         await app.Jobs.RunDueAsync(Ct).ConfigureAwait(true);
 
+        second.IsSuccess.Should().BeTrue();
         (await NotesAsync(app, tenant).ConfigureAwait(true)).Should().Equal(first);
     }
 
@@ -106,6 +107,7 @@ public sealed class JobsAcceptanceTests
     }
 
     // A host that stops releases its claims, so this one loses its database first: like a killed process it leaves the row claimed.
+    // Its container may be disposed once it has stopped, so nothing is resolved from app.Services after that.
     [Fact]
     public async Task JobOfAStoppedHost_IsRunByTheOtherAfterTheClaimExpired()
     {
@@ -114,10 +116,11 @@ public sealed class JobsAcceptanceTests
         await app.Runs.Started.WaitAsync(s_limit, Ct).ConfigureAwait(true);
         using var other = OtherHostOf(app);
         var jobs = JobsOperations.For(other.Services);
+        var claimDuration = ClaimDuration(app);
 
         app.Services.GetRequiredService<DatabaseConnection>().Lose();
         await app.Services.GetRequiredService<IHost>().StopAsync(new CancellationToken(canceled: true)).WaitAsync(s_limit, Ct).ConfigureAwait(true);
-        app.Clock.Advance(ClaimDuration(app));
+        app.Clock.Advance(claimDuration);
         await jobs.RunDueAsync(Ct).WaitAsync(s_limit, Ct).ConfigureAwait(true);
         var whileClaimed = app.Runs.All;
         app.Clock.Advance(TimeSpan.FromSeconds(1));
