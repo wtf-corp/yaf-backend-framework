@@ -248,6 +248,9 @@ YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.get -> string?
 YAF.Persistence.EfCore.Jobs.JobRow.TraceParent.set -> void
 YAF.Persistence.EfCore.Jobs.YafJobsPersistenceExtensions
 YAF.Persistence.EfCore.Processes.IProcessDbContext
+YAF.Persistence.EfCore.Processes.IProcessStateLocks
+YAF.Persistence.EfCore.Processes.IProcessStateLocks.LockAsync(YAF.Core.Ids.TenantId tenant, string! type, string! key, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<YAF.Persistence.EfCore.Processes.ProcessStateRow?>!
+YAF.Persistence.EfCore.Processes.IProcessStateLocks.TryInsertAsync(YAF.Persistence.EfCore.Processes.ProcessStateRow! row, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
 YAF.Persistence.EfCore.Processes.ProcessStateRow
 YAF.Persistence.EfCore.Processes.ProcessStateRow.CorrelationKey.get -> string!
 YAF.Persistence.EfCore.Processes.ProcessStateRow.CorrelationKey.set -> void
@@ -268,6 +271,7 @@ YAF.Persistence.EfCore.Processes.ProcessStateRow.UpdatedAt.set -> void
 YAF.Persistence.EfCore.Processes.ProcessStateRow.Version.get -> int
 YAF.Persistence.EfCore.Processes.ProcessStateRow.Version.set -> void
 YAF.Persistence.EfCore.Processes.ProcessStateRow.ProcessStateRow() -> void
+YAF.Persistence.EfCore.Processes.YafProcessPersistenceExtensions
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.Messaging.IInboxDbContext
@@ -439,6 +443,7 @@ static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Pag
 static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator ==(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
+static YAF.Persistence.EfCore.Processes.YafProcessPersistenceExtensions.UseProcessState<TContext>(this YAF.Infrastructure.Jobs.YafJobsBuilder! builder) -> YAF.Infrastructure.Jobs.YafJobsBuilder!
 static YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions.FirstOrDefaultUnprotectedAsync<T>(this System.Linq.IQueryable<T>! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<T?>!
 static YAF.Persistence.EfCore.Protection.UnprotectedQueryableExtensions.ToUnprotectedListAsync<T>(this System.Linq.IQueryable<T>! query, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.List<T>!>!
 static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<TMemento, TData>(YAF.Domain.Specifications.Specification<TMemento>! specification) -> System.Linq.Expressions.Expression<System.Func<TData, bool>!>!
