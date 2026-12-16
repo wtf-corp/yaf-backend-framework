@@ -1,11 +1,14 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Compliance.Classification;
 using YAF.Application.Processes;
 using YAF.Application.Registration;
 using YAF.Core.Classification;
+using YAF.Core.Ids;
+using YAF.Domain;
 
 namespace YAF.Infrastructure.Processes;
 
@@ -68,27 +71,69 @@ internal abstract class ProcessStateAccess
         TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
-    // The paths of the members the serializer writes and cannot read back, through neither a setter nor a constructor, such as a get-only
-    // collection: the next message would find them empty and save them so. Reads the types below the state as the serializer does.
-    public static IEnumerable<string> LostMembers(Type type) => LostMembers(type, type.Name, []);
-
-    private static IEnumerable<string> LostMembers(Type type, string path, HashSet<Type> visited)
+    // The members at which the start refuses the state, read as the serializer writes it. Undeclared: the value is written by its runtime type or
+    // by a converter, so ProcessRegistry.ClassifiedMember cannot see what is stored. Lost: it is written and cannot be read back, through neither
+    // a setter nor a constructor, such as a get-only collection, so the next message would find it empty and save it so.
+    public static (IReadOnlyList<string> Undeclared, IReadOnlyList<string> Lost) RefusedMembers(Type state)
     {
-        type = Nullable.GetUnderlyingType(type) ?? type;
-        if (!visited.Add(type))
-        {
-            return [];
-        }
+        List<string> undeclared = [], lost = [];
+        var visited = new HashSet<Type>();
+        Read(state, state.Name);
+        return (undeclared, lost);
 
-        var info = Json.GetTypeInfo(type);
-        return info.Properties.Where(property => property.Get is not null)
-            .Select(property => (Path: $"{path}.{(property.AttributeProvider as MemberInfo)?.Name ?? property.Name}", Property: property))
-            .SelectMany(member => member.Property is { Set: null, AssociatedParameter: null }
-                ? [member.Path]
-                : LostMembers(member.Property.PropertyType, member.Path, visited))
-            .Concat(new[] { info.KeyType, info.ElementType }.Concat(info.PolymorphismOptions?.DerivedTypes.Select(derived => derived.DerivedType) ?? [])
-                .OfType<Type>().SelectMany(part => LostMembers(part, path, visited)));
+        void Read(Type type, string path)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            var info = Json.GetTypeInfo(type);
+            if (!IsDeclared(info))
+            {
+                undeclared.Add(path);
+            }
+
+            if (!visited.Add(type))
+            {
+                return;
+            }
+
+            foreach (var property in info.Properties.Where(property => property.Get is not null))
+            {
+                var member = $"{path}.{(property.AttributeProvider as MemberInfo)?.Name ?? property.Name}";
+                if (property.IsExtensionData || HasOwnConverter(property))
+                {
+                    undeclared.Add(member);
+                }
+                else if (property is { Set: null, AssociatedParameter: null })
+                {
+                    lost.Add(member);
+                }
+                else
+                {
+                    Read(property.PropertyType, member);
+                }
+            }
+
+            foreach (var part in new[] { info.KeyType, info.ElementType }.OfType<Type>())
+            {
+                Read(part, path);
+            }
+        }
     }
+
+    // Whether the serializer writes of the type only what its declaration shows: no derived type, no open content and no converter but those of
+    // the serializer itself, of Enumeration, which writes its code, and of typed ids, whose value is a Guid.
+    private static bool IsDeclared(JsonTypeInfo info) =>
+        info.PolymorphismOptions is null
+        && info.Type != typeof(object) && info.Type != typeof(JsonElement) && info.Type != typeof(JsonDocument) && !info.Type.IsAssignableTo(typeof(JsonNode))
+        && !(info.Kind == JsonTypeInfoKind.Object && info.Type.IsAbstract)
+        && (IsKnown(info.Converter.GetType()) || info.Type.IsAssignableTo(typeof(ITypedId)));
+
+    // From the attribute: for a nullable member the serializer wraps the converter in one of its own.
+    private static bool HasOwnConverter(JsonPropertyInfo property) =>
+        property.AttributeProvider?.GetCustomAttributes(typeof(JsonConverterAttribute), inherit: true).Cast<JsonConverterAttribute>()
+            .Any(attribute => attribute.ConverterType is not { } converter || !IsKnown(converter)) == true;
+
+    private static bool IsKnown(Type converter) =>
+        converter.Assembly == typeof(JsonSerializer).Assembly || converter.Assembly == typeof(EnumerationJsonConverterFactory).Assembly;
 
     public abstract string KeyOf(object process, object message);
 

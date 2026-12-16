@@ -28,8 +28,8 @@ internal static class ProcessRegistration
 }
 
 // Fails the start on a process manager this host cannot run (04 §9; plan 0032, Q8): one whose name is over the bound of the actor columns, one
-// whose state has a classified member, which no retention or erasure covers before M10 and M12, or a member that would be lost between two
-// messages, and any in a host without a state store. A migrator handles no message and needs no store.
+// whose state has a classified member, which no retention or erasure covers before M10 and M12, a member whose content that check cannot see, or
+// one that would be lost between two messages, and any in a host without a state store. A migrator handles no message and needs no store.
 file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceProviderIsService services, bool migrator) : IStartupCheck
 {
     // With "system:consumer:" it fills the 200 characters of the actor columns (06 §4).
@@ -53,7 +53,14 @@ file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceP
                 failures.Add($"The state of process manager {process.ProcessType} has a classified member, {member}: keep an id and read the value in the handler.");
             }
 
-            if (ProcessStateAccess.LostMembers(process.StateType).ToList() is { Count: > 0 } lost)
+            var (undeclared, lost) = ProcessStateAccess.RefusedMembers(process.StateType);
+            if (undeclared.Count > 0)
+            {
+                failures.Add($"The state of process manager {process.ProcessType} has members whose stored content their declaration does not show, "
+                    + $"{string.Join(", ", undeclared)}: give each a concrete type without derived types, extension data or a [JsonConverter] of its own.");
+            }
+
+            if (lost.Count > 0)
             {
                 failures.Add($"The state of process manager {process.ProcessType} has members that are stored and cannot be read back, "
                     + $"{string.Join(", ", lost)}: give each a public setter, or [JsonIgnore] when it is computed.");

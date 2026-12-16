@@ -155,6 +155,20 @@ public sealed class ProcessRouterTests : IDisposable
             .Contain("PersonalState.Email").And.Contain("NestedState.Doors.Code").And.NotContain("OrderProcess");
     }
 
+    // What such a member stores, AskGuest.Email for one, is not in its declaration, so the classification check would miss it. The serializer
+    // creates the converter and the derived state; created here, they are seen as used (CA1812).
+    [Fact]
+    public async Task StateWithAMemberWhoseContentIsNotDeclared_FailsTheStartNamingIt()
+    {
+        _ = (new OpenState.AnyConverter<int>(), new OpenState.DerivedState());
+        string[] members = ["Current", "Anything", "Contract", "Raw", "Node", "ByType", "ByMember", "Rest"];
+
+        var start = () => StartAsync(Listed<OpenState>("tests.open"));
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .ContainAll(members.Select(member => $"OpenState.{member},").Prepend(" OpenState,").SkipLast(1)).And.Contain("OpenState.Rest:");
+    }
+
     // Such a member would come back empty with the second message, and the next save would overwrite what the first stored.
     [Fact]
     public async Task StateWithAMemberThatCannotBeReadBack_FailsTheStartNamingItAndTheRemedy()

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using YAF.Application.Context;
 using YAF.Application.Errors;
@@ -6,6 +8,7 @@ using YAF.Application.Processes;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
+using YAF.Domain;
 
 namespace Infrastructure.Tests.Processes.Fixtures;
 
@@ -83,13 +86,87 @@ internal sealed class LossyState : ProcessState
     }
 }
 
-// What is read back through a setter or a constructor, and a computed member that is not written.
+// What is read back through a setter or a constructor, the converters of typed ids, enums and Enumeration, and a computed member not written.
 internal sealed class RestorableState : ProcessState
 {
     public List<Seat> Seats { get; set; } = [new(1)];
 
+    public SeatId? Last { get; set; }
+
+    public Zone Area { get; set; } = Zone.Hall;
+
+    public Dictionary<Level, DateTimeOffset?> Closed { get; set; } = [];
+
     [JsonIgnore]
     public bool IsFull => Seats.Count > 1;
 
-    internal sealed record Seat(int Number);
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    internal enum Level
+    {
+        Ground,
+    }
+
+    internal sealed class Seat(int number)
+    {
+        public int Number { get; } = number;
+    }
+
+    [JsonConverter(typeof(EnumerationJsonConverterFactory))]
+    internal sealed record Zone : Enumeration<Zone>
+    {
+        public static readonly Zone Hall = new("hall", "Hall");
+
+        private Zone(string code, string name)
+            : base(code, name)
+        {
+        }
+    }
+}
+
+[TypedId]
+internal readonly partial record struct SeatId;
+
+// A member of every kind whose stored content its declaration does not show, so that the classification check cannot see it.
+[JsonDerivedType(typeof(DerivedState), "derived")]
+internal class OpenState : ProcessState
+{
+    public Step Current { get; set; } = new AskGuest("");
+
+    public List<object> Anything { get; set; } = [];
+
+    public IStep? Contract { get; set; }
+
+    public JsonElement Raw { get; set; }
+
+    public JsonObject? Node { get; set; }
+
+    public Converted? ByType { get; set; } = new();
+
+    [JsonConverter(typeof(AnyConverter<int>))]
+    public int? ByMember { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Rest { get; set; }
+
+    internal sealed class DerivedState : OpenState;
+
+    internal interface IStep
+    {
+        string Name { get; set; }
+    }
+
+    [JsonDerivedType(typeof(AskGuest), "ask")]
+    internal record Step;
+
+    internal sealed record AskGuest([property: PersonalData(PersonalDataCategory.Contact)] string Email) : Step;
+
+    [JsonConverter(typeof(AnyConverter<Converted>))]
+    internal sealed record Converted;
+
+    internal sealed class AnyConverter<T> : JsonConverter<T>
+    {
+        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => throw new NotSupportedException();
+    }
 }
