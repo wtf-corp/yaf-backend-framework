@@ -12,6 +12,9 @@ namespace YAF.Infrastructure.Messaging;
 // host is built, by PublishEventsFrom and AddHandlersFrom, so that a type it refuses stops the start; read once the host runs.
 internal sealed class IntegrationEventRegistry
 {
+    // With "system:consumer:" it fills the 200 characters of the actor columns (06 §4).
+    internal const int MaxConsumerNameLength = 184;
+
     private readonly Dictionary<string, Entry> _byWireName = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, Entry> _byType = [];
     private readonly Dictionary<string, Type> _consumers = new(StringComparer.Ordinal);
@@ -60,11 +63,20 @@ internal sealed class IntegrationEventRegistry
     // Whether the handlers of the assembly are still to be added; true once per assembly.
     public bool TryAddHandlerAssembly(Assembly assembly) => _handlerAssemblies.Add(assembly);
 
-    // Registers the handler's event type, and refuses a consumer name another handler type has: it keys the inbox rows (06 §4).
+    // Registers the handler's event type, and refuses a consumer name over the bound or of another handler type: it keys the inbox rows
+    // (06 §4). The message gives the name, as the handler of a process manager is a generated type, and the name holds the manager's.
     public void AddHandler(IntegrationEventHandlerRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
         Register(registration.EventType);
+        if (registration.Consumer.Length > MaxConsumerNameLength)
+        {
+            throw new InvalidOperationException(
+                $"The consumer name {registration.Consumer} of integration event handler {registration.HandlerType} has "
+                + $"{registration.Consumer.Length} characters, and at most {MaxConsumerNameLength} are allowed: give the handler, or the process "
+                + "manager it is generated for, a shorter one with [Consumer(name)].");
+        }
+
         if (_consumers.TryGetValue(registration.Consumer, out var other) && other != registration.HandlerType)
         {
             throw new InvalidOperationException(

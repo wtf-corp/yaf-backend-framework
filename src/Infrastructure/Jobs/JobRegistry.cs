@@ -12,14 +12,17 @@ namespace YAF.Infrastructure.Jobs;
 // container first resolves it (plan 0032, T19). Read once the host runs.
 internal sealed class JobRegistry
 {
+    // With "system:job:" it fills the 200 characters of the actor columns (07 §1).
+    internal const int MaxNameLength = 189;
+
     private readonly Dictionary<string, Entry> _byName = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, Entry> _byType = [];
     private readonly HashSet<Assembly> _handlerAssemblies = [];
 
     public IReadOnlyCollection<Entry> Jobs => _byType.Values;
 
-    // Refuses a type without [Job], one whose name another type has, a second handler of one type and, until YAF2001 and YAF2004 (M10), a
-    // type with a [SecretData] member (Q8). The same handler of the same type again is returned as it is.
+    // Refuses a type without [Job], one whose name is over the bound or another type's, a second handler of one type and, until YAF2001 and
+    // YAF2004 (M10), a type with a [SecretData] member (Q8). The same handler of the same type again is returned as it is.
     public Entry Add(JobHandlerRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
@@ -34,6 +37,12 @@ internal sealed class JobRegistry
 
         var name = type.GetCustomAttribute<JobAttribute>(inherit: false)?.Name
             ?? throw new InvalidOperationException($"Job type {type} has no [Job(name)]: give it the stable name its rows are stored under.");
+        if (name.Length > MaxNameLength)
+        {
+            throw new InvalidOperationException(
+                $"The name of job type {type} has {name.Length} characters, and at most {MaxNameLength} are allowed: give it a shorter [Job(name)].");
+        }
+
         if (_byName.TryGetValue(name, out var other))
         {
             throw new InvalidOperationException(
