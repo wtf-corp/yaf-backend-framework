@@ -17,7 +17,7 @@ partial class CourseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216153100_CourseProcessState";
+    public override string LastMigrationId => "20261216155558_CourseLeases";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1033,6 +1033,32 @@ partial class CourseContextModelSnapshot : ModelSnapshot
                     .HasFilter("destroyed_at IS NULL");
 
                 b.ToTable("yaf_subject_keys");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Workers.LeaseRow", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<string>("Holder")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("holder");
+
+                b.Property<DateTimeOffset>("RenewedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("renewed_at");
+
+                b.HasKey("Name");
+
+                b.ToTable("yaf_leases");
             });
 
         modelBuilder.Entity("Persistence.EfCore.PostgreSql.Tests.Fixtures.LessonData", b =>
