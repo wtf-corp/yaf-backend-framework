@@ -201,6 +201,7 @@ YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.ScheduledFor.set -> void
 YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.get -> string!
 YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.set -> void
 YAF.Persistence.EfCore.Jobs.IJobStatements
+YAF.Persistence.EfCore.Jobs.IJobStatements.ClaimAsync(YAF.Infrastructure.Jobs.JobClaim! claim, System.DateTimeOffset now, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<YAF.Persistence.EfCore.Jobs.JobRow!>!>!
 YAF.Persistence.EfCore.Jobs.IJobStatements.TryInsert(YAF.Persistence.EfCore.Jobs.JobRow! row) -> bool
 YAF.Persistence.EfCore.Jobs.IJobsDbContext
 YAF.Persistence.EfCore.Jobs.JobRow
