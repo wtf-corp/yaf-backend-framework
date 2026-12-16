@@ -1,8 +1,10 @@
 using Infrastructure.Tests.Messaging.ConsumerFixtures;
+using Infrastructure.Tests.Workers.Fixtures;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using YAF.Application.Configuration;
+using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Workers;
 
 namespace Infrastructure.Tests.Workers;
@@ -43,7 +45,9 @@ public sealed class SingletonWorkerContractTests
     [Fact]
     public async Task TwoWorkersWithTwoNames_Start()
     {
-        using var host = Build(services => services.AddYafSingletonWorker<Sealer>().AddYafSingletonWorker<Sweeper>());
+        using var host = Build(services => services.AddSingleton<IDistributedLock>(new InMemoryDistributedLock())
+            .AddSingleton(TimeProvider.System).AddSingleton<IHeartbeatRegistry, HeartbeatRegistry>()
+            .AddYafSingletonWorker<Sealer>().AddYafSingletonWorker<Sweeper>());
 
         await host.StartAsync(Ct);
 
