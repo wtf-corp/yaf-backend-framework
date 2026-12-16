@@ -73,6 +73,17 @@ public sealed class CronStartupCheckTests : IDisposable
             .Contain(EveryMinute).And.NotContain("every minute");
     }
 
+    // The binder's message quotes the value; the section's validation names the key once, and the cron check adds nothing (review of #1802).
+    [Fact]
+    public async Task ValueThatDoesNotConvert_FailsOnceWithoutTheValue()
+    {
+        var start = () => StartAsync([new("Cron:TickInterval", "soonish")], Job(EveryMinute, "* * * * *"));
+
+        var failure = (await start.Should().ThrowAsync<OptionsValidationException>()).Which;
+        failure.Failures.Should().ContainSingle().Which.Should().Contain("Cron:TickInterval");
+        failure.Message.Should().NotContain("soonish");
+    }
+
     [Fact]
     public async Task DisabledJobWithoutASchedule_Passes()
     {
@@ -154,6 +165,16 @@ public sealed class CronStartupCheckTests : IDisposable
             .Contain(EveryMinute).And.Contain(nameof(OtherCronJob));
     }
 
+    // A host whose only cron job is a CronJobRegistration service still needs the occurrence store (review of #1802).
+    [Fact]
+    public async Task OnlyCronJobRegistrationInTheContainerAndNoOccurrenceStore_FailsTheStartNamingUseJobs()
+    {
+        var start = () => StartAsync([], jobs => jobs.Services.AddSingleton(Job(EveryMinute, "* * * * *")), withOccurrenceStore: false);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain(nameof(ICronOccurrenceStore)).And.Contain("UseJobs");
+    }
+
     private static CronJobRegistration Job(string name, string? defaultSchedule) => CronJobRegistration.Create<ListedCronJob>(name, defaultSchedule);
 
     private IOptionsMonitor<CronOptions> Monitor() => _host!.Services.GetRequiredService<IOptionsMonitor<CronOptions>>();
@@ -161,8 +182,10 @@ public sealed class CronStartupCheckTests : IDisposable
     private Task StartAsync(KeyValuePair<string, string?>[] settings, params CronJobRegistration[] cronJobs) =>
         StartAsync(settings, jobs => Array.ForEach(cronJobs, JobsRegistration.Cron(jobs.Services).Add));
 
-    // A host with AddYafApplication and AddYafJobs, the test's clock, a job store and the occurrence store; a migrator when asked.
-    private async Task StartAsync(KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool migrator = false)
+    // A host with AddYafApplication and AddYafJobs, the test's clock, a job store and, unless told otherwise, the occurrence store; a
+    // migrator when asked.
+    private async Task StartAsync(
+        KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool migrator = false, bool withOccurrenceStore = true)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection(settings);
@@ -170,8 +193,12 @@ public sealed class CronStartupCheckTests : IDisposable
             .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton<IJobStore>(new InMemoryJobStore(_clock.TimeProvider))
-            .AddSingleton<ICronOccurrenceStore>(_store)
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
+        if (withOccurrenceStore)
+        {
+            builder.Services.AddSingleton<ICronOccurrenceStore>(_store);
+        }
+
         builder.AddYafJobs(configure);
         if (migrator)
         {
