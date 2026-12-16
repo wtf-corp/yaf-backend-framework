@@ -1,9 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application.Configuration;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Application.Security.Protection;
+using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Jobs.Health;
 using YAF.Infrastructure.Messaging;
 
 namespace YAF.Infrastructure.Jobs;
@@ -11,7 +16,8 @@ namespace YAF.Infrastructure.Jobs;
 // What AddYafJobs registers once per host (plan 0032, T19): the sections of jobs and cron, the job registry, and the in-process JobSignal as
 // the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace;
 // the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21); and
-// the runners of the queues with the execution of one job (T23), and the start check that a store is registered.
+// the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
+// what the runners measure, with the 2 s timeout of 12 §6 (T27).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -45,6 +51,17 @@ internal static class JobsRegistration
         services.AddSingleton<IStartupCheck>(provider => new JobStoreStartupCheck(
             provider.GetRequiredService<IServiceProviderIsService>(), MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
+        services.AddSingleton<JobsBacklogMonitor>();
+        services.AddHealthChecks().Add(new HealthCheckRegistration(
+            JobsHealthCheck.Name,
+            provider => new JobsHealthCheck(
+                provider.GetRequiredService<JobsBacklogMonitor>(),
+                provider.GetRequiredService<IOptions<JobsOptions>>(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetService<IHostEnvironment>()?.IsDevelopment() == true),
+            failureStatus: null,
+            [YafHealthTags.Ready],
+            TimeSpan.FromSeconds(2)));
         return registry;
     }
 
