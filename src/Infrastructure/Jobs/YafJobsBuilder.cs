@@ -3,34 +3,39 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
+using YAF.Infrastructure.Jobs.Cron;
 
 namespace YAF.Infrastructure.Jobs;
 
 /// <summary>
-/// Configures background work inside <see cref="YafJobsExtensions.AddYafJobs"/>: which job handlers the host runs (<c>07</c> §1).
+/// Configures background work inside <see cref="YafJobsExtensions.AddYafJobs"/>: which job handlers and cron jobs the host runs (<c>07</c> §1,
+/// §3).
 /// </summary>
 public sealed class YafJobsBuilder
 {
     private readonly JobRegistry _registry;
+    private readonly CronRegistry _cron;
 
     internal YafJobsBuilder(IServiceCollection services, JobRegistry registry)
     {
         Services = services;
         _registry = registry;
+        _cron = JobsRegistration.Cron(services);
     }
 
     /// <summary>Gets the application's services, for the extensions of other packages, such as the job store of a persistence package.</summary>
     public IServiceCollection Services { get; }
 
     /// <summary>
-    /// Registers the job handlers of the assembly that declares <typeparamref name="TMarker"/> from its generated registry, each also as a scoped
-    /// service of its own type; registering an assembly again does nothing. A package's own job is a <see cref="JobHandlerRegistration"/> service.
+    /// Registers the job handlers and cron jobs of the assembly that declares <typeparamref name="TMarker"/> from its generated registry, each
+    /// also as a scoped service of its own type; registering an assembly again does nothing. A package's own job is a
+    /// <see cref="JobHandlerRegistration"/> service.
     /// </summary>
-    /// <typeparam name="TMarker">Any type of the assembly whose job handlers are registered.</typeparam>
+    /// <typeparam name="TMarker">Any type of the assembly whose job handlers and cron jobs are registered.</typeparam>
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">
     /// The assembly has no generated registry, or a job type has no <see cref="JobAttribute"/>, another type's name, a second handler or a
-    /// <c>[SecretData]</c> member. The message names the type.
+    /// <c>[SecretData]</c> member, or a cron job has another cron job's name. The message names the type.
     /// </exception>
     public YafJobsBuilder AddHandlersFrom<TMarker>()
     {
@@ -51,6 +56,12 @@ public sealed class YafJobsBuilder
         {
             _registry.Add(registration);
             Services.TryAddScoped(registration.HandlerType);
+        }
+
+        foreach (var registration in registry.CronJobs)
+        {
+            _cron.Add(registration);
+            Services.TryAddScoped(registration.CronJobType);
         }
 
         return this;

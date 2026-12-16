@@ -8,6 +8,7 @@ using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Application.Security.Protection;
 using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Infrastructure.Jobs.Health;
 using YAF.Infrastructure.Messaging;
 
@@ -17,7 +18,7 @@ namespace YAF.Infrastructure.Jobs;
 // the keyed IJobSignal of JobServiceKeys.LocalSignal, which a provider's listener wakes, and as the default one, which a provider may replace;
 // the scheduler, one per scope, over the store a persistence package registers (T20), with the protection of classified payloads (T21); and
 // the runners of the queues with the execution of one job (T23), and the start check that a store is registered; and the readiness check of
-// what the runners measure, with the 2 s timeout of 12 §6 (T27).
+// what the runners measure, with the 2 s timeout of 12 §6 (T27); the registry of the cron jobs and the cron trigger (T28).
 internal static class JobsRegistration
 {
     private const string AssembliesKey = "yaf.jobs.assemblies";
@@ -33,6 +34,7 @@ internal static class JobsRegistration
 
         var registry = new JobRegistry();
         services.AddKeyedSingleton(AssembliesKey, registry);
+        services.AddSingleton(new CronRegistry());
         services.AddSingleton(provider => provider.GetRequiredKeyedService<JobRegistry>(AssembliesKey)
             .With(provider.GetServices<JobHandlerRegistration>()));
         services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider));
@@ -51,6 +53,7 @@ internal static class JobsRegistration
         services.AddSingleton<IStartupCheck>(provider => new JobStoreStartupCheck(
             provider.GetRequiredService<IServiceProviderIsService>(), MigratorHost.IsMigrator(services)));
         services.AddHostedService(provider => new JobRunner(provider, MigratorHost.IsMigrator(services)));
+        services.AddHostedService(provider => new CronTrigger(provider, MigratorHost.IsMigrator(services)));
         services.AddSingleton<JobsBacklogMonitor>();
         services.AddHealthChecks().Add(new HealthCheckRegistration(
             JobsHealthCheck.Name,
@@ -64,6 +67,10 @@ internal static class JobsRegistration
             TimeSpan.FromSeconds(2)));
         return registry;
     }
+
+    // The registry of the cron jobs, which Add registers (T28).
+    internal static CronRegistry Cron(IServiceCollection services) =>
+        services.Select(descriptor => descriptor.IsKeyedService ? null : descriptor.ImplementationInstance).OfType<CronRegistry>().Single();
 
     // The ring of purpose messaging is required once a job type of the registry is classified, so a host without one needs no such key (T21).
     // Called after the configure callback of AddYafJobs, as Add is called before.

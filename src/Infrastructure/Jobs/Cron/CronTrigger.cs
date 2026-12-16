@@ -1,0 +1,162 @@
+using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using YAF.Application.Authorization;
+using YAF.Application.Context;
+using YAF.Application.Registration;
+using YAF.Application.Telemetry;
+using YAF.Core.Ids;
+using YAF.Infrastructure.Health;
+
+namespace YAF.Infrastructure.Jobs.Cron;
+
+// The cron trigger of a host (07 §3; plan 0032, "Cron" and T28). It opens one scope for its lifetime, as Principal.System("cron-trigger"), and
+// one standing cross-tenant elevation in it (elevation.started once, at start), because the job row of an occurrence has no tenant. On each
+// tick it reads IOptionsMonitor<CronOptions>.CurrentValue, so a reloaded schedule, time zone or Enabled holds from that tick, and for each
+// enabled cron job with a schedule it records the occurrences after the last recorded one through DueOccurrences: the latest within
+// Cron:CatchUpWindow is triggered, as one transaction of the store with its job row of queue cron, and the others are skipped. Of several
+// instances the occurrence's key picks one winner; the loser writes nothing. A job with no recorded occurrence starts at the first one after
+// this instance first saw it, so a first deploy triggers nothing from the past. After each occurrence it triggered it calls IJobSignal.Notify,
+// since that transaction is the store's own, not a unit of work. It beats yaf.cron-trigger (07 §4) at least once per tick interval it started
+// with, also when a reload lengthens the interval. A tick whose store fails is logged by the exception's type only (12 §2 rule 3), and the next
+// tick tries again. No trigger runs in a migrator host or in a host without cron jobs.
+internal sealed partial class CronTrigger(IServiceProvider services, bool migrator) : BackgroundService
+{
+    private const string Origin = "cron-trigger";
+    private const string Queue = "cron";
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var registry = services.GetRequiredService<CronRegistry>();
+        if (migrator || registry.Jobs.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var scope = services.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                var seed = new ExecutionContextSeed(null, Principal.System(Origin), null, CorrelationId.New(), Origin);
+                using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
+                {
+                    var elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, stoppingToken)
+                        .ConfigureAwait(false);
+                    await using (elevation.ConfigureAwait(false))
+                    {
+                        await LoopAsync(scope.ServiceProvider, registry, stoppingToken).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && stoppingToken.IsCancellationRequested)
+        {
+            // The host stops. Any other exception is logged here by its type, since the host would log its message.
+            if (exception is not OperationCanceledException)
+            {
+                Log.Failed(services.GetRequiredService<ILogger<CronTrigger>>(), exception.GetType().ToString(), "the trigger has stopped");
+            }
+        }
+    }
+
+    private static async Task LoopAsync(IServiceProvider scope, CronRegistry registry, CancellationToken ct)
+    {
+        var monitor = scope.GetRequiredService<IOptionsMonitor<CronOptions>>();
+        var time = scope.GetRequiredService<TimeProvider>();
+        var logger = scope.GetRequiredService<ILogger<CronTrigger>>();
+        var tick = new Tick(registry, scope.GetRequiredService<ICronOccurrenceStore>(), scope.GetRequiredService<IJobSignal>(),
+            scope.GetRequiredService<IOptions<JobsOptions>>().Value.MaxAttempts, logger);
+        var beat = monitor.CurrentValue.TickInterval;
+        var heartbeat = scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}", beat);
+        Log.Started(logger, beat);
+        var due = time.GetUtcNow();
+        while (true)
+        {
+            heartbeat.Beat();
+            var now = time.GetUtcNow();
+            var ticks = now >= due;
+            var options = monitor.CurrentValue;
+            if (ticks)
+            {
+                due = now + options.TickInterval;
+            }
+
+            // The wait starts before the tick, so that time which passes while it runs counts toward the next one.
+            var wait = Task.Delay(due - now > beat ? beat : due - now, time, ct);
+            if (ticks)
+            {
+                try
+                {
+                    await tick.RunAsync(options, now, ct).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
+                {
+                    Log.Failed(logger, exception.GetType().ToString(), "the next tick tries again");
+                }
+            }
+
+            await wait.ConfigureAwait(false);
+        }
+    }
+
+    private sealed class Tick(CronRegistry registry, ICronOccurrenceStore store, IJobSignal signal, int maxAttempts, ILogger logger)
+    {
+        // When this instance first saw each job that had no recorded occurrence.
+        private readonly Dictionary<string, DateTimeOffset> _firstSeen = new(StringComparer.Ordinal);
+
+        public async Task RunAsync(CronOptions options, DateTimeOffset now, CancellationToken ct)
+        {
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(options.TimeZone);
+            foreach (var job in registry.Jobs)
+            {
+                options.Jobs.TryGetValue(job.Name, out var configured);
+                if (configured is { Enabled: false } || !CronSchedule.TryParse(configured?.Schedule ?? job.DefaultSchedule, out var schedule, out _))
+                {
+                    continue;
+                }
+
+                var last = await store.LastAsync(job.Name, ct).ConfigureAwait(false);
+                if (last is null && _firstSeen.TryAdd(job.Name, now))
+                {
+                    continue;
+                }
+
+                var (trigger, skipped) = DueOccurrences.Between(schedule, zone, last ?? _firstSeen[job.Name], now, options.CatchUpWindow);
+                if (skipped.Count > 0)
+                {
+                    await store.RecordSkippedAsync(job.Name, skipped, ct).ConfigureAwait(false);
+                    Log.Skipped(logger, skipped.Count, job.Name);
+                }
+
+                if (trigger is { } occurrence && await store.TryTriggerAsync(job.Name, occurrence, Row(job, occurrence, now), ct).ConfigureAwait(false))
+                {
+                    signal.Notify();
+                }
+            }
+        }
+
+        // The occurrence's job row of queue cron, without a tenant; its payload holds the occurrence the cron job is run for.
+        private StoredJob Row(CronJobRegistration job, DateTimeOffset occurrence, DateTimeOffset now) => new(
+            JobId.From(Guid.CreateVersion7(now)), null, job.Name, Queue,
+            string.Create(CultureInfo.InvariantCulture, $"{{\"scheduledFor\":\"{occurrence.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\"}}"),
+            CorrelationId.New(), maxAttempts, now);
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(EventId = TelemetryCatalog.CronTriggerStarted, EventName = nameof(TelemetryCatalog.CronTriggerStarted), Level = LogLevel.Information,
+            Message = "The cron trigger started; it looks for due occurrences every {TickInterval}")]
+        public static partial void Started(ILogger logger, TimeSpan tickInterval);
+
+        [LoggerMessage(EventId = TelemetryCatalog.CronTriggerFailed, EventName = nameof(TelemetryCatalog.CronTriggerFailed), Level = LogLevel.Error,
+            Message = "A tick of the cron trigger failed with {ExceptionType}; {Then}")]
+        public static partial void Failed(ILogger logger, string exceptionType, string then);
+
+        [LoggerMessage(EventId = TelemetryCatalog.CronOccurrencesSkipped, EventName = nameof(TelemetryCatalog.CronOccurrencesSkipped), Level = LogLevel.Warning,
+            Message = "{Count} missed occurrences of cron job {JobName} were recorded as skipped")]
+        public static partial void Skipped(ILogger logger, int count, string jobName);
+    }
+}
