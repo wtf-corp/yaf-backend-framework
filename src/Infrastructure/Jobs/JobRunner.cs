@@ -9,6 +9,7 @@ using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Jobs.Health;
 
 namespace YAF.Infrastructure.Jobs;
 
@@ -25,8 +26,8 @@ namespace YAF.Infrastructure.Jobs;
 // settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the claim, the settling and the release
 // are the standing scope's writes, so they go through one gate. A settling whose store fails is logged by type, and the job's claim expires.
 // Beside its claims, each runner measures its queue for yaf.jobs.pending and yaf.jobs.lag once every poll interval, also while every slot
-// stays taken (T26); a failed measurement is logged by type and the next interval measures again. No runner runs in a migrator host; any
-// other host without an IJobStore fails its start (JobsRegistration).
+// stays taken (T26), and records it for readiness (T27); a failed measurement is logged by type and the next interval measures again. No
+// runner runs in a migrator host; any other host without an IJobStore fails its start (JobsRegistration).
 internal sealed partial class JobRunner(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "job-runner";
@@ -119,7 +120,8 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         var failures = new JobFailures(store, scope.GetRequiredService<ISecurityEventRecorder>(), time, gate, telemetry, logger);
         var running = new RunningJobs(options.Queues[queue].MaxConcurrency, scope.GetRequiredService<JobExecution>(), SettleAsync);
         var cycle = new Cycle(store, running, failures, gate, holder, queue, options,
-            scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}.{queue}", options.PollInterval), telemetry, logger);
+            scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}.{queue}", options.PollInterval), telemetry,
+            scope.GetRequiredService<JobsBacklogMonitor>(), logger);
         Log.Started(logger, queue, options.PollInterval);
         using var measuring = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var measurer = cycle.MeasureAsync(time, measuring.Token);
@@ -196,7 +198,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
     }
 
     private sealed class Cycle(IJobStore store, RunningJobs running, JobFailures failures, SemaphoreSlim gate, string holder, string queue,
-                               JobsOptions options, Heartbeat heartbeat, JobsTelemetry telemetry, ILogger logger)
+                               JobsOptions options, Heartbeat heartbeat, JobsTelemetry telemetry, JobsBacklogMonitor monitor, ILogger logger)
     {
         // Claims as many jobs as slots are free, at most Jobs:BatchSize, and starts them, but parks a job whose attempts are at its limit; true
         // when it claimed any, so that another claim follows at once.
@@ -238,8 +240,8 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             }
         }
 
-        // Measures the queue after each poll interval until the runner stops, also while every slot stays taken; the gauges keep the last
-        // measurement when one fails.
+        // Measures the queue after each poll interval until the runner stops, also while every slot stays taken; the gauges and readiness
+        // keep the last measurement when one fails.
         public async Task MeasureAsync(TimeProvider time, CancellationToken ct)
         {
             while (true)
@@ -248,7 +250,9 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                 await gate.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    telemetry.Measured(queue, await store.MeasureAsync(queue, ct).ConfigureAwait(false));
+                    var backlog = await store.MeasureAsync(queue, ct).ConfigureAwait(false);
+                    telemetry.Measured(queue, backlog);
+                    monitor.Record(queue, backlog);
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
                 {
