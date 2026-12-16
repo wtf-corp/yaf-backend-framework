@@ -66,7 +66,7 @@ public sealed class WebApplicationFactoryTests
                 """)
             .ToListAsync(TestContext.Current.CancellationToken).ConfigureAwait(true)).ConfigureAwait(true);
 
-        tables.Should().BeEquivalentTo(["note_data", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead"]);
+        tables.Should().BeEquivalentTo(["note_data", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead", "yaf_jobs", "yaf_process_state"]);
     }
 
     [Fact]
