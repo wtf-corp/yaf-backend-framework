@@ -66,6 +66,7 @@ public sealed class OutboxRelayParkingTests : IDisposable
         var failure = _store.Failures.Single();
         (failure.Attempts, failure.Park, failure.LastError).Should().Be((1, false, "System.TimeoutException: The broker did not confirm."));
         failure.NotBefore.Should().BeOnOrAfter(_clock.Now).And.BeOnOrBefore(_clock.Now + Backoff.Ceiling(1));
+        await UntilLoggedAsync(TelemetryCatalog.OutboxPublishFailed).ConfigureAwait(true);
         var log = Logs().Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.OutboxPublishFailed).Subject;
         (log.Level, log.GetStructuredStateValue("ExceptionType"), log.GetStructuredStateValue("Attempts")).Should()
             .Be((LogLevel.Warning, typeof(TimeoutException).ToString(), "1"));
@@ -155,6 +156,17 @@ public sealed class OutboxRelayParkingTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private IReadOnlyList<FakeLogRecord> Logs() => _host!.Services.GetFakeLogCollector().GetSnapshot();
+
+    // The relay logs a failed publish after the store has recorded it (06 §3.1), so the log is awaited in real time, as Eventually does.
+    private async Task UntilLoggedAsync(int eventId)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!Logs().Any(r => r.Id.Id == eventId))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token).ConfigureAwait(true);
+        }
+    }
 
     private List<SecurityEvent> Events(string type) => [.. _events.Where(e => e.Type == type)];
 
