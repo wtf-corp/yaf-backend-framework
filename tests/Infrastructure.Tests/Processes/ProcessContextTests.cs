@@ -124,6 +124,37 @@ public sealed class ProcessContextTests : IDisposable
     }
 
     [Fact]
+    public async Task PublishWithOptions_PassesThePartitionKeyToThePublisher()
+    {
+        await RouteAsync(new VisitStarted(Visit));
+
+        await RouteAsync(new VisitChanged(Visit, "publish with key"));
+
+        _published.Published().Should().ContainSingle().Which.Should().Be((new TicketIssuedV1(Visit), new PublishOptions(PartitionKey: Visit)));
+    }
+
+    [Fact]
+    public async Task PublishWithOptions_FromAFailedHandler_PublishesNothing()
+    {
+        await RouteAsync(new VisitStarted(Visit));
+
+        (await RouteAsync(new VisitChanged(Visit, "fail publishing with key"))).ShouldFailWith(ApplicationErrors.ConcurrencyConflict);
+
+        _published.Published().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublishWithOptions_NullOptions_Throws()
+    {
+        await RouteAsync(new VisitStarted(Visit));
+
+        var route = () => RouteAsync(new VisitChanged(Visit, "publish with null options"));
+
+        (await route.Should().ThrowAsync<ArgumentNullException>()).Which.ParamName.Should().Be("options");
+        _published.Published().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Complete_EndsTheProcess()
     {
         await RouteAsync(new VisitStarted(Visit));
@@ -276,6 +307,9 @@ internal sealed class VisitProcess : ProcessManager<VisitProcess.State>, IStarte
     public ValueTask<Result> HandleAsync(VisitChanged message, IProcessContext context, CancellationToken ct) => Handled(message.Action, message.Action switch
     {
         "publish" => () => context.Publish(new TicketIssuedV1(message.Visit)),
+        "publish with key" or "fail publishing with key" =>
+            () => context.Publish(new TicketIssuedV1(message.Visit), new PublishOptions(PartitionKey: message.Visit)),
+        "publish with null options" => () => context.Publish(new TicketIssuedV1(message.Visit), null!),
         "complete" => context.Complete,
         "negative delay" => () => context.RequestTimeout(new VisitExpired(""), TimeSpan.FromTicks(-1)),
         "unhandled type" => () => context.RequestTimeout("a string", Patience),
@@ -302,7 +336,9 @@ internal sealed class VisitProcess : ProcessManager<VisitProcess.State>, IStarte
     {
         Data.Steps.Add(step);
         output();
-        return ValueTask.FromResult(step == "fail" ? Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError()) : Result.Success());
+        return ValueTask.FromResult(step.StartsWith("fail", StringComparison.Ordinal)
+            ? Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError())
+            : Result.Success());
     }
 
     internal sealed class State : ProcessState

@@ -1,3 +1,4 @@
+using YAF.Application.Messaging;
 using YAF.Core.Messaging;
 
 namespace YAF.Application.Processes;
@@ -12,6 +13,31 @@ public interface IProcessContext
     /// <typeparam name="TEvent">The integration event type; it carries <c>[IntegrationEvent]</c>.</typeparam>
     /// <param name="integrationEvent">The event to publish.</param>
     void Publish<TEvent>(TEvent integrationEvent)
+        where TEvent : IIntegrationEvent;
+
+    /// <summary>
+    /// Publishes <paramref name="integrationEvent"/> through the outbox with <paramref name="options"/>, as
+    /// <see cref="IIntegrationEventPublisher.Publish{T}"/> does.
+    /// </summary>
+    /// <remarks>
+    /// Give two events the same <see cref="PublishOptions.PartitionKey"/> when a consumer must receive them in the order they were published:
+    /// order is kept per key within one tenant, and events without a key are not ordered (<c>06</c> §3.1).
+    /// </remarks>
+    /// <typeparam name="TEvent">The integration event type; it carries <c>[IntegrationEvent]</c>.</typeparam>
+    /// <param name="integrationEvent">The event to publish.</param>
+    /// <param name="options">The partition key, delay and deduplication id of the event.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="integrationEvent"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <example>
+    /// <code>
+    /// public ValueTask&lt;Result&gt; HandleAsync(RegistrationSubmitted e, IProcessContext context, CancellationToken ct)
+    /// {
+    ///     Data.SessionId = e.SessionId;
+    ///     context.Publish(new ReserveSeatRequestedV1(e.RegistrationId, e.SessionId), new PublishOptions(PartitionKey: e.SessionId.ToString()));
+    ///     return ValueTask.FromResult(Result.Success());
+    /// }
+    /// </code>
+    /// </example>
+    void Publish<TEvent>(TEvent integrationEvent, PublishOptions options)
         where TEvent : IIntegrationEvent;
 
     /// <summary>Queues <paramref name="command"/> as a job that dispatches it as the service's system principal.</summary>
