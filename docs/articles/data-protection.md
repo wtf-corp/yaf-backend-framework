@@ -113,17 +113,19 @@ Such a class may hold key-ring members only: `[SecretData]` members and the pers
 Rotate a key of the `encryption` or the `lookup` ring in three deployments, so that no instance meets a key it does not have:
 
 1. Add the new key to `Encryption:Keys:<purpose>` on every instance. The current key does not change.
-2. Set `Encryption:Current:<purpose>` to the new key's id. New values are written under it. Then run the re-encryption.
+2. Set `Encryption:Current:<purpose>` to the new key's id. New values are written under it. The cron job `yaf.reencrypt` rewrites the old values at its next run (see below).
 3. When the re-encryption reports zero for the purpose, remove the old key.
 
 Adding a key and making it current in one deployment fails while old and new instances overlap: an old instance meets values under a key it does not hold, which throws and records `crypto.key_missing`.
 
-<xref:YAF.Persistence.EfCore.Protection.IReEncryption>`.RunAsync(ct)` runs one pass. It runs as the system principal in a cross-tenant elevation with the reason `re-encryption`, over every entity type of the context with protected members, soft-deleted rows included, in batches of 500 by id. It rewrites a value under a key that is not the current one of its ring, a value stored before its member was protected, and a lookup hash that is missing or not under the current `lookup` key. It does not rewrite values under a subject key: it re-wraps the subject keys under the current `encryption` key instead, which leaves those values readable. Each row is written with a guarded update, which changes it only while it still holds the text the pass read, so a concurrent write wins. Cancelling stops the pass between batches; what is written stays written. `RunAsync` returns how many values are left; `CountRemainingAsync` counts them without rewriting any. YAF does not schedule the pass: the app runs it, for example from a hosted service or a system command.
+<xref:YAF.Persistence.EfCore.Protection.IReEncryption>`.RunAsync(ct)` runs one pass. It runs as the system principal in a cross-tenant elevation with the reason `re-encryption`, over every entity type of the context with protected members, soft-deleted rows included, in batches of 500 by id. It rewrites a value under a key that is not the current one of its ring, a value stored before its member was protected, and a lookup hash that is missing or not under the current `lookup` key. It does not rewrite values under a subject key: it re-wraps the subject keys under the current `encryption` key instead, which leaves those values readable. Each row is written with a guarded update, which changes it only while it still holds the text the pass read, so a concurrent write wins. Cancelling stops the pass between batches; what is written stays written. `RunAsync` returns how many values are left; `CountRemainingAsync` counts them without rewriting any.
+
+In a host with jobs (`AddYafJobs`), the cron job `yaf.reencrypt` runs the pass every night at 02:30, schedule `0 30 2 * * *`, in the time zone `Cron:TimeZone` (UTC by default). Its schedule is changed with `Cron:Jobs:yaf.reencrypt:Schedule`, and `Cron:Jobs:yaf.reencrypt:Enabled` set to `false` turns it off. Each run schedules one job of the queue `maintenance`, with a timeout of one day; while one is pending or running, a run schedules none. A pass that leaves values, such as ones an instance still on the old key wrote meanwhile, is followed by another after five minutes, until a pass leaves none. A host without jobs runs `RunAsync` itself.
 
 Each pass reports what it leaves, by purpose:
 
 - the gauge `yaf.crypto.reencrypt.remaining` with the tag `purpose`, and log event 2009 `ReEncryptionRemaining`;
-- the readiness check `yaf.reencryption.<Context>`, tagged `ready`, which is degraded while the last pass or count of this instance left values; an instance that ran neither reports healthy;
+- the readiness check `yaf.reencryption.<Context>`, tagged `ready`, which is degraded while the last pass or count of this instance left values; an instance that ran neither reports healthy. The count is kept per instance, not shared: the job runs on one instance, so an instance whose own last pass left values stays degraded after another instance finished the work, until its own next pass or count;
 - the security event `crypto.key_rotated` for a purpose of which the pass rewrote at least one value and left none: the old key of that ring may then be removed.
 
 ## Rules
