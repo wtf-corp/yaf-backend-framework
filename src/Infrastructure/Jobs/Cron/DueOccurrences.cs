@@ -21,7 +21,9 @@ internal static class DueOccurrences
             latest = occurrence;
         }
 
-        if (latest is { } last && last < now - catchUpWindow)
+        // The age of the occurrence, not now - catchUpWindow: a window longer than the calendar (TimeSpan.MaxValue is allowed) would
+        // underflow, while the difference of two instants always fits. A window reaching before the earliest instant skips nothing.
+        if (latest is { } last && now - last > catchUpWindow)
         {
             skipped.Add(last);
             latest = null;
