@@ -348,14 +348,15 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                                            CancellationToken ct)
     {
         await gate.WaitAsync(ct).ConfigureAwait(false);
-        var release = store.ReleaseClaimsAsync(jobs, ct).AsTask();
+        Task? release = null;
         try
         {
+            release = store.ReleaseClaimsAsync(jobs, ct).AsTask();
             await release.WaitAsync(ct).ConfigureAwait(false);
         }
         finally
         {
-            if (release.IsCompleted)
+            if (release is not { IsCompleted: false })
             {
                 gate.Release();
             }

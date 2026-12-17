@@ -240,6 +240,24 @@ public sealed class JobRunnerTests : IDisposable
         record.Message.Should().EndWith("; the job's claim expires and it is claimed again");
     }
 
+    // A release that throws at once frees the gate all the same, so a handler that outlived the shutdown timeout still settles; the claim
+    // was not released, so its failure is recorded.
+    [Fact]
+    public async Task ReleaseThatThrowsAtOnce_LeavesTheGateFree()
+    {
+        Add("default", "late");
+        await StartAsync();
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+        _watch.FailReleases(new InvalidOperationException("attendee-0001@example.test"));
+
+        await StopAfterTheShutdownTimeoutAsync();
+        _watch.Late.SetResult();
+
+        await UntilAsync(() => Logs().Any(r => r.Id.Id == TelemetryCatalog.JobFailed));
+        Logs().Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.JobRunnerFailed)
+            .Which.GetStructuredStateValue("ExceptionType").Should().Be(typeof(InvalidOperationException).ToString());
+    }
+
     // An exception other than a cancellation that escapes a run the shutdown timeout cancelled is settled as a failure, so logged by its type
     // only (#1715 F1). The duration of the attempt is measured outside the handler's try, so a listener that throws there makes it escape.
     [Fact]
@@ -439,6 +457,7 @@ public sealed class JobRunnerTests : IDisposable
         private readonly List<(Func<Watch, bool> Condition, TaskCompletionSource Reached)> _waiters = [];
         private (string Queue, Exception Failure)? _failNextClaim;
         private bool _hangReleases;
+        private Exception? _releaseFailure;
         private int _releases;
 
         // Opens the handlers of the action "late".
@@ -466,12 +485,15 @@ public sealed class JobRunnerTests : IDisposable
         // From now on a release of claims never returns, whatever its token.
         public void HangReleases() => Change(() => _hangReleases = true);
 
-        // Records the release; a task that never completes once HangReleases was called, else null.
+        // From now on a release of claims throws the failure at once.
+        public void FailReleases(Exception failure) => Change(() => _releaseFailure = failure);
+
+        // Records the release; a task that never completes once HangReleases was called, else null; throws the failure set by FailReleases.
         public Task? Released()
         {
             var hang = false;
             Change(() => (_releases, hang) = (_releases + 1, _hangReleases));
-            return hang ? new TaskCompletionSource().Task : null;
+            return _releaseFailure is { } failure ? throw failure : hang ? new TaskCompletionSource().Task : null;
         }
 
         // Records the claim and its token; throws the failure set for its queue once.
