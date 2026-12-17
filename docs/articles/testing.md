@@ -154,6 +154,7 @@ Use it with a value the test sent, such as `SyntheticData.Email(1)` or a generat
 - `Audit`, an <xref:YAF.Testing.Integration.AuditOperations>, runs the app's audit sealer and chain verifier once, so that a test need not wait for the sealer's interval: `await factory.Audit.SealAsync()` seals the rows committed so far, then `await factory.Audit.VerifyAsync()` returns whether every tenant's chain verified. Both run as the system principal inside a cross-tenant elevation, and throw when the app's context does not implement `IAuditDbContext`.
 - `Logs`, `Spans` and `Metrics` hold the app's telemetry (see [The app's telemetry](#the-apps-telemetry)).
 - `Messaging`, a <xref:YAF.Testing.Integration.MessagingOperations>, reads and drives the app's messages (see [Messages](#messages)).
+- `Jobs`, a <xref:YAF.Testing.Integration.JobsOperations>, runs the app's due jobs and lists its pending and parked ones, and `Cron`, a <xref:YAF.Testing.Integration.CronOperations>, runs a cron job by its name (see [Jobs and cron](#jobs-and-cron)).
 - A derived factory that overrides `ConfigureWebHost` calls the base method.
 
 ### The app's telemetry
@@ -175,6 +176,27 @@ The factory runs the app on the [in-memory transport](transport-in-memory.md): i
 - `DeadLetters` lists the messages the app's consumers dead-lettered and that were not delivered again, as <xref:YAF.Infrastructure.Messaging.Consuming.DeadLetteredMessage>: consumer, reason, delivery count, message id, type and tenant.
 
 The transport is per host, so a test proves each side of an exchange on its own host: the producer's test reads `Published<T>()`, the consumer's test hands the same contract to its host with `DeliverAsync`. A host a test builds without the factory gets the same operations from `MessagingOperations.For(host.Services)`; it throws unless the host's `Messaging:Transport` is `InMemory`.
+
+### Jobs and cron
+
+`factory.Jobs` and `factory.Cron` run the app's background work from a test, so that a test need not wait for the runners' poll interval. Reading either starts the app, and either throws when the app does not call `AddYafJobs`. They drive the app's own job runner and cron trigger, so a job is claimed, run and settled as in production.
+
+- `RunDueAsync(ct)` runs every due job of every queue, also the due jobs those jobs schedule, and waits until they have ended. It returns how many runs ended during the call, failed ones included. The app's own runners work at the same time and may take a job before the call, so assert what a job did, not the count. A job is due on the app's clock: move the factory's `Clock` to run a delayed job. A failed job is due again only after its backoff, so the call does not try it again. Do not call it from a job's handler: it would wait for that job.
+- `Scheduled<T>()` returns the pending jobs of type `T`, oldest first and without their payloads: those that are due, those scheduled for later and those that wait for their next attempt. It throws when the app has no handler of `T`. The app's runners take a due job by themselves, so a job is certain to be listed only while it is not due.
+- `Parked` returns the parked jobs of every type, which are not tried again, oldest first and without their payloads.
+- `factory.Cron.TriggerAsync(name, ct)` runs the cron job of that name now, whatever its schedule and also when it is disabled, then runs every due job as `RunDueAsync` does, so the jobs it fans out have run too when it returns. A cron job that fails does not throw here; it is tried again after its backoff, as any job. An unknown name throws.
+
+Both lists are read from the database at each call and hold the jobs of every tenant and of none, so a test picks its own by `Tenant`. Each read runs as the system principal inside a cross-tenant elevation, so the app records `elevation.started` and `elevation.ended`.
+
+Outside a test they refuse to run: `RunDueAsync` and `TriggerAsync` throw in the Production environment. They also throw in a host that is not started and in a migrator, which has no job runners.
+
+A job that a command delayed by an hour runs once the clock has moved:
+
+[!code-csharp[](../../tests/Testing.Integration.Tests/FactoryJobsTests.cs#L47-L61)]
+
+A cron job, triggered by its name, schedules a job in each tenant that has notes:
+
+[!code-csharp[](../../tests/Testing.Integration.Tests/FactoryJobsTests.cs#L114-L127)]
 
 ### Waiting for background work
 
@@ -233,7 +255,7 @@ The analyzer `YAF6001` reports a use of `IMessageTransport` outside `YAF.Infrast
 | <xref:YAF.Testing.Integration.Security.AuthorizationInventory%602> | Every endpoint declares its access, as its request's marker says, and the list matches `authorization.approved.txt` | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.PrivilegeRevocation%602> | A revoked permission is refused at once when privileged, and once the cache's lifetime has passed when not | [Authorization](authorization.md#testing-it) |
 | <xref:YAF.Testing.Integration.Security.CrossTenantRequests%602> | A request that names the wrong tenant is refused and changes no row | [Tenancy](tenancy.md#testing-it) |
-| <xref:YAF.Testing.Integration.Security.AsyncIdentity%602> | A message that carries a user as initiator is handled as the system principal and its changes are stamped with that user; the consumer's `[SystemOnly]` request runs, and a `[RequiresPermission]` or `[UserScoped]` request sent as a consumer is refused with `core.authorization.system_actor`, whatever the user may do. Without a `[UserScoped]` request that case is skipped | [Actor and initiator](authorization.md#actor-and-initiator) |
+| <xref:YAF.Testing.Integration.Security.AsyncIdentity%602> | A message that carries a user as initiator is handled as the system principal and its changes are stamped with that user; the consumer's `[SystemOnly]` request runs, and a `[RequiresPermission]` or `[UserScoped]` request sent as a consumer is refused with `core.authorization.system_actor`, whatever the user may do. Without a `[UserScoped]` request that case is skipped. The job cases prove the same for a job a user scheduled: it runs as the system principal `job:<name>` with that user as initiator, and still runs when the user has lost the permission; its `[SystemOnly]` request runs, and a `[RequiresPermission]` or `[UserScoped]` request sent from the job is refused with `core.authorization.system_actor`. They report themselves skipped, never passed, until the deriving class overrides `CreateJob` to return a job of the app, whose handler succeeds at its first attempt in an empty tenant and dispatches a `[SystemOnly]` request | [Actor and initiator](authorization.md#actor-and-initiator) |
 | <xref:YAF.Testing.Integration.Security.InputGuard%602> | A command with a control character or an unpaired surrogate is refused with `core.input.invalid_characters`, and `<`, `>` and `&` come back unchanged | [The pipeline](application-pipeline.md#the-pipeline) |
 | <xref:YAF.Testing.Integration.Security.LogLeaks%602> | Personal data and a secret sent to the app appear in no log record, span or metric tag, and no bearer token in a log record | [Log leaks](#log-leaks) |
 | <xref:YAF.Testing.Integration.Security.StartupGuards%602> | In Production the app refuses to start with an unsafe option on and not acknowledged, or without a privilege source, and names it | [Startup guards](#startup-guards) |
