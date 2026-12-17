@@ -75,7 +75,8 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
     {
         var work = job.Queue == CronExecution.Queue ? CronExecution.Prepare(provider, job) : Prepare(provider, job);
         var lost = false;
-        var result = await provider.GetRequiredService<EntryPointPipeline>().RunAsync(work.Payload, work.HandlerType, job.Timeout,
+        var (result, refused) = await provider.GetRequiredService<EntryPointPipeline>().RunGuardedAsync(
+            work.Payload, work.HandlerType, job.Timeout,
             async token =>
             {
                 var handled = await work.InvokeAsync(token).ConfigureAwait(false);
@@ -91,6 +92,7 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
 
         return result.IsSuccess ? job.Tenant is null ? JobOutcome.Succeeded : JobOutcome.Completed
             : lost ? JobOutcome.ClaimLost
+            : refused ? JobOutcome.Refused(result.Errors)
             : JobOutcome.Of(result.Errors);
     }
 

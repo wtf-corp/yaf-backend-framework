@@ -8,8 +8,8 @@ using YAF.Core.Results;
 namespace YAF.Application.Pipeline;
 
 /// <summary>
-/// The reduced, fixed pipeline of an entry point that is not a request (a consumed message, later a job): exception boundary, timeout, the
-/// input guard on the payload's strings, then the unit of work (<c>04</c> §6).
+/// The reduced, fixed pipeline of an entry point that is not a request (a consumed message or a job): exception boundary, timeout, the input
+/// guard on the payload's strings, then the unit of work (<c>04</c> §6).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,6 +23,7 @@ namespace YAF.Application.Pipeline;
 /// <see cref="PipelineOptions.DefaultTimeout"/>; when it, not the
 /// caller, cancels the work, the work fails with <see cref="ApplicationErrors.RequestTimeout"/>. A payload with a string the input guard
 /// refuses fails with one <see cref="InputErrors.InvalidCharacters"/> per string and the work does not run; the payload is never changed.
+/// <see cref="RunGuardedAsync"/> also tells the caller whether the guard refused the payload, since the work may return the same code.
 /// </para>
 /// <para>
 /// There is no authorization step: the entry point runs as the system principal, and a request its work dispatches runs the full pipeline.
@@ -64,6 +65,22 @@ internal sealed class EntryPointPipeline
     /// <param name="ct">The caller's cancellation; it passes unchanged.</param>
     /// <returns>The result of the work, or the failure of a step.</returns>
     public async ValueTask<Result> RunAsync(
+        object payload, Type handlerType, TimeSpan? limit, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct) =>
+        (await RunGuardedAsync(payload, handlerType, limit, work, ct).ConfigureAwait(false)).Result;
+
+    /// <summary>
+    /// Runs <paramref name="work"/> for <paramref name="payload"/> through the pipeline, within <paramref name="limit"/>, and tells whether the
+    /// input guard refused the payload, such as for a job runner that parks only that failure at once (<c>07</c> §1.1).
+    /// </summary>
+    /// <param name="payload">The message or job payload whose strings the input guard reads; it is not changed.</param>
+    /// <param name="handlerType">The handler's type, whose <see cref="TimeoutAttribute"/> sets the limit when <paramref name="limit"/> is
+    /// <see langword="null"/>.</param>
+    /// <param name="limit">The limit that overrides the handler's, such as a job row's; <see langword="null"/> for the handler's.</param>
+    /// <param name="work">The handler's work, run inside the unit of work.</param>
+    /// <param name="ct">The caller's cancellation; it passes unchanged.</param>
+    /// <returns>The result of the work, or the failure of a step; and <see langword="true"/> when that failure is the input guard's
+    /// refusal, so the work did not run.</returns>
+    public async ValueTask<(Result Result, bool Refused)> RunGuardedAsync(
         object payload, Type handlerType, TimeSpan? limit, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(payload);
@@ -79,15 +96,15 @@ internal sealed class EntryPointPipeline
         }
         catch (ConcurrencyConflictException)
         {
-            return Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError());
+            return (Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError()), false);
         }
         catch (DependencyUnavailableException)
         {
-            return Result.Failure(ApplicationErrors.DependencyUnavailable.ToError());
+            return (Result.Failure(ApplicationErrors.DependencyUnavailable.ToError()), false);
         }
     }
 
-    private async ValueTask<Result> RunWithinLimitAsync(
+    private async ValueTask<(Result Result, bool Refused)> RunWithinLimitAsync(
         object payload, Type handlerType, TimeSpan? limit, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
     {
         var marked = handlerType.GetCustomAttribute<TimeoutAttribute>(inherit: false);
@@ -104,15 +121,16 @@ internal sealed class EntryPointPipeline
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            return Result.Failure(ApplicationErrors.RequestTimeout.ToError());
+            return (Result.Failure(ApplicationErrors.RequestTimeout.ToError()), false);
         }
     }
 
-    private ValueTask<Result> GuardThenRunAsync(object payload, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
+    private async ValueTask<(Result Result, bool Refused)> GuardThenRunAsync(
+        object payload, Func<CancellationToken, ValueTask<Result>> work, CancellationToken ct)
     {
         var targets = Input.StringReader.InvalidTargets(payload);
         return targets.Count == 0
-            ? _unitOfWork.RunAsync(work, ct)
-            : ValueTask.FromResult(Result.Failure(targets.Select(InputErrors.InvalidCharacters.At)));
+            ? (await _unitOfWork.RunAsync(work, ct).ConfigureAwait(false), false)
+            : (Result.Failure(targets.Select(InputErrors.InvalidCharacters.At)), true);
     }
 }
