@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using YAF.Application.Jobs;
@@ -19,6 +20,9 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
 {
     // The length of last_error, which holds the reason of a cancellation.
     private const int ReasonMaxLength = 1000;
+
+    // SQLSTATE of a unique violation (PostgreSQL unique_violation).
+    private const string UniqueViolation = "23505";
 
     public async ValueTask<IReadOnlyList<JobInfo>> ListAsync(JobStatus? status, int limit, CancellationToken ct)
     {
@@ -59,16 +63,27 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
         // The row returns to pending only while no open row of its tenant and name holds its key, which the unique index would refuse.
         var now = timeProvider.GetUtcNow();
         var open = Rows().Where(other => other.Status == "pending" || other.Status == "running");
-        var changed = await WriteAsync(
-            token => Rows()
-                .Where(r => r.Id == id && r.Status == "parked")
-                .Where(r => r.DeduplicationKey == null
-                    || !open.Any(other => other.Tenant == r.Tenant && other.Name == r.Name && other.DeduplicationKey == r.DeduplicationKey))
-                .ExecuteUpdateAsync(
-                    setters => Unclaim(setters.SetProperty(r => r.Status, "pending").SetProperty(r => r.Attempts, 0).SetProperty(r => r.NotBefore, now)
-                        .SetProperty(r => r.CompletedAt, (DateTimeOffset?)null)),
-                    token),
-            ct).ConfigureAwait(false);
+        int changed;
+        try
+        {
+            changed = await WriteAsync(
+                token => Rows()
+                    .Where(r => r.Id == id && r.Status == "parked")
+                    .Where(r => r.DeduplicationKey == null
+                        || !open.Any(other => other.Tenant == r.Tenant && other.Name == r.Name && other.DeduplicationKey == r.DeduplicationKey))
+                    .ExecuteUpdateAsync(
+                        setters => Unclaim(setters.SetProperty(r => r.Status, "pending").SetProperty(r => r.Attempts, 0).SetProperty(r => r.NotBefore, now)
+                            .SetProperty(r => r.CompletedAt, (DateTimeOffset?)null)),
+                        token),
+                ct).ConfigureAwait(false);
+        }
+        catch (DbException exception) when (exception.SqlState == UniqueViolation)
+        {
+            // A requeue of another row of the key, not yet committed when this statement read, took the key first. The transaction is
+            // aborted now, so nothing more is read in it; a caller's unit of work rolls back on the error.
+            return JobErrors.DuplicateOpen.ToError();
+        }
+
         if (changed == 1)
         {
             return Result.Success();
@@ -82,7 +97,7 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         var id = jobId.Value;
-        var lastError = reason.Length > ReasonMaxLength ? reason[..ReasonMaxLength] : reason;
+        var lastError = reason.Length > ReasonMaxLength ? reason[..CutAt(reason)] : reason;
         DateTimeOffset? now = timeProvider.GetUtcNow();
         var changed = await WriteAsync(
             token => Rows()
@@ -115,6 +130,9 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
     }
 
     private Guid[] Tenants() => db.CurrentTenantId is { } current ? [current, .. db.AdditionalTenantIds] : db.AdditionalTenantIds;
+
+    // Where a reason longer than last_error is cut: at its length, or one before when that would split a surrogate pair.
+    private static int CutAt(string reason) => char.IsHighSurrogate(reason[ReasonMaxLength - 1]) ? ReasonMaxLength - 1 : ReasonMaxLength;
 
     private static void Unclaim(UpdateSettersBuilder<JobRow> setters)
         => setters.SetProperty(r => r.ClaimedBy, (string?)null).SetProperty(r => r.ClaimedUntil, (DateTimeOffset?)null);

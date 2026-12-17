@@ -79,6 +79,45 @@ public sealed class JobAdminTests(YafPostgreSqlFixture postgres) : IClassFixture
     }
 
     [Fact]
+    public async Task ConcurrentRequeueOfOneKey_ReturnsDuplicateOpen()
+    {
+        var first = await AddAsync(NewJob() with { DeduplicationKey = "course-1" }, "parked");
+        var second = await AddAsync(NewJob() with { DeduplicationKey = "course-1" }, "parked");
+        var requeued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var one = await OpenAsync(Tenant());
+        using var two = await OpenAsync(Tenant());
+        try
+        {
+            // The first requeue runs in a unit of work that commits only once the second requeue's session waits for it.
+            var firstResult = one.Get<IUnitOfWork>().ExecuteAsync(
+                async token =>
+                {
+                    var result = await one.Get<IJobAdmin>().RequeueAsync(first.Id, token).ConfigureAwait(true);
+                    requeued.TrySetResult();
+                    await release.Task.WaitAsync(token).ConfigureAwait(true);
+                    return result;
+                },
+                _ct).AsTask();
+            await (await Task.WhenAny(requeued.Task, firstResult)).ConfigureAwait(true);
+            var secondResult = two.Get<IJobAdmin>().RequeueAsync(second.Id, _ct).AsTask();
+            await Eventually.Async(async () => (await BlockedSessionsAsync().ConfigureAwait(true)).Should().Be(1), TimeSpan.FromSeconds(30), _ct);
+            secondResult.IsCompleted.Should().BeFalse();
+            release.SetResult();
+
+            (await firstResult.ConfigureAwait(true)).ShouldSucceed();
+            (await secondResult.ConfigureAwait(true)).ShouldFailWith(JobErrors.DuplicateOpen);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        (await RowAsync(first)).Status.Should().Be("pending");
+        (await RowAsync(second)).Status.Should().Be("parked");
+    }
+
+    [Fact]
     public async Task Requeue_OfAKeyedJobWithoutAnOpenDuplicate_KeepsItsKey()
     {
         var parked = await AddAsync(NewJob() with { DeduplicationKey = "course-1" }, "parked");
@@ -108,6 +147,49 @@ public sealed class JobAdminTests(YafPostgreSqlFixture postgres) : IClassFixture
         {
             Status = "failed", LastError = "course withdrawn", CompletedAt = (DateTimeOffset?)_clock.Now, ClaimedBy = (string?)null,
         });
+    }
+
+    [Fact]
+    public async Task CancelReason_IsCutWithoutSplittingASurrogatePair()
+    {
+        var cut = await AddAsync(NewJob(), "pending");
+        var whole = await AddAsync(NewJob(), "pending");
+        using var scope = await OpenAsync(Tenant());
+        var admin = scope.Get<IJobAdmin>();
+
+        // A pair that would straddle the limit of 1000 is dropped whole; one that ends at the limit is kept.
+        Result[] results =
+        [
+            await admin.CancelAsync(cut.Id, new string('a', 999) + "\U0001F600" + "b", _ct),
+            await admin.CancelAsync(whole.Id, new string('a', 998) + "\U0001F600" + "b", _ct),
+        ];
+
+        results.Should().OnlyContain(result => result.IsSuccess);
+        (await RowAsync(cut)).LastError.Should().Be(new string('a', 999));
+        (await RowAsync(whole)).LastError.Should().Be(new string('a', 998) + "\U0001F600");
+    }
+
+    [Fact]
+    public async Task BlankReason_IsRefused()
+    {
+        var pending = await AddAsync(NewJob(), "pending");
+        using var scope = await OpenAsync(Tenant());
+        var admin = scope.Get<IJobAdmin>();
+
+        await FluentActions.Awaiting(() => admin.CancelAsync(pending.Id, "", _ct).AsTask()).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => admin.CancelAsync(pending.Id, "   ", _ct).AsTask()).Should().ThrowAsync<ArgumentException>();
+        await FluentActions.Awaiting(() => admin.CancelAsync(pending.Id, null!, _ct).AsTask()).Should().ThrowAsync<ArgumentNullException>();
+        (await RowAsync(pending)).Status.Should().Be("pending");
+    }
+
+    [Fact]
+    public async Task LimitBelowOne_IsRefused()
+    {
+        using var scope = await OpenAsync(Tenant());
+        var admin = scope.Get<IJobAdmin>();
+
+        await FluentActions.Awaiting(() => admin.ListAsync(null, 0, _ct).AsTask()).Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await FluentActions.Awaiting(() => admin.ListAsync(JobStatus.Parked, -1, _ct).AsTask()).Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 
     [Fact]
@@ -295,6 +377,17 @@ public sealed class JobAdminTests(YafPostgreSqlFixture postgres) : IClassFixture
 
         using var scope = await OpenAsync(FakeExecutionContext.ForUser(UserId.New(), tenant)).ConfigureAwait(true);
         return await Add(scope).ConfigureAwait(true);
+    }
+
+    // The sessions of the test's database that wait for a lock another session holds.
+    private async Task<int> BlockedSessionsAsync()
+    {
+        using var scope = await OpenAsync(Tenant()).ConfigureAwait(true);
+        return await scope.Context.Database.SqlQuery<int>(
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_stat_activity
+            WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+            """).SingleAsync(_ct).ConfigureAwait(true);
     }
 
     private async Task<JobRow> RowAsync(StoredJob job) => (await RowsAsync().ConfigureAwait(true)).Single(row => row.Id == job.Id.Value);
