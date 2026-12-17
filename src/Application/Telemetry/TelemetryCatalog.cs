@@ -297,6 +297,9 @@ public static class TelemetryCatalog
     /// <summary>Log event: a singleton worker failed; it releases its lock and tries again.</summary>
     public const int SingletonWorkerFailed = 5023;
 
+    /// <summary>Log event: a singleton worker lost its lock while it held it; its run is cancelled and it asks for the lock again.</summary>
+    public const int SingletonWorkerLockLost = 5024;
+
     /// <summary>Log event: the connection to the message broker was lost, with the reason's type.</summary>
     public const int BrokerConnectionLost = 6001;
 
@@ -418,6 +421,7 @@ public static class TelemetryCatalog
         Log(ProcessMessageIgnored, nameof(ProcessMessageIgnored), InfrastructureSource),
         Log(SingletonWorkerStarted, nameof(SingletonWorkerStarted), InfrastructureSource),
         Log(SingletonWorkerFailed, nameof(SingletonWorkerFailed), InfrastructureSource),
+        Log(SingletonWorkerLockLost, nameof(SingletonWorkerLockLost), InfrastructureSource),
         Log(BrokerConnectionLost, nameof(BrokerConnectionLost), "YAF.Messaging.RabbitMq"),
         Log(BrokerConnectionRecovered, nameof(BrokerConnectionRecovered), "YAF.Messaging.RabbitMq"),
         Log(BrokerSettlementFailed, nameof(BrokerSettlementFailed), "YAF.Messaging.RabbitMq"),
