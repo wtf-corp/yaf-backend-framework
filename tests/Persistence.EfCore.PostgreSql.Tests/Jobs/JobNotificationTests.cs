@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,8 +20,10 @@ using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Messaging;
+using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
+using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Persistence.EfCore.PostgreSql.Jobs;
 using YAF.Testing;
@@ -168,6 +171,65 @@ public sealed class JobNotificationTests(YafPostgreSqlFixture postgres) : IClass
         await host.StopAsync(_ct);
     }
 
+    [Fact]
+    public async Task TwoJobsContexts_NotifyTheDatabaseOfTheContextUseJobsNames()
+    {
+        var first = await CreateDatabaseAsync();
+        var second = await CreateDatabaseAsync();
+        var firstListening = await ListenAsync(first);
+        await using var firstConnection = firstListening.ConfigureAwait(true);
+        var secondListening = await ListenAsync(second);
+        await using var secondConnection = secondListening.ConfigureAwait(true);
+
+        // UseJobs names CourseContext, registered first; the other context that implements IJobsDbContext is registered second.
+        using var scheduling = JobsHost(first, direct: true, user: FakeExecutionContext.ForUser(UserId.New(), TenantId.New()), configure: builder =>
+        {
+            builder.Configuration.AddInMemoryCollection([
+                KeyValuePair.Create<string, string?>("ConnectionStrings:other", second.RuntimeConnectionString),
+                KeyValuePair.Create<string, string?>("ConnectionStrings:other-direct", second.RuntimeConnectionString),
+            ]);
+            builder.AddYafPostgres<OtherJobsContext>("other");
+        });
+        using (var scope = scheduling.Services.CreateScope())
+        using (var other = new OtherJobsContext(
+            scope.ServiceProvider.GetRequiredService<DbContextOptions<OtherJobsContext>>(), scope.ServiceProvider.GetRequiredService<IYafDbContextServices>()))
+        {
+            other.Database.GetDbConnection().Database.Should().Be(new NpgsqlConnectionStringBuilder(second.RuntimeConnectionString).Database);
+        }
+
+        (await ScheduleAsync(scheduling)).ShouldSucceed();
+
+        (await firstListening.WaitAsync(s_wakeUp, _ct)).Should().BeTrue("the jobs are in the database of the context UseJobs names");
+        (await secondListening.WaitAsync(TimeSpan.FromSeconds(1), _ct)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task MigratorHost_RunsNoListener()
+    {
+        using var host = JobsHost(
+            new YafTestDatabase("Host=localhost;Database=none", "Host=localhost;Database=none", "none"),
+            direct: true,
+            configure: builder => builder.Services.AddHostedService<MigratorWorker<CourseContext>>());
+        var listener = Listener(host.Services);
+
+        await listener.StartAsync(_ct);
+        await listener.ExecuteTask!.WaitAsync(s_timeout, _ct);
+
+        listener.ExecuteTask.IsCompletedSuccessfully.Should().BeTrue();
+        WakeUpModes(host.Services).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NotifierWins_InEitherCallOrder(bool jobsFirst)
+    {
+        using var host = JobsHost(
+            new YafTestDatabase("Host=localhost;Database=none", "Host=localhost;Database=none", "none"), direct: true, jobsFirst: jobsFirst);
+
+        host.Services.GetRequiredService<IJobSignal>().Should().BeOfType<JobsWakeUp.Notifier>();
+    }
+
     private static JobsWakeUp.Listener Listener(IServiceProvider services)
         => services.GetServices<IHostedService>().OfType<JobsWakeUp.Listener>().Single();
 
@@ -183,14 +245,16 @@ public sealed class JobNotificationTests(YafPostgreSqlFixture postgres) : IClass
 
     // A service of the test model with AddYafJobs and UseJobs unless jobs is false, and the outbox and its relay when outbox is true; with
     // ConnectionStrings:courses-direct, the runtime role's connection, when direct is true. With a user, every scope runs as that user, for a
-    // host that only schedules; without one, the runners' store is probed.
+    // host that only schedules; without one, the runners' store is probed. With jobsFirst, AddYafJobs comes before AddYafPostgres, without
+    // UseJobs, which needs the context registered.
     private IHost JobsHost(
         YafTestDatabase database,
         bool direct,
         bool jobs = true,
         bool outbox = false,
         FakeExecutionContext? user = null,
-        Action<HostApplicationBuilder>? configure = null)
+        Action<HostApplicationBuilder>? configure = null,
+        bool jobsFirst = false)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection([
@@ -212,8 +276,13 @@ public sealed class JobNotificationTests(YafPostgreSqlFixture postgres) : IClass
         builder.Services.AddSingleton(_clock.TimeProvider);
         builder.Services.AddYafApplication(_ => { });
         TestKeys.AddTo(builder);
+        if (jobsFirst)
+        {
+            builder.AddYafJobs(_ => { });
+        }
+
         builder.AddYafPostgres<CourseContext>("courses");
-        if (jobs)
+        if (jobs && !jobsFirst)
         {
             builder.Services.AddSingleton(JobHandlerRegistration.Create<CourseReminder, CourseReminderHandler>());
             builder.AddYafJobs(jobsBuilder => jobsBuilder.UseJobs<CourseContext>());
@@ -275,6 +344,23 @@ public sealed class JobNotificationTests(YafPostgreSqlFixture postgres) : IClass
             s_timeout,
             _ct).ConfigureAwait(true);
         return pid!.Value;
+    }
+
+    // Opens a session of the test database as the server's superuser that listens on yaf_jobs; WaitAsync on it says whether a notification came.
+    private async Task<NpgsqlConnection> ListenAsync(YafTestDatabase database)
+    {
+        var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(postgres.ConnectionString)
+        {
+            Database = new NpgsqlConnectionStringBuilder(database.RuntimeConnectionString).Database,
+        }.ConnectionString);
+        await connection.OpenAsync(_ct).ConfigureAwait(true);
+        var listen = new NpgsqlCommand("LISTEN yaf_jobs", connection);
+        await using (listen.ConfigureAwait(true))
+        {
+            await listen.ExecuteNonQueryAsync(_ct).ConfigureAwait(true);
+        }
+
+        return connection;
     }
 
     private Task<object?> TerminateAsync(YafTestDatabase database, int pid) => ScalarAsync(
@@ -341,6 +427,13 @@ public sealed class JobNotificationTests(YafPostgreSqlFixture postgres) : IClass
         public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => inner.MeasureAsync(queue, ct);
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
+    }
+
+    // A second context that implements IJobsDbContext; it opens no connection.
+    private sealed class OtherJobsContext(DbContextOptions<OtherJobsContext> options, IYafDbContextServices services)
+        : YafDbContext(options, services), IJobsDbContext
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyYafModel(this);
     }
 
     // Counts the notifications sent through IJobSignal.
