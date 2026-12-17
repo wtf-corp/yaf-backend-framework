@@ -137,6 +137,23 @@ jobs:
         if: steps.dotnet.outputs.present == 'true'
         with:
           global-json-file: global.json
+      # Docker Hub limits anonymous pulls from the hosted runners (#1832). Docker falls back to Docker Hub for what the mirror lacks.
+      - name: Pull Docker Hub images through a mirror
+        if: steps.dotnet.outputs.present == 'true'
+        run: |
+          config=/etc/docker/daemon.json
+          new="$RUNNER_TEMP/daemon.json"
+          current='{}'
+          if [ -f "$config" ]; then current="$(sudo cat "$config")"; fi
+          jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' <<< "$current" > "$new"
+          sudo install -D -m 644 "$new" "$config"
+          sudo systemctl restart docker
+          mirrors="$(docker info --format '{{json .RegistryConfig.Mirrors}}')"
+          echo "Registry mirrors: $mirrors"
+          if [[ "$mirrors" != *'"https://mirror.gcr.io'* ]]; then
+            echo "::error::The Docker daemon does not use the registry mirror https://mirror.gcr.io."
+            exit 1
+          fi
       - name: Changed tests must fail on the base version of the code
         if: steps.dotnet.outputs.present == 'true'
         run: bash docs/spec/factory/.github/factory/test-evidence.sh "${{ github.event.pull_request.base.sha }}"
