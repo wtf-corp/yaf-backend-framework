@@ -3,8 +3,11 @@ using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Application.Errors;
+using YAF.Application.Input;
 using YAF.Application.Jobs;
+using YAF.Application.Registration;
 using YAF.Core.Ids;
+using YAF.Core.Results;
 using YAF.Infrastructure.Jobs;
 
 namespace Infrastructure.Tests.Jobs;
@@ -88,6 +91,22 @@ public sealed class JobExecutionTests : IDisposable
         _host.Runs.All.Should().BeEmpty();
     }
 
+    // The guard read the payload and refused nothing; the handler ran and returned the guard's code itself, so it is retried with backoff,
+    // not parked (07 §1.1; #1713 F1).
+    [Fact]
+    public async Task HandlerThatReturnsInvalidCharacters_IsRetried()
+    {
+        var registry = new JobRegistry();
+        registry.Add(JobHandlerRegistration.Create<Probe, InvalidCharactersHandler<Probe>>());
+        var execution = ActivatorUtilities.CreateInstance<JobExecution>(
+            _host.Services, registry, new HandlerScopes(_host.Services.GetRequiredService<IServiceScopeFactory>()));
+
+        var outcome = await execution.RunAsync(await _host.ClaimAsync(Row(new Probe("ok")), Ct), Ct);
+
+        (outcome.Kind, outcome.LastError).Should().Be((JobOutcomeKind.Failed, InputErrors.InvalidCharacters.Code));
+        _host.UnitOfWork.Rollbacks.Should().Be(1);
+    }
+
     // The handler's type allows 60 seconds; the row allows 2.
     [Fact]
     public async Task RowTimeout_LimitsTheHandler()
@@ -144,4 +163,32 @@ public sealed class JobExecutionTests : IDisposable
         {
             Initiator = s_initiator,
         };
+
+    // Generic, as ProbeHandler is, so that the generated registry of this assembly does not list it.
+    private sealed class InvalidCharactersHandler<TJob> : IJobHandler<TJob>
+        where TJob : IJob
+    {
+        public ValueTask<Result> HandleAsync(TJob job, JobContext context, CancellationToken ct) =>
+            ValueTask.FromResult(Result.Failure(InputErrors.InvalidCharacters.At("Note")));
+    }
+
+    // The host's scopes, which resolve InvalidCharactersHandler as well.
+    private sealed class HandlerScopes(IServiceScopeFactory inner) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new Scope(inner.CreateAsyncScope());
+
+        private sealed class Scope(AsyncServiceScope scope) : IServiceScope, IServiceProvider, IAsyncDisposable
+        {
+            public IServiceProvider ServiceProvider => this;
+
+            public object? GetService(Type serviceType) =>
+                serviceType == typeof(InvalidCharactersHandler<Probe>)
+                    ? new InvalidCharactersHandler<Probe>()
+                    : scope.ServiceProvider.GetService(serviceType);
+
+            public void Dispose() => scope.Dispose();
+
+            public ValueTask DisposeAsync() => scope.DisposeAsync();
+        }
+    }
 }
