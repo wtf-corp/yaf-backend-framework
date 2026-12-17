@@ -5,14 +5,18 @@ using Infrastructure.Tests.Jobs.Fixtures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Context;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Application.Security.Protection;
+using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Cryptography;
+using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
+using YAF.Infrastructure.Jobs.Cron;
 using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
@@ -106,6 +110,28 @@ public sealed class JobPayloadProtectionTests : IDisposable
             .Should().Be((true, false));
     }
 
+    [Fact]
+    public async Task ClassifiedJobOfAJobHandlerRegistration_WithoutTheMessagingRing_FailsTheStart()
+    {
+        _host = ServiceHost(withKeyRing: false);
+
+        var start = () => _host.StartAsync(Ct);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>().ConfigureAwait(true)).Which.Message.Should().Contain("jobs-registry")
+            .And.Contain("tests.remind-speaker").And.Contain(nameof(RemindSpeaker)).And.Contain("Encryption:Keys:messaging");
+    }
+
+    [Fact]
+    public async Task ClassifiedJobOfAJobHandlerRegistration_WithTheMessagingRing_Starts()
+    {
+        _host = ServiceHost(withKeyRing: true);
+
+        await _host.StartAsync(Ct).ConfigureAwait(true);
+        await _host.StopAsync(Ct).ConfigureAwait(true);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     private JobPayloadProtection Protection => _scope!.ServiceProvider.GetRequiredService<JobPayloadProtection>();
 
     private JobPayloadSerializer Serializer => _scope!.ServiceProvider.GetRequiredService<JobPayloadSerializer>();
@@ -113,13 +139,23 @@ public sealed class JobPayloadProtectionTests : IDisposable
     // The scheduler of a scope of a host with AddYafJobs and the store and, unless left out, the key ring with a generated messaging key.
     private IJobScheduler Scheduler(bool withKeyRing = true)
     {
+        _host = Build(withKeyRing, services => services.AddScoped<IExecutionContextAccessor>(_ => FakeExecutionContext.ForUser(s_user, s_tenant))
+            .AddSingleton(SampleJobs.Listed(s_classified)).AddSingleton(SampleJobs.Listed(s_plain)));
+        _scope = _host.Services.CreateScope();
+        return _scope.ServiceProvider.GetRequiredService<IJobScheduler>();
+    }
+
+    // A host that can start, whose only classified job comes as a JobHandlerRegistration service, not through AddHandlersFrom (#1712 F1).
+    private IHost ServiceHost(bool withKeyRing) => Build(withKeyRing, services => services.AddSingleton(SampleJobs.Listed(s_classified))
+        .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider)).AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
+        .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider)));
+
+    private IHost Build(bool withKeyRing, Action<IServiceCollection> services)
+    {
         var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(
             new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
-        builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<IJobStore>(_store)
-            .AddScoped<IExecutionContextAccessor>(_ => FakeExecutionContext.ForUser(s_user, s_tenant))
-            .AddSingleton(SampleJobs.Listed(s_classified))
-            .AddSingleton(SampleJobs.Listed(s_plain))
-            .AddYafApplication(_ => { });
+        services(builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<IJobStore>(_store));
+        builder.Services.AddYafApplication(_ => { });
         if (withKeyRing)
         {
             builder.Configuration.AddInMemoryCollection(
@@ -131,9 +167,7 @@ public sealed class JobPayloadProtectionTests : IDisposable
         }
 
         builder.AddYafJobs(_ => { });
-        _host = builder.Build();
-        _scope = _host.Services.CreateScope();
-        return _scope.ServiceProvider.GetRequiredService<IJobScheduler>();
+        return builder.Build();
     }
 
     // The job is added to the registry AddYafJobs creates, inside configure, as AddHandlersFrom adds the jobs of an assembly.
