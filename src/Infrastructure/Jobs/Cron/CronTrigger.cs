@@ -23,9 +23,9 @@ namespace YAF.Infrastructure.Jobs.Cron;
 // this instance first saw it, so a first deploy triggers nothing from the past. After each occurrence it triggered it calls IJobSignal.Notify,
 // since that transaction is the store's own, not a unit of work. It beats yaf.cron-trigger (07 §4) at least once per tick interval it started
 // with, also when a reload lengthens the interval. A job whose store fails is logged by the exception's type only (12 §2 rule 3) and its name,
-// the jobs after it go on, and the next tick tries it again. Each attempt to trigger an occurrence is the span yaf.cron {JobName}, to which the
-// job's own span is linked, and the instance that wins counts what it triggered and skipped (12 §4, §5; T65). No
-// trigger runs in a migrator host or in a host without cron jobs.
+// each a property of its own, the jobs after it go on, and the next tick tries it again. Each attempt to trigger an occurrence is the span
+// yaf.cron {JobName}, to which the job's own span is linked, and the instance that wins counts what it triggered and skipped (12 §4, §5; T65).
+// No trigger runs in a migrator host, which does not resolve the registry either.
 internal sealed partial class CronTrigger(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "cron-trigger";
@@ -44,11 +44,12 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var registry = services.GetRequiredService<CronRegistry>();
-        if (migrator || registry.Jobs.Count == 0)
+        if (migrator)
         {
             return;
         }
+
+        var registry = services.GetRequiredService<CronRegistry>();
 
         // The loop outlives a span the host was started in, which is therefore not the parent of the trigger's spans.
         Activity.Current = null;
@@ -61,7 +62,7 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
             // The host stops. Any other exception is logged here by its type, since the host would log its message.
             if (exception is not OperationCanceledException)
             {
-                Log.Failed(services.GetRequiredService<ILogger<CronTrigger>>(), exception.GetType().ToString(), "the trigger has stopped");
+                Log.Failed(services.GetRequiredService<ILogger<CronTrigger>>(), exception.GetType().ToString(), null, "the trigger has stopped");
             }
         }
     }
@@ -119,7 +120,7 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
                 {
-                    Log.Failed(logger, exception.GetType().ToString(), "the next tick tries again");
+                    Log.Failed(logger, exception.GetType().ToString(), null, "the next tick tries again");
                 }
             }
 
@@ -146,7 +147,7 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
                 {
-                    Log.Failed(logger, exception.GetType().ToString(), $"cron job {job.Name} is tried again on the next tick");
+                    Log.Failed(logger, exception.GetType().ToString(), job.Name, "it is tried again on the next tick");
                 }
             }
         }
@@ -238,8 +239,8 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
         public static partial void Started(ILogger logger, TimeSpan tickInterval);
 
         [LoggerMessage(EventId = TelemetryCatalog.CronTriggerFailed, EventName = nameof(TelemetryCatalog.CronTriggerFailed), Level = LogLevel.Error,
-            Message = "A tick of the cron trigger failed with {ExceptionType}; {Then}")]
-        public static partial void Failed(ILogger logger, string exceptionType, string then);
+            Message = "A tick of the cron trigger failed with {ExceptionType} for cron job {JobName}; {Then}")]
+        public static partial void Failed(ILogger logger, string exceptionType, string? jobName, string then);
 
         [LoggerMessage(EventId = TelemetryCatalog.CronOccurrencesSkipped, EventName = nameof(TelemetryCatalog.CronOccurrencesSkipped), Level = LogLevel.Warning,
             Message = "{Count} missed occurrences of cron job {JobName} were recorded as skipped")]
