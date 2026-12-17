@@ -24,10 +24,12 @@ namespace YAF.Infrastructure.Jobs;
 // and once per poll interval while it waits for a free slot, since a runner whose slots its own handlers hold, each bounded by its timeout,
 // is not stuck (plan 0034, T14); a loop that reaches neither stops beating. A cycle whose store fails is logged by the exception's type only,
 // since its message may hold a value of a row (12 §2 rule 3), and the next cycle claims again. At stop a runner claims no more, waits for its
-// running handlers until the host's shutdown timeout ends, then cancels them and releases the claims it still holds (T24). Each outcome is
-// settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the claim, the settling and the release
-// are the standing scope's writes, so they go through one gate. A settling or a park whose store fails is logged by type, and the job's claim
-// expires; a park that fails does not keep the rest of its batch from starting (plan 0034, T16).
+// running handlers until the host's shutdown timeout ends, then cancels them and releases the claims it still holds (T24), waiting for the
+// release at most Jobs:ClaimDuration, after which a claim not released expires anyway; a release that gives up or fails is logged by type
+// (plan 0034, T17). Each outcome is settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the
+// claim, the settling and the release are the standing scope's writes, so they go through one gate, which outlives the loop until the last
+// run has ended, so a handler that outlived the shutdown timeout still settles (T17). A settling or a park whose store fails is logged by
+// type, and the job's claim expires; a park that fails does not keep the rest of its batch from starting (plan 0034, T16).
 // Beside its claims, each runner measures its queue for yaf.jobs.pending and yaf.jobs.lag once every poll interval, also while every slot
 // stays taken (T26), and records it for readiness (T27); a failed measurement is logged by type and the next interval measures again. While
 // handlers run, also during the stop, ClaimHeartbeat extends their claims; the outcome of a run whose claim was lost all the same is logged and
@@ -163,7 +165,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         var signal = scope.GetRequiredService<JobSignal>();
         var logger = scope.GetRequiredService<ILogger<JobRunner>>();
         var store = scope.GetRequiredService<IJobStore>();
-        using var gate = new SemaphoreSlim(1, 1);
+        var gate = new SemaphoreSlim(1, 1);
         using var claiming = new SemaphoreSlim(1, 1);
         var settling = new ClaimedJobStore(store, logger);
         var failures = new JobFailures(settling, scope.GetRequiredService<ISecurityEventRecorder>(), time, gate, telemetry, logger);
@@ -208,13 +210,49 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             {
                 if (stoppingToken.IsCancellationRequested)
                 {
-                    await DrainAsync(store, running, gate, handlers).ConfigureAwait(false);
+                    await DrainAsync().ConfigureAwait(false);
                 }
             }
             finally
             {
                 await beating.CancelAsync().ConfigureAwait(false);
                 await beats.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                _ = DisposeTheGateAsync();
+            }
+        }
+
+        // Once the last run has ended, also one that outlived the shutdown timeout, which still settles through the gate.
+        async Task DisposeTheGateAsync()
+        {
+            await running.WhenAllEndedAsync(CancellationToken.None).ConfigureAwait(false);
+            gate.Dispose();
+        }
+
+        // Claims no more; waits for the running handlers until the shutdown timeout cancels them, then releases the claims still held or kept,
+        // from the standing scope under its elevation, for at most Jobs:ClaimDuration. A release is not an attempt (07 §1.1).
+        async Task DrainAsync()
+        {
+            try
+            {
+                await running.WhenAllEndedAsync(handlers).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (handlers.IsCancellationRequested)
+            {
+                // The shutdown timeout ended: the claims of the handlers that still run are released too.
+            }
+
+            IReadOnlyCollection<StoredJob> held = [.. running.Held, .. running.Kept];
+            if (held.Count > 0)
+            {
+                using var bound = new CancellationTokenSource(options.ClaimDuration, time);
+                try
+                {
+                    await ReleaseAsync(store, held, gate, bound.Token).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    Log.Failed(logger, queue, exception.GetType().ToString(), Expires);
+                }
             }
         }
 
@@ -243,7 +281,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         {
             try
             {
-                await ReleaseAsync(store, [job], gate).ConfigureAwait(false);
+                await ReleaseAsync(store, [job], gate, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -252,32 +290,13 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
     }
 
-    // Claims no more; waits for the running handlers until the shutdown timeout cancels them, then releases the claims still held or kept, from
-    // the standing scope under its elevation. A release is not an attempt (07 §1.1).
-    private static async Task DrainAsync(IJobStore store, RunningJobs running, SemaphoreSlim gate, CancellationToken handlers)
+    // Cancelling ends the wait for the gate and for the store, also a store that does not heed the token.
+    private static async Task ReleaseAsync(IJobStore store, IReadOnlyCollection<StoredJob> jobs, SemaphoreSlim gate, CancellationToken ct)
     {
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await running.WhenAllEndedAsync(handlers).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (handlers.IsCancellationRequested)
-        {
-            // The shutdown timeout ended: the claims of the handlers that still run are released too.
-        }
-
-        IReadOnlyCollection<StoredJob> held = [.. running.Held, .. running.Kept];
-        if (held.Count > 0)
-        {
-            await ReleaseAsync(store, held, gate).ConfigureAwait(false);
-        }
-    }
-
-    private static async Task ReleaseAsync(IJobStore store, IReadOnlyCollection<StoredJob> jobs, SemaphoreSlim gate)
-    {
-        await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-        try
-        {
-            await store.ReleaseClaimsAsync(jobs, CancellationToken.None).ConfigureAwait(false);
+            await store.ReleaseClaimsAsync(jobs, ct).AsTask().WaitAsync(ct).ConfigureAwait(false);
         }
         finally
         {

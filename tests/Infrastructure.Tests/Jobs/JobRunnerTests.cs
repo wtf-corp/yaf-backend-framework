@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Infrastructure.Tests.Jobs.Fixtures;
 using Infrastructure.Tests.Messaging.ConsumerFixtures;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Context;
+using YAF.Application.Errors;
 using YAF.Application.Jobs;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
@@ -213,6 +215,96 @@ public sealed class JobRunnerTests : IDisposable
         logs.Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
     }
 
+    // A claim not released expires after Jobs:ClaimDuration anyway, so the release at stop waits no longer than that for a store that does not
+    // answer, and gives up logged by type (#1715 F3; plan 0034, T17).
+    [Fact]
+    public async Task ReleaseThatDoesNotAnswer_EndsTheStopAfterTheClaimDuration()
+    {
+        Add("default", "wait");
+        await StartAsync();
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+        _watch.HangReleases();
+
+        using var shutdownTimeout = new CancellationTokenSource();
+        var stop = _host!.StopAsync(shutdownTimeout.Token);
+        await shutdownTimeout.CancelAsync();
+        await _watch.UntilAsync(watch => watch.Releases == 1, Ct);
+        _clock.Advance(TimeSpan.FromMinutes(1) - TimeSpan.FromMilliseconds(1));
+        var stoppedBefore = stop.IsCompleted;
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+        await stop.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        stoppedBefore.Should().BeFalse();
+        var record = Logs().Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.JobRunnerFailed).Subject;
+        (record.Level, record.GetStructuredStateValue("ExceptionType")).Should().Be((LogLevel.Error, typeof(TaskCanceledException).ToString()));
+        record.Message.Should().EndWith("; the job's claim expires and it is claimed again");
+    }
+
+    // An exception other than a cancellation that escapes a run the shutdown timeout cancelled is settled as a failure, so logged by its type
+    // only (#1715 F1). The duration of the attempt is measured outside the handler's try, so a listener that throws there makes it escape.
+    [Fact]
+    public async Task ExceptionDuringTheStop_IsLoggedByType()
+    {
+        Add("default", "late");
+        await StartAsync();
+        using var listener = ThrowOnTheDuration(new InvalidOperationException("attendee-0001@example.test"));
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+
+        await StopAfterTheShutdownTimeoutAsync();
+        _watch.Late.SetResult();
+
+        await UntilAsync(() => Logs().Any(r => r.Message.Contains(typeof(InvalidOperationException).ToString(), StringComparison.Ordinal)));
+        Logs().Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
+    }
+
+    // The gate of the standing scope outlives the loop until the last run has ended, so a handler that ends after the stop settles through it:
+    // its claim was released, so its outcome is dropped, logged as a warning, and nothing is logged as an error (#1716 F4).
+    [Fact]
+    public async Task HandlerThatOutlivesTheShutdownTimeout_SettlesWithoutAnErrorLog()
+    {
+        var row = Add("default", "late");
+        await StartAsync();
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+
+        await StopAfterTheShutdownTimeoutAsync();
+        _watch.Late.SetResult();
+
+        await UntilAsync(() => Logs().Any(r => r.Level == LogLevel.Error || r.Message.Contains("is dropped", StringComparison.Ordinal)));
+        Logs().Should().NotContain(r => r.Level >= LogLevel.Error);
+        var dropped = Logs().Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.JobRunnerFailed).Subject;
+        (dropped.Level, dropped.GetStructuredStateValue("JobId")).Should().Be((LogLevel.Warning, row.Id.ToString()));
+    }
+
+    // While it drains, a runner claims no more, even with free slots, a due row, a signal and polls passing, nor once its last handler ended
+    // (#1715 F5).
+    [Fact]
+    public async Task DrainingRunner_ClaimsNoMore()
+    {
+        Add("default", "late");
+        await StartAsync();
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1 && watch.ClaimsOf("default") >= 2, Ct);
+
+        using var shutdownTimeout = new CancellationTokenSource();
+        var stop = _host!.StopAsync(shutdownTimeout.Token);
+        await UntilAsync(() => _watch.Stopping.IsCancellationRequested);
+        var claims = _watch.ClaimsOf("default");
+        var due = Add("default");
+        _host.Services.GetRequiredService<IJobSignal>().Notify();
+        for (var poll = 0; poll < 3; poll++)
+        {
+            _clock.Advance(s_poll);
+        }
+
+        var drainedEarly = stop.IsCompleted;
+        _watch.Late.SetResult();
+        await stop.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        drainedEarly.Should().BeFalse();
+        _watch.ClaimsOf("default").Should().Be(claims);
+        var stored = _store.Rows.Single(r => r.Job.Id == due.Id);
+        (stored.Status, stored.Job.ClaimNumber).Should().Be((JobStatus.Pending, 0));
+    }
+
     // Moves the clock by one poll interval and waits until the runner of each queue has claimed again, so has beaten.
     private async Task AdvanceOnePollAsync()
     {
@@ -231,6 +323,58 @@ public sealed class JobRunnerTests : IDisposable
         }
 
         return !heartbeat.IsStalled();
+    }
+
+    private IReadOnlyList<FakeLogRecord> Logs() => _host!.Services.GetFakeLogCollector().GetSnapshot();
+
+    // Asks the host to stop with a shutdown timeout that has ended, so the handlers are cancelled, and waits until it has stopped.
+    private async Task StopAfterTheShutdownTimeoutAsync()
+    {
+        using var shutdownTimeout = new CancellationTokenSource();
+        var stop = _host!.StopAsync(shutdownTimeout.Token);
+        await shutdownTimeout.CancelAsync().ConfigureAwait(false);
+        await stop.WaitAsync(TimeSpan.FromSeconds(10), Ct).ConfigureAwait(false);
+    }
+
+    // Throws the exception once, from the measurement of the duration of an attempt of the probe job in this test's host.
+    private MeterListener ThrowOnTheDuration(Exception exception)
+    {
+        var meters = _host!.Services.GetRequiredService<IMeterFactory>();
+        var armed = 1;
+        var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, listener) =>
+            {
+                if (ReferenceEquals(instrument.Meter.Scope, meters) && instrument.Name == TelemetryCatalog.JobsDurationMetric)
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        listener.SetMeasurementEventCallback<double>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag is { Key: "job_name", Value: "tests.probe" } && Interlocked.Exchange(ref armed, 0) == 1)
+                {
+                    throw exception;
+                }
+            }
+        });
+        listener.Start();
+        return listener;
+    }
+
+    // Waits until the condition holds, on the wall clock and at most ten seconds; the logs and the store change from the runner's tasks.
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Yield();
+            limit.Token.ThrowIfCancellationRequested();
+        }
     }
 
     // A due row of the probe job in the tenant above, as the scheduler writes it.
@@ -286,6 +430,16 @@ public sealed class JobRunnerTests : IDisposable
         private readonly List<SecurityEvent> _events = [];
         private readonly List<(Func<Watch, bool> Condition, TaskCompletionSource Reached)> _waiters = [];
         private (string Queue, Exception Failure)? _failNextClaim;
+        private bool _hangReleases;
+        private int _releases;
+
+        // Opens the handlers of the action "late".
+        public TaskCompletionSource Late { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The token of the last claim of the default queue: the runner's stopping token.
+        public CancellationToken Stopping { get; private set; }
+
+        public int Releases => Read(() => _releases);
 
         public List<JobClaim> Claims => Read(_claims);
 
@@ -301,13 +455,25 @@ public sealed class JobRunnerTests : IDisposable
 
         public void Ran(Run run) => Change(() => _runs.Add(run));
 
-        // Records the claim; throws the failure set for its queue once.
-        public void Claimed(JobClaim claim)
+        // From now on a release of claims never returns, whatever its token.
+        public void HangReleases() => Change(() => _hangReleases = true);
+
+        // Records the release; a task that never completes once HangReleases was called, else null.
+        public Task? Released()
+        {
+            var hang = false;
+            Change(() => (_releases, hang) = (_releases + 1, _hangReleases));
+            return hang ? new TaskCompletionSource().Task : null;
+        }
+
+        // Records the claim and its token; throws the failure set for its queue once.
+        public void Claimed(JobClaim claim, CancellationToken ct)
         {
             Exception? failure = null;
             Change(() =>
             {
                 _claims.Add(claim);
+                Stopping = claim.Queue == "default" ? ct : Stopping;
                 if (_failNextClaim is { } fail && fail.Queue == claim.Queue)
                 {
                     (failure, _failNextClaim) = (fail.Failure, null);
@@ -331,6 +497,14 @@ public sealed class JobRunnerTests : IDisposable
             lock (_gate)
             {
                 return [.. list];
+            }
+        }
+
+        private T Read<T>(Func<T> read)
+        {
+            lock (_gate)
+            {
+                return read();
             }
         }
 
@@ -373,7 +547,7 @@ public sealed class JobRunnerTests : IDisposable
 
         public ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct)
         {
-            watch.Claimed(claim);
+            watch.Claimed(claim, ct);
             return inner.ClaimAsync(claim, ct);
         }
 
@@ -390,7 +564,8 @@ public sealed class JobRunnerTests : IDisposable
         public ValueTask ExtendClaimsAsync(IReadOnlyCollection<StoredJob> jobs, TimeSpan duration, CancellationToken ct) =>
             inner.ExtendClaimsAsync(jobs, duration, ct);
 
-        public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) => inner.ReleaseClaimsAsync(jobs, ct);
+        public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) =>
+            watch.Released() is { } hang ? new ValueTask(hang) : inner.ReleaseClaimsAsync(jobs, ct);
 
         public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => inner.MeasureAsync(queue, ct);
 
@@ -398,7 +573,8 @@ public sealed class JobRunnerTests : IDisposable
     }
 
     // Generic, so that the generated registry of this assembly does not list it. It records the context it ran in and whether its scope is
-    // elevated, and waits until the host stops for the action "wait".
+    // elevated, waits until the host stops for the action "wait", and for the action "late" waits, whatever its token, until the watch opens
+    // Late and then fails with a conflict.
     [Timeout(60)]
     private sealed class RunnerProbe<TJob>(Watch watch, IExecutionContextAccessor accessor, ITenantScope tenants) : IJobHandler<TJob>
         where TJob : IJob
@@ -409,6 +585,12 @@ public sealed class JobRunnerTests : IDisposable
             if ((job as Probe)?.Action == "wait")
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            }
+
+            if ((job as Probe)?.Action == "late")
+            {
+                await watch.Late.Task.ConfigureAwait(false);
+                return Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError());
             }
 
             return Result.Success();
