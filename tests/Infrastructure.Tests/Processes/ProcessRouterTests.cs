@@ -1,4 +1,6 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Reflection;
+using System.Reflection.Emit;
+using System.Text.Json.Serialization;
 using Infrastructure.Tests.Jobs.Fixtures;
 using Infrastructure.Tests.Messaging.ConsumerFixtures;
 using Infrastructure.Tests.Processes.Fixtures;
@@ -201,6 +203,35 @@ public sealed class ProcessRouterTests : IDisposable
             .And.Contain("[JsonInclude]").And.Contain("public").And.NotContainAny("Kept", "_count", "EqualityContract", "Number");
     }
 
+    // Systems.Booking is an app's namespace, not the framework's: its type is checked as any other. It is created at run time, as this file
+    // can declare no second namespace; its private field is not written, so each message would find it empty. The state created here is seen
+    // as used (CA1812).
+    [Fact]
+    public async Task StateTypeInANamespaceThatStartsWithSystem_IsCheckedAsAnAppType()
+    {
+        _ = new BookingState<object>();
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("SystemsBooking"), AssemblyBuilderAccess.Run).DefineDynamicModule("SystemsBooking");
+        var booking = module.DefineType("Systems.Booking.Seats", TypeAttributes.Public | TypeAttributes.Sealed);
+        booking.DefineField("_held", typeof(int), FieldAttributes.Private);
+        booking.DefineDefaultConstructor(MethodAttributes.Public);
+        var state = typeof(BookingState<>).MakeGenericType(booking.CreateType());
+        var listed = (ProcessManagerRegistration)typeof(ProcessRouterTests).GetMethod(nameof(Listed), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(state).Invoke(null, ["tests.booking"])!;
+
+        var start = () => StartAsync(listed);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain("Booking._held");
+    }
+
+    // KeyValuePair, in System.Collections.Generic, holds its key and value in private fields; the serializer writes them through Key and Value.
+    [Fact]
+    public async Task MemberOfATypeInSystemCollections_IsStillSkipped()
+    {
+        var start = () => StartAsync(Listed<PairState>("tests.pair"));
+
+        await start.Should().NotThrowAsync();
+    }
+
     // They would share one row per correlation key, and each would read and overwrite the other's state.
     [Fact]
     public async Task TwoProcessManagersWithOneConsumerName_FailTheStart()
@@ -354,6 +385,17 @@ public sealed class ProcessRouterTests : IDisposable
 
             internal string Door { get; set; } = "";
         }
+    }
+
+    internal sealed class BookingState<TBooking> : ProcessState
+        where TBooking : new()
+    {
+        public TBooking Booking { get; set; } = new();
+    }
+
+    internal sealed class PairState : ProcessState
+    {
+        public KeyValuePair<string, int> Last { get; set; } = new("a", 1);
     }
 
     // Abstract, so that the generated registry of this assembly does not list it, nor the messages it takes.
