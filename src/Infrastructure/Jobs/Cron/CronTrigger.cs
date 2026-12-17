@@ -25,12 +25,16 @@ namespace YAF.Infrastructure.Jobs.Cron;
 // with, also when a reload lengthens the interval. A job whose store fails is logged by the exception's type only (12 §2 rule 3) and its name,
 // each a property of its own, the jobs after it go on, and the next tick tries it again. Each attempt to trigger an occurrence is the span
 // yaf.cron {JobName}, to which the job's own span is linked; the instance that wins counts what it triggered, and each instance counts the
-// skipped occurrences its store wrote, as soon as it has written them (12 §4, §5; T65).
+// skipped occurrences its store wrote, as soon as it has written them (12 §4, §5; T65): it hands them over at most 500 per call, so that a
+// failure leaves those written before it counted and logged (plan 0033, T3).
 // No trigger runs in a migrator host, which does not resolve the registry either.
 internal sealed partial class CronTrigger(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "cron-trigger";
     private const string Queue = "cron";
+
+    // The most skipped occurrences handed to the store in one call, as many as it writes in one transaction.
+    private const int SkippedBatch = 500;
 
     // Records an occurrence of the cron job at this instant, with its job row of queue cron, for JobsTestHooks (15 §3.2), in a standing scope of
     // its own: whatever the job's schedule, and also when it is disabled.
@@ -178,16 +182,7 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
             }
 
             var (trigger, skipped) = DueOccurrences.Between(schedule, zone, last ?? _firstSeen[job.Name], now, options.CatchUpWindow);
-            if (skipped.Count > 0)
-            {
-                var recorded = await store.RecordSkippedAsync(job.Name, skipped, ct).ConfigureAwait(false);
-                if (recorded > 0)
-                {
-                    telemetry.CronSkipped(job.Name, recorded);
-                }
-
-                Log.Skipped(logger, skipped.Count, job.Name);
-            }
+            await RecordSkippedAsync(job, skipped, ct).ConfigureAwait(false);
 
             if (trigger is { } occurrence)
             {
@@ -198,6 +193,32 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
                 }
 
                 signal.Notify();
+            }
+        }
+
+        // Hands the store the skipped occurrences oldest first, at most SkippedBatch per call, and counts what each call wrote, so that the
+        // batches written before a failure are counted and logged too (#1935 F1, #1936); a call that wrote none counts and logs nothing.
+        private async Task RecordSkippedAsync(CronJobRegistration job, IReadOnlyList<DateTimeOffset> skipped, CancellationToken ct)
+        {
+            var written = 0;
+            try
+            {
+                foreach (var batch in skipped.Chunk(SkippedBatch))
+                {
+                    var recorded = await store.RecordSkippedAsync(job.Name, batch, ct).ConfigureAwait(false);
+                    if (recorded > 0)
+                    {
+                        telemetry.CronSkipped(job.Name, recorded);
+                        written += recorded;
+                    }
+                }
+            }
+            finally
+            {
+                if (written > 0)
+                {
+                    Log.Skipped(logger, written, job.Name);
+                }
             }
         }
 
