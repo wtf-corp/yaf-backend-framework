@@ -6,7 +6,7 @@ Three things hold for every signal. It carries names, ids, error codes, counts a
 
 The types live in `YAF.Application` (`YAF.Application.Telemetry`), `YAF.Infrastructure` (`YAF.Infrastructure.Telemetry`, `YAF.Infrastructure.Redaction`, `YAF.Infrastructure.Health`), `YAF.Http` (`YAF.Http.Logging`), `YAF.Testing` and `YAF.Testing.Integration`.
 
-This release emits the signals of the request pipeline, the unit of work, domain events, authorization, security events, startup, audit, key rings and re-encryption, and messaging; those of audit are described in [The audit trail](persistence.md#the-audit-trail). The spans and metrics of jobs, cron, retention and idempotency, the propagation of the correlation id to outgoing HTTP calls, and the service defaults of the solution template are in the specification and not built yet.
+This release emits the signals of the request pipeline, the unit of work, domain events, authorization, security events, startup, audit, key rings and re-encryption, messaging, and jobs and cron: the spans `yaf.job` and `yaf.cron` and the metrics `yaf.jobs.pending`, `yaf.jobs.lag`, `yaf.jobs.duration`, `yaf.jobs.failed`, `yaf.jobs.parked`, `yaf.cron.triggered` and `yaf.cron.skipped`. Those of audit are described in [The audit trail](persistence.md#the-audit-trail). The spans and metrics of retention and idempotency, the propagation of the correlation id to outgoing HTTP calls, and the service defaults of the solution template are in the specification and not built yet.
 
 ## Identity of a signal
 
