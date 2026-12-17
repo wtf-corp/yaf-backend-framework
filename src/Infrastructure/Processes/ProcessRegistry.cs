@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -78,13 +79,14 @@ internal abstract class ProcessStateAccess
 
     // The members at which the start refuses the state, read as the serializer writes it. Undeclared: the value is written by its runtime type or
     // by a converter, so ProcessRegistry.ClassifiedMember cannot see what is stored. Lost: it is written and cannot be read back, through neither
-    // a setter nor a constructor, such as a get-only collection, so the next message would find it empty and save it so.
-    public static (IReadOnlyList<string> Undeclared, IReadOnlyList<string> Lost) RefusedMembers(Type state)
+    // a setter nor a constructor, such as a get-only collection, so the next message would find it empty and save it so. Unwritten: it is not
+    // written at all, being neither public nor marked [JsonInclude], so it is as empty with each message.
+    public static (IReadOnlyList<string> Undeclared, IReadOnlyList<string> Lost, IReadOnlyList<string> Unwritten) RefusedMembers(Type state)
     {
-        List<string> undeclared = [], lost = [];
+        List<string> undeclared = [], lost = [], unwritten = [];
         var visited = new HashSet<Type>();
         Read(state, state.Name);
-        return (undeclared, lost);
+        return (undeclared, lost, unwritten);
 
         void Read(Type type, string path)
         {
@@ -98,6 +100,11 @@ internal abstract class ProcessStateAccess
             if (!visited.Add(type))
             {
                 return;
+            }
+
+            if (info.Kind == JsonTypeInfoKind.Object && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true)
+            {
+                unwritten.AddRange(Unwritten(type).Select(name => $"{path}.{name}"));
             }
 
             foreach (var property in info.Properties.Where(property => property.Get is not null))
@@ -120,6 +127,23 @@ internal abstract class ProcessStateAccess
             foreach (var part in new[] { info.KeyType, info.ElementType }.OfType<Type>())
             {
                 Read(part, path);
+            }
+        }
+    }
+
+    // The instance members of the type and its bases that are neither public nor [JsonInclude], and so not written. What the compiler generates,
+    // such as the backing field of a property or the contract of a record, is left out, as is a member that [JsonIgnore] says a public one stores.
+    private static IEnumerable<string> Unwritten(Type type)
+    {
+        const BindingFlags Declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
+        {
+            var members = current.GetFields(Declared).Where(field => !field.IsPublic).Concat<MemberInfo>(current.GetProperties(Declared)
+                .Where(property => property.GetIndexParameters().Length == 0 && property.GetMethod?.IsPublic != true));
+            foreach (var member in members.Where(member => !member.IsDefined(typeof(CompilerGeneratedAttribute))
+                && !member.IsDefined(typeof(JsonIncludeAttribute)) && !member.IsDefined(typeof(JsonIgnoreAttribute))))
+            {
+                yield return member.Name;
             }
         }
     }

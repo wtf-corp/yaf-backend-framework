@@ -27,25 +27,29 @@ internal static class ProcessRegistration
     }
 }
 
-// Fails the start on a process manager this host cannot run (04 §9; plan 0032, Q8): one whose name is over the bound of the actor columns, one
-// whose state has a classified member, which no retention or erasure covers before M10 and M12, a member whose content that check cannot see, or
-// one that would be lost between two messages, and any in a host without a state store. A migrator handles no message and needs no store.
+// Fails the start on a process manager this host cannot run (04 §9; plan 0032, Q8): one whose name is over the bound of the actor columns or is
+// another's, which would share its stored processes, one whose state has a classified member, which no retention or erasure covers before M10
+// and M12, a member whose content that check cannot see, or one that would be lost between two messages, and any in a host without a state
+// store. A migrator handles no message and needs no store.
 file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceProviderIsService services, bool migrator) : IStartupCheck
 {
-    // With "system:consumer:" it fills the 200 characters of the actor columns (06 §4).
-    private const int MaxNameLength = 184;
-
     public string Name => "process-managers";
 
     public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct)
     {
         var failures = new List<string>();
+        foreach (var shared in registry.Processes.GroupBy(process => process.Name, StringComparer.Ordinal).Where(group => group.Count() > 1))
+        {
+            failures.Add($"Process managers {string.Join(", ", shared.Select(process => process.ProcessType))} have one consumer name, {shared.Key}, "
+                + "and would read and overwrite each other's state: give each its own with [Consumer(name)].");
+        }
+
         foreach (var process in registry.Processes)
         {
-            if (process.Name.Length > MaxNameLength)
+            if (process.Name.Length > IntegrationEventRegistry.MaxConsumerNameLength)
             {
                 failures.Add($"The consumer name of process manager {process.ProcessType} has {process.Name.Length} characters, and at most "
-                    + $"{MaxNameLength} are allowed: give the class a shorter one with [Consumer(name)].");
+                    + $"{IntegrationEventRegistry.MaxConsumerNameLength} are allowed: give the class a shorter one with [Consumer(name)].");
             }
 
             if (ProcessRegistry.ClassifiedMember(process.StateType) is { } member)
@@ -53,7 +57,7 @@ file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceP
                 failures.Add($"The state of process manager {process.ProcessType} has a classified member, {member}: keep an id and read the value in the handler.");
             }
 
-            var (undeclared, lost) = ProcessStateAccess.RefusedMembers(process.StateType);
+            var (undeclared, lost, unwritten) = ProcessStateAccess.RefusedMembers(process.StateType);
             if (undeclared.Count > 0)
             {
                 failures.Add($"The state of process manager {process.ProcessType} has members whose stored content their declaration does not show, "
@@ -64,6 +68,12 @@ file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceP
             {
                 failures.Add($"The state of process manager {process.ProcessType} has members that are stored and cannot be read back, "
                     + $"{string.Join(", ", lost)}: give each a public setter, or [JsonIgnore] when it is computed.");
+            }
+
+            if (unwritten.Count > 0)
+            {
+                failures.Add($"The state of process manager {process.ProcessType} has members that are not stored and would be empty with each message, "
+                    + $"{string.Join(", ", unwritten)}: give each [JsonInclude] or make it public, or [JsonIgnore] when a public member stores it.");
             }
         }
 
