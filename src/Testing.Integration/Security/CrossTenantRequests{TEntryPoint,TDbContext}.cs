@@ -16,6 +16,7 @@ using YAF.Http;
 using YAF.Http.Authentication;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Events;
+using YAF.Persistence.EfCore.Workers;
 using YAF.Testing.Integration.Auth;
 using Xunit;
 
@@ -25,7 +26,7 @@ namespace YAF.Testing.Integration.Security;
 /// The cross-tenant request suite (<c>15</c> §5; <c>09</c> §2, API1): every tenant-scoped endpoint of the factory's app, found from its
 /// routes, is sent four requests that name the wrong tenant, each by a user who holds every permission of those endpoints in a tenant of
 /// their own. Each must be refused before the handler, with the framework's error, and no row of the app's tables may change, except rows
-/// the refusals append to the security events table, which name only the suite's tenants.
+/// the refusals append to the security events table, which name only the suite's tenants, and the rows of the leases table.
 /// </summary>
 /// <remarks>
 /// A tenant-scoped endpoint needs a permission, from its request's <c>[RequiresPermission]</c> or declared by hand. The four requests:
@@ -50,6 +51,11 @@ namespace YAF.Testing.Integration.Security;
 /// another factory, whose database is another. A cross-tenant write, an update or a delete still fails. The store
 /// writes every second of the app's clock, which the test clock holds still, so the suite moves
 /// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/> one second and waits until its user's events are stored.
+/// </para>
+/// <para>
+/// Not compared at all is <c>yaf_leases</c> of a context that implements <see cref="ILeasesDbContext"/>: it holds the names of the service's
+/// locks and their instants, no tenant's data, and has no row-level security policy, and a singleton worker of the app inserts and renews its
+/// lease while the requests run. Every other table of the context, shared across tenants or not, is compared.
 /// </para>
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
@@ -193,7 +199,7 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
     private static string Text(TenantId tenant) => tenant.Value.ToString("D", CultureInfo.InvariantCulture);
 
     // One fingerprint per table of the context, read in the scope of both tenants: a request names one of them, or none and can write in none.
-    // The security events table is read row by row instead, empty for a context without one.
+    // The security events table is read row by row instead, empty for a context without one. The leases table is not read: no tenant's data.
     private async Task<(string Tables, IReadOnlyList<SecurityEventRow> SecurityEvents)> RowsAsync(
         TenantId own, TenantId other, CancellationToken ct)
     {
@@ -210,7 +216,7 @@ public abstract class CrossTenantRequests<TEntryPoint, TDbContext>
                 var sql = db.GetService<ISqlGenerationHelper>();
                 var rows = new StringBuilder();
                 foreach (var table in db.Model.GetEntityTypes()
-                    .Where(type => type.GetTableName() is not null && type.ClrType != typeof(SecurityEventRow))
+                    .Where(type => type.GetTableName() is not null && type.ClrType != typeof(SecurityEventRow) && type.ClrType != typeof(LeaseRow))
                     .Select(type => sql.DelimitIdentifier(type.GetTableName()!, type.GetSchema())).Distinct())
                 {
                     var query = "SELECT md5(coalesce(string_agg(t::text, ',' ORDER BY t::text), '')) AS \"Value\" FROM " + table + " AS t";
