@@ -81,6 +81,33 @@ public sealed class AuditVerificationTests(YafPostgreSqlFixture postgres) : ICla
         system.Events.Should().NotContain(e => e.Type == SecurityEventTypes.AuditChainBroken);
     }
 
+    // Every tenant's chain is verified, and counted, before the first anchor is written (owner's decision of 2026-12-16 on #1746).
+    [Fact]
+    public async Task VerifyAsync_AnchorsOnlyAfterEveryTenantIsVerified()
+    {
+        var third = TenantId.New();
+        var database = await NewDatabaseAsync();
+        using var first = Writer(database, _first);
+        using var second = Writer(database, _second);
+        using var other = Writer(database, third);
+        var anchor = new RecordingAnchor();
+        using var system = System(database, anchor);
+        await SaveCourseAsync(first, "One");
+        await SaveCourseAsync(second, "Two");
+        await SaveCourseAsync(other, "Three");
+        await SealAsync(system);
+        await MigratorAsync(database, "UPDATE yaf_audit SET origin = 'forged' WHERE tenant_id = $1", _second);
+        using var verified = Collector(system, TelemetryCatalog.AuditChainVerifiedMetric);
+        using var broken = Collector(system, TelemetryCatalog.AuditChainBrokenMetric);
+        anchor.Counted = () => Sum(verified) + Sum(broken);
+
+        var intact = await VerifyAsync(system);
+
+        intact.Should().BeFalse();
+        anchor.CountedAtFirstAnchor.Should().Be(3L);
+        anchor.Tenants.Should().BeEquivalentTo([_first, third]);
+    }
+
     [Fact]
     public async Task VerifyAsync_SealedRowRemoved_RecordsChainBroken()
     {
@@ -168,13 +195,20 @@ public sealed class AuditVerificationTests(YafPostgreSqlFixture postgres) : ICla
         => new(database.RuntimeConnectionString, tenant, _keys, (now is { } start ? new TestClock(start) : new TestClock()).TimeProvider);
 
     // A host whose scopes act as the system principal, as the sealer's, the partition maintenance's and the verification job's do; it keeps
-    // the security events recorded in it.
-    private Instance<CourseContext> System(YafTestDatabase database) => new(
+    // the security events recorded in it. An anchor given replaces the default one.
+    private Instance<CourseContext> System(YafTestDatabase database, IAuditAnchor? anchor = null) => new(
         database.RuntimeConnectionString,
         _first,
         _keys,
         new TestClock().TimeProvider,
-        services => services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForSystem("partition-maintenance", _first)));
+        services =>
+        {
+            services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForSystem("partition-maintenance", _first));
+            if (anchor is not null)
+            {
+                services.AddSingleton(anchor);
+            }
+        });
 
     private async Task SaveCourseAsync(Instance<CourseContext> writer, string title)
     {
@@ -247,6 +281,25 @@ public sealed class AuditVerificationTests(YafPostgreSqlFixture postgres) : ICla
 
                 await transaction.CommitAsync(_ct).ConfigureAwait(true);
             }
+        }
+    }
+
+    // Notes the tenants it is given, and what Counted returns at its first call.
+    private sealed class RecordingAnchor : IAuditAnchor
+    {
+        private readonly List<TenantId> _tenants = [];
+
+        public Func<long> Counted { get; set; } = () => 0;
+
+        public long? CountedAtFirstAnchor { get; private set; }
+
+        public IReadOnlyList<TenantId> Tenants => _tenants;
+
+        public Task AnchorAsync(TenantId tenant, long sequence, string hash, CancellationToken ct)
+        {
+            CountedAtFirstAnchor ??= Counted();
+            _tenants.Add(tenant);
+            return Task.CompletedTask;
         }
     }
 }

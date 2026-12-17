@@ -14,13 +14,14 @@ namespace YAF.Persistence.EfCore.Audit;
 /// Verifies each tenant's audit chain (<c>05</c> §7): every checkpoint of the tenant must carry a valid signature under the <c>audit</c> ring;
 /// every anchor after the latest one must still be the seal at its sequence; from the latest checkpoint, or from the genesis hash when there
 /// is none, each following seal must come next in sequence, link to the previous hash, have its audit row still in <c>yaf_audit</c> and carry
-/// <see cref="AuditChain.Hash"/> of it. An anchor is a check, never a start: it is not signed (owner's decision of 2026-12-08). A tenant whose chain holds counts <c>yaf.audit.chain.verified</c> and has its head handed to
-/// <see cref="IAuditAnchor"/>; one whose chain does not counts <c>yaf.audit.chain.broken</c> and records <c>audit.chain_broken</c>
-/// (critical) for that tenant.
+/// <see cref="AuditChain.Hash"/> of it. An anchor is a check, never a start: it is not signed (owner's decision of 2026-12-08). A tenant whose chain holds counts <c>yaf.audit.chain.verified</c>; one whose chain does not counts <c>yaf.audit.chain.broken</c> and records
+/// <c>audit.chain_broken</c> (critical) for that tenant. Once every tenant is verified, the head of each intact chain is handed to
+/// <see cref="IAuditAnchor"/>.
 /// </summary>
 /// <remarks>
 /// Scoped, as the context and the key ring. It reads the rows of every tenant, so it runs only inside its caller's cross-tenant elevation.
-/// The chain covers what is stored, ciphertext included, so a destroyed subject key does not break it.
+/// The chain covers what is stored, ciphertext included, so a destroyed subject key does not break it. The anchors are written last (owner's
+/// decision of 2026-12-16 on #1746): a run cancelled or failed before then has written none, and every tenant's verdict is in before any.
 /// </remarks>
 internal sealed class AuditChainVerifier : IAuditChainVerifier
 {
@@ -60,18 +61,17 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
             .Union(audit.AuditAnchors.AsNoTracking().Select(anchor => anchor.TenantId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var intact = true;
+        var heads = new List<(Guid Tenant, long Sequence, string Hash)>(tenants.Count);
         foreach (var tenant in tenants)
         {
             ct.ThrowIfCancellationRequested();
             if (await VerifyTenantAsync(audit, tenant, ct).ConfigureAwait(false) is { } head)
             {
                 _verified.Add(1);
-                await _anchor.AnchorAsync(TenantId.From(tenant), head.Sequence, head.Hash, ct).ConfigureAwait(false);
+                heads.Add((tenant, head.Sequence, head.Hash));
                 continue;
             }
 
-            intact = false;
             _broken.Add(1);
             _recorder.Record(new SecurityEvent
             {
@@ -83,7 +83,12 @@ internal sealed class AuditChainVerifier : IAuditChainVerifier
             });
         }
 
-        return intact;
+        foreach (var (tenant, sequence, hash) in heads)
+        {
+            await _anchor.AnchorAsync(TenantId.From(tenant), sequence, hash, ct).ConfigureAwait(false);
+        }
+
+        return heads.Count == tenants.Count;
     }
 
     // The verified head of the tenant's chain, or null when the chain is broken.
