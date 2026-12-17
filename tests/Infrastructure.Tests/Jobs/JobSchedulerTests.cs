@@ -81,6 +81,15 @@ public sealed class JobSchedulerTests : IDisposable
     }
 
     [Fact]
+    public void PayloadOverOneMebibyte_IsRefused()
+    {
+        var schedule = () => Scheduler().Schedule(s_job with { Hall = new string('a', 1024 * 1024) });
+
+        schedule.Should().Throw<ArgumentException>().Which.Message.Should().Contain("larger than 1 MiB");
+        _store.Rows.Should().BeEmpty();
+    }
+
+    [Fact]
     public void UnknownQueue_ThrowsNamingTheKey()
     {
         var schedule = () => Scheduler().Schedule(s_job, new JobOptions(Queue: "imports"));
@@ -144,6 +153,21 @@ public sealed class JobSchedulerTests : IDisposable
         _store.Rows.Should().ContainSingle().Which.Job.CorrelationId.Should().Be(context.CorrelationId);
     }
 
+    // Without a context of its own, each scope's accessor gives a new one, so the detached scope differs from the caller's unless it begins with it.
+    [Fact]
+    public async Task ScheduleDetachedAsync_BeginsTheNewScopeWithTheCallersContext()
+    {
+        var begun = new List<(IServiceProvider Scope, ExecutionContextSeed Seed)>();
+        var scheduler = Scheduler(begun: begun);
+        var caller = _scope!.ServiceProvider.GetRequiredService<IExecutionContextAccessor>().Current;
+
+        await scheduler.ScheduleDetachedAsync(s_job, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        var (scope, seed) = begun.Should().ContainSingle().Subject;
+        (scope == _scope.ServiceProvider, seed.TenantId, seed.Actor, seed.Initiator, seed.CorrelationId, seed.Origin).Should()
+            .Be((false, caller.TenantId, caller.Actor, caller.Initiator, caller.CorrelationId, caller.Origin));
+    }
+
     [Fact]
     public async Task ScheduleDetachedAsync_WithoutATenant_Throws()
     {
@@ -172,8 +196,9 @@ public sealed class JobSchedulerTests : IDisposable
         _store.Rows.Select(row => row.Job.Id.ToString()).Should().BeInAscendingOrder(StringComparer.Ordinal).And.OnlyHaveUniqueItems();
     }
 
-    // The scheduler of a scope of a host with AddYafJobs, the store and a unit of work that records what it committed.
-    private IJobScheduler Scheduler(FakeExecutionContext? context = null)
+    // The scheduler of a scope of a host with AddYafJobs, the store and a unit of work that records what it committed; with begun, each scope's
+    // execution context factory records the seed it begins with.
+    private IJobScheduler Scheduler(FakeExecutionContext? context = null, List<(IServiceProvider, ExecutionContextSeed)>? begun = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<IJobStore>(_store)
@@ -181,10 +206,32 @@ public sealed class JobSchedulerTests : IDisposable
             .AddScoped<IUnitOfWork>(_ => new RecordingUnitOfWork(_store, _committed))
             .AddSingleton(JobHandlerRegistration.Create<SendReminder, SendReminderHandler>())
             .AddYafApplication(_ => { });
+        if (begun is not null)
+        {
+            builder.Services.AddScoped<IExecutionContextScopeFactory>(provider => new RecordingScopeFactory(provider, begun));
+        }
+
         builder.AddYafJobs(_ => { });
         _host = builder.Build();
         _scope = _host.Services.CreateScope();
         return _scope.ServiceProvider.GetRequiredService<IJobScheduler>();
+    }
+
+    private sealed class RecordingScopeFactory(IServiceProvider scope, List<(IServiceProvider, ExecutionContextSeed)> begun)
+        : IExecutionContextScopeFactory
+    {
+        public IDisposable Begin(ExecutionContextSeed seed)
+        {
+            begun.Add((scope, seed));
+            return new Ended();
+        }
+
+        private sealed class Ended : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
     }
 
     private sealed class RecordingUnitOfWork(InMemoryJobStore store, List<(IUnitOfWork, int)> committed) : IUnitOfWork
