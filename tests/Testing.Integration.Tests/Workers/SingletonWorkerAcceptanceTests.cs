@@ -135,7 +135,8 @@ public sealed class SingletonWorkerAcceptanceTests
             return app;
         }
 
-        // A host of the app in either mode. There is no pooler here, so the direct connection is the main one under another key.
+        // A host of the app in either mode, with the worker, which the app does not register itself. There is no pooler here, so the direct
+        // connection is the main one under another key.
         public WebApplicationFactory<Program> HostOf(bool direct, Action<IServiceCollection>? configure = null) => WithWebHostBuilder(builder =>
         {
             if (direct)
@@ -143,7 +144,11 @@ public sealed class SingletonWorkerAcceptanceTests
                 builder.UseSetting(DirectConnectionKey, _connectionString);
             }
 
-            builder.ConfigureTestServices(services => configure?.Invoke(services));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddYafSingletonWorker<CountingWorker>();
+                configure?.Invoke(services);
+            });
         });
 
         // Returns once all three have asked for the lock at the same time and one runs the worker.
