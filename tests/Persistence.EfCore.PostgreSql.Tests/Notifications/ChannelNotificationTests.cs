@@ -22,6 +22,9 @@ public sealed class ChannelNotificationTests(YafPostgreSqlFixture postgres) : IC
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
 
+    // How long a listener's signal is waited for when it must not come.
+    private static readonly TimeSpan s_quiet = TimeSpan.FromSeconds(1);
+
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TestClock _clock = new();
 
@@ -37,6 +40,8 @@ public sealed class ChannelNotificationTests(YafPostgreSqlFixture postgres) : IC
         await NotifyAsync(database, Second);
 
         await UntilAsync(() => second.Signals.Should().Be(1));
+        var stray = () => first.Signalled.WaitAsync(s_quiet, _ct);
+        await stray.Should().ThrowAsync<TimeoutException>();
         await NotifyAsync(database, First);
         await UntilAsync(() => first.Signals.Should().Be(1));
         second.Signals.Should().Be(1);
@@ -231,9 +236,13 @@ public sealed class ChannelNotificationTests(YafPostgreSqlFixture postgres) : IC
         : ChannelListener(services, $"yaf.{channel}-listener", "channels", database)
     {
         private readonly List<string> _failures = [];
+        private readonly TaskCompletionSource _signalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _signals;
 
         public int Signals => Volatile.Read(ref _signals);
+
+        // Completes at the first signal.
+        public Task Signalled => _signalled.Task;
 
         public IReadOnlyList<string> Failures
         {
@@ -248,7 +257,11 @@ public sealed class ChannelNotificationTests(YafPostgreSqlFixture postgres) : IC
 
         protected override bool Serves(IServiceProvider services) => true;
 
-        protected override Action LocalSignal(IServiceProvider services) => () => Interlocked.Increment(ref _signals);
+        protected override Action LocalSignal(IServiceProvider services) => () =>
+        {
+            Interlocked.Increment(ref _signals);
+            _signalled.TrySetResult();
+        };
 
         protected override TimeSpan PollInterval(IServiceProvider services) => s_pollInterval;
 

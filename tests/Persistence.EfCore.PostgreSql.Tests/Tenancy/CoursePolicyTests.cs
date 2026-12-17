@@ -10,8 +10,8 @@ namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
 // The migrations CourseRowLevelSecurity, LearnerProtection, CourseAuditTrail, CourseEventStores, CourseMessaging and CourseJobs put the
 // policy yaf_tenant on the tables of the test model, so the tests of this project run under row-level security as the runtime role (05 §4
-// item 2; plan 0018, T88). A month of a partitioned table carries no policy of its own and is not in the set, nor are yaf_security_events
-// and yaf_cron_occurrences, which are shared across tenants. yaf_jobs is shared too, and has the policy on tenant_id (plan 0032, T39).
+// item 2; plan 0018, T88). A month of a partitioned table carries no policy of its own and is not in the set, nor are yaf_security_events,
+// yaf_cron_occurrences and yaf_leases, which are shared across tenants. yaf_jobs is shared too, and has the policy on tenant_id (plan 0032, T39).
 [Trait("Category", "Docker")]
 public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
