@@ -121,12 +121,18 @@ public sealed class JobStorePortTests
     [Fact]
     public async Task Signal_WakesTheWaiterOfEveryQueue()
     {
+        // A waiting runner is woken by a work item on the thread pool, which a busy pool can hold past any bound (#1854); so the test checks
+        // the signal each queue keeps pending. A wait cancelled at once makes its queue known, as a runner's first wait does.
         var signal = new JobSignal();
+        var known = new CancellationToken(canceled: true);
+        signal.WaitAsync("default", known).IsCanceled.Should().BeTrue();
+        signal.WaitAsync("cron", known).IsCanceled.Should().BeTrue();
+
+        signal.Notify();
         var queued = signal.WaitAsync("default", Ct);
         var cron = signal.WaitAsync("cron", Ct);
 
-        signal.Notify();
-
+        new[] { queued, cron }.Should().OnlyContain(wait => wait.IsCompletedSuccessfully, "one Notify leaves a signal pending for every queue");
         await Task.WhenAll(queued, cron).WaitAsync(TimeSpan.FromSeconds(10), Ct);
     }
 }
