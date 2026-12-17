@@ -52,7 +52,8 @@ public sealed class CronStartupCheckTests : IDisposable
     {
         var start = () => StartAsync([], Job(Unscheduled, null));
 
-        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain($"Cron:Jobs:{Unscheduled}");
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Failures.Should().ContainSingle()
+            .Which.Should().Contain($"Cron:Jobs:{Unscheduled}");
     }
 
     [Fact]
@@ -127,6 +128,23 @@ public sealed class CronStartupCheckTests : IDisposable
         afterUnknownName.Jobs.Keys.Should().Equal(EveryMinute);
         afterUnknownName.Jobs[EveryMinute].Schedule.Should().Be(Hourly);
         afterBadExpression.Jobs[EveryMinute].Schedule.Should().Be(Hourly);
+    }
+
+    // A reload that leaves a cron job with neither a schedule nor Enabled: false is refused, as the start refuses it (owner's decision of
+    // 2026-12-16 on #1721; plan 0034, T22).
+    [Fact]
+    public async Task ReloadThatRemovesTheOnlySchedule_IsRejectedAndThePreviousScheduleStays()
+    {
+        await StartAsync([new($"Cron:Jobs:{Unscheduled}", Hourly)], Job(Unscheduled, null));
+        var configuration = (IConfigurationRoot)_host!.Services.GetRequiredService<IConfiguration>();
+
+        configuration[$"Cron:Jobs:{Unscheduled}"] = null;
+        configuration.Reload();
+        var afterReload = Monitor().CurrentValue;
+        var reloaded = () => _host.Services.GetRequiredService<IOptionsFactory<CronOptions>>().Create(Options.DefaultName);
+
+        afterReload.Jobs[Unscheduled].Schedule.Should().Be(Hourly);
+        reloaded.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain($"Cron:Jobs:{Unscheduled}");
     }
 
     // The seam of a package's own cron job (T55, T56): a CronJobRegistration service, triggered beside the cron job the builder's registry
