@@ -23,7 +23,18 @@ public abstract class CronContext
     /// </param>
     /// <param name="ct">Cancels the fan-out.</param>
     /// <returns>A task that completes when the delegate has run for every tenant.</returns>
-    /// <remarks>This is the only way application code reaches another tenant's context; the factory behind it is internal to the framework.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="tenants"/> holds the empty tenant id; no tenant has run.</exception>
+    /// <exception cref="AggregateException">
+    /// The delegate or the unit of work failed for one tenant or more. Each of them rolled back alone, and the other tenants ran and committed.
+    /// Each tenant that failed is logged with its id, the exception's type and the unit of work's error codes.
+    /// </exception>
+    /// <remarks>
+    /// <para>This is the only way application code reaches another tenant's context; the factory behind it is internal to the framework.</para>
+    /// <para>
+    /// A failure of the fan-out fails the cron job, which is then retried. The retry runs the delegate again for every tenant listed, those
+    /// that committed included, so the delegate must be idempotent per tenant.
+    /// </para>
+    /// </remarks>
     public abstract ValueTask ForEachTenantAsync(
         IReadOnlyCollection<TenantId> tenants,
         Func<TenantId, IJobScheduler, CancellationToken, ValueTask> schedule,
