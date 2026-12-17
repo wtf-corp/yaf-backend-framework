@@ -33,4 +33,6 @@ registrations.attendee.not_found | NotFound | The attendee was not found.
 registrations.register_attendee_validator.dietary_note_too_long | Validation | An attendee's dietary note has at most {MaxLength} characters.
 registrations.register_attendee_validator.family_name_too_long | Validation | An attendee's family name has at most {MaxLength} characters.
 registrations.register_attendee_validator.given_name_too_long | Validation | An attendee's given name has at most {MaxLength} characters.
+registrations.registration.not_found | NotFound | The registration was not found.
+registrations.registration.transition_not_allowed | Conflict | A registration in status {From} cannot take the trigger {Trigger}.
 registrations.session_summary.not_found | NotFound | The session was not found.
