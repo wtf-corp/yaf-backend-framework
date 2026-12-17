@@ -55,12 +55,12 @@ public sealed class JobRunnerFailureTests : IDisposable
         var row = Add("fail");
         await StartAsync();
         var failed = await SettledAsync(row, JobStatus.Pending, runs: 1);
+        var settledAt = _clock.Now;
 
-        _clock.Advance(s_poll);
+        await NextRunAsync(row, s_poll, runs: 2);
 
-        await UntilAsync(() => _runs.Count == 2);
         (failed.Job.Attempts, failed.Job.ClaimedBy).Should().Be((1, (string?)null));
-        failed.Job.NotBefore.Should().BeOnOrAfter(_clock.Now - s_poll).And.BeOnOrBefore(_clock.Now - s_poll + Backoff.Ceiling(1));
+        failed.Job.NotBefore.Should().BeOnOrAfter(settledAt).And.BeOnOrBefore(settledAt + Backoff.Ceiling(1));
         _runs.Select(run => run.Attempt).Should().Equal(1, 2);
     }
 
@@ -310,7 +310,22 @@ public sealed class JobRunnerFailureTests : IDisposable
         for (var run = 1; run < times; run++)
         {
             await SettledAsync(job, JobStatus.Pending, run).ConfigureAwait(false);
-            _clock.Advance(TimeSpan.FromMinutes(5));
+            await NextRunAsync(job, TimeSpan.FromMinutes(5), run + 1).ConfigureAwait(false);
+        }
+    }
+
+    // Moves the clock by the delay and waits until the handler ran so often. A claim taken while the run before has settled but not yet
+    // ended is kept and released once it has (plan 0034, T15), and the row then waits for the next poll, so the clock moves past one more.
+    private async Task NextRunAsync(StoredJob job, TimeSpan delay, int runs)
+    {
+        var claim = Stored(job).Job.ClaimNumber;
+        _clock.Advance(delay);
+        await UntilAsync(() => _runs.Count == runs || Stored(job) is { Status: JobStatus.Pending } row && row.Job.ClaimNumber > claim)
+            .ConfigureAwait(false);
+        if (_runs.Count < runs)
+        {
+            _clock.Advance(s_poll);
+            await UntilAsync(() => _runs.Count == runs).ConfigureAwait(false);
         }
     }
 
