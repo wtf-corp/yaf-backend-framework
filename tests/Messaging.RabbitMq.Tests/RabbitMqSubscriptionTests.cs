@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -34,6 +33,8 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
     private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IChannel? _channel;
 
+    // The retry waits with Task.Delay on TimeProvider.System, whose timer counts whole milliseconds of Environment.TickCount64 (plan 0034,
+    // research §1). Stopwatch is finer and can see such a wait end up to a millisecond early (#1721), so the wait is measured on the timer's clock.
     [Fact]
     public async Task Retry_DeliversAgainAfterTheRetryDelay_WithTheCountRaised()
     {
@@ -42,7 +43,7 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
         var deliveries = new ConcurrentQueue<(int Count, long At)>();
         Subscribe("retry", (message, _) =>
         {
-            deliveries.Enqueue((message.DeliveryCount, Stopwatch.GetTimestamp()));
+            deliveries.Enqueue((message.DeliveryCount, Environment.TickCount64));
             return ValueTask.FromResult(deliveries.Count == 1 ? Settlement.Retry : Settlement.Ack);
         }, retryDelay: delay);
 
@@ -51,7 +52,7 @@ public sealed class RabbitMqSubscriptionTests(YafRabbitMqFixture broker) : IClas
 
         var (first, second) = (deliveries.First(), deliveries.Last());
         (first.Count, second.Count).Should().Be((1, 2));
-        Stopwatch.GetElapsedTime(first.At, second.At).Should().BeGreaterThanOrEqualTo(delay);
+        TimeSpan.FromMilliseconds(second.At - first.At).Should().BeGreaterThanOrEqualTo(delay);
     }
 
     // The retry's wait and the delivery's time come from the host's clock (src/AGENTS.md; plan 0030 items 45, 48). The fake clock moves in steps
