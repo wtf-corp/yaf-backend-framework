@@ -192,11 +192,11 @@ Outside a test they refuse to run: `RunDueAsync` and `TriggerAsync` throw in the
 
 A job that a command delayed by an hour runs once the clock has moved:
 
-[!code-csharp[](../../tests/Testing.Integration.Tests/FactoryJobsTests.cs#L47-L61)]
+[!code-csharp[](../../tests/Testing.Integration.Tests/FactoryJobsTests.cs#factory-jobs)]
 
 A cron job, triggered by its name, schedules a job in each tenant that has notes:
 
-[!code-csharp[](../../tests/Testing.Integration.Tests/FactoryJobsTests.cs#L114-L127)]
+[!code-csharp[](../../tests/Testing.Integration.Tests/FactoryJobsTests.cs#factory-cron)]
 
 ### Waiting for background work
 
