@@ -1,11 +1,13 @@
 using IntegrationTestApp;
 using IntegrationTestApp.Authorization;
+using IntegrationTestApp.Workers;
 using YAF.Application;
 using YAF.Http;
 using YAF.Http.Authentication;
 using YAF.Http.MinimalApis;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Messaging;
+using YAF.Infrastructure.Workers;
 using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
@@ -40,13 +42,14 @@ builder.AddYafMessaging(messaging => messaging
     .AddHandlersFrom<Program>()
     .UseTransportFromConfiguration());
 
-// Background work in the app's context: the job runners and the cron trigger, the state of process managers, and the lease row as the lock
-// of singleton workers (plan 0032, T58).
+// Background work in the app's context: the job runners and the cron trigger, the state of process managers, and a singleton worker with
+// the lease row as its lock (plan 0032, T58 and T63).
 builder.AddYafJobs(jobs => jobs
     .UseJobs<TestAppContext>()
     .UseProcessState<TestAppContext>()
     .AddHandlersFrom<Program>());
 builder.Services.AddYafLeaseLock<TestAppContext>();
+builder.Services.AddYafSingletonWorker<CountingWorker>();
 builder.AddYafHttp(http => http.AddAuthentication());
 
 var app = builder.Build();
