@@ -52,7 +52,7 @@ internal static class JobsRegistration
         // A factory, so that a host without AddYafApplication, and so without a dispatcher, still passes validation on build.
         services.AddScoped(provider => ActivatorUtilities.CreateInstance<ProcessSendJobHandler>(provider));
         services.AddSingleton<IStartupCheck>(provider => new ProcessTimeoutStartupCheck(provider.GetRequiredService<ProcessRegistry>()));
-        services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider));
+        services.AddSingleton<IStartupCheck>(provider => new JobRegistryStartupCheck(provider, MigratorHost.IsMigrator(services)));
         JobsOptionsRegistration.Add(services);
         services.AddSingleton<IValidateOptions<CronOptions>>(provider => new CronConfigurationValidator(provider, MigratorHost.IsMigrator(services)));
         services.AddSingleton<IStartupCheck>(provider => new CronStartupCheck(provider, MigratorHost.IsMigrator(services)));
@@ -109,21 +109,46 @@ internal static class JobsRegistration
 }
 
 // Builds the registry when the host starts: nothing else resolves it before the first job, so without this check a JobHandlerRegistration
-// service it refuses would not stop the start as an assembly's job does (10 §1, fail at startup).
-file sealed class JobRegistryStartupCheck(IServiceProvider provider) : IStartupCheck
+// service it refuses would not stop the start as an assembly's job does (10 §1, fail at startup). A classified job of such a service needs
+// the messaging ring as well (07 §1, #1712 F1): RequireKeyRing sees only the assemblies' jobs, and the key ring check covers those, so here
+// the ring must have a current key when messaging is not a required purpose. A migrator never encrypts and needs no ring.
+file sealed class JobRegistryStartupCheck(IServiceProvider provider, bool migrator) : IStartupCheck
 {
+    private const string KeysKey = $"Encryption:Keys:{KeyPurposes.Messaging}";
+
     public string Name => "jobs-registry";
 
     public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct)
     {
+        JobRegistry registry;
         try
         {
-            provider.GetRequiredService<JobRegistry>();
-            return ValueTask.FromResult(StartupCheckResult.Ok());
+            registry = provider.GetRequiredService<JobRegistry>();
         }
         catch (InvalidOperationException exception)
         {
             return ValueTask.FromResult(StartupCheckResult.Failed(exception.Message));
+        }
+
+        return ValueTask.FromResult(
+            migrator || provider.GetYafKeyPurposes().Contains(KeyPurposes.Messaging)
+                || registry.Jobs.FirstOrDefault(entry => entry.IsClassified) is not { } classified || HasMessagingKey()
+            ? StartupCheckResult.Ok()
+            : StartupCheckResult.Failed($"Job {classified.Name} ({classified.Type.FullName}) has personal data, so its payload is encrypted under "
+                + $"the key ring of purpose {KeyPurposes.Messaging}, which has no current key: add a 256-bit key to {KeysKey}, set "
+                + $"Encryption:Current:{KeyPurposes.Messaging} to its id and call AddYafEncryption.", KeysKey));
+    }
+
+    private bool HasMessagingKey()
+    {
+        using var scope = provider.CreateScope();
+        try
+        {
+            return scope.ServiceProvider.GetService<IKeyRing>()?.CurrentKeyId(KeyPurposes.Messaging) is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 }
