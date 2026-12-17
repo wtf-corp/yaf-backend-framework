@@ -257,13 +257,14 @@ public sealed class JobRunnerTests : IDisposable
         Logs().Should().NotContain(r => r.Message.Contains("attendee-0001", StringComparison.Ordinal) || r.Exception != null);
     }
 
-    // The gate of the standing scope outlives the loop until the last run has ended, so a handler that ends after the stop settles through it:
-    // its claim was released, so its outcome is dropped, logged as a warning, and nothing is logged as an error (#1716 F4).
+    // The standing scope, its elevation and its gate outlive the loop until the last run has ended, so a handler that ends after the stop
+    // settles through them: its claim was released, so its outcome is dropped, logged as a warning, and nothing is logged as an error (#1716
+    // F4). The store is scoped, as the EF store is, and refuses a write once its scope is disposed or outside the elevation.
     [Fact]
     public async Task HandlerThatOutlivesTheShutdownTimeout_SettlesWithoutAnErrorLog()
     {
         var row = Add("default", "late");
-        await StartAsync();
+        await StartAsync(scopedStore: true);
         await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
 
         await StopAfterTheShutdownTimeoutAsync();
@@ -387,9 +388,10 @@ public sealed class JobRunnerTests : IDisposable
     }
 
     // A host with AddYafApplication, AddYafJobs with the probe job, the test's clock, recorder and heartbeat registry (or the one given), the
-    // options as configure changes them, and the in-memory store seen through the watch unless withStore is false.
+    // options as configure changes them, and the in-memory store seen through the watch unless withStore is false, one per scope if
+    // scopedStore is true.
     private async Task StartAsync(bool migrator = false, bool withStore = true, Action<JobsOptions>? configure = null,
-                                  IHeartbeatRegistry? heartbeats = null)
+                                  IHeartbeatRegistry? heartbeats = null, bool scopedStore = false)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Logging.AddFakeLogging();
@@ -404,8 +406,10 @@ public sealed class JobRunnerTests : IDisposable
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         if (withStore)
         {
-            builder.Services.AddSingleton<IJobStore>(new WatchedStore(_store, _watch))
-                .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider));
+            _ = scopedStore
+                ? builder.Services.AddScoped<IJobStore>(provider => new WatchedStore(_store, _watch, provider.GetRequiredService<ITenantScope>()))
+                : builder.Services.AddSingleton<IJobStore>(_ => new WatchedStore(_store, _watch));
+            builder.Services.AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider));
         }
 
         builder.AddYafJobs(_ => { });
@@ -541,8 +545,13 @@ public sealed class JobRunnerTests : IDisposable
     }
 
     // The in-memory store, with each claim recorded by the watch first.
-    private sealed class WatchedStore(InMemoryJobStore inner, Watch watch) : IJobStore
+    // Given the scope's tenant scope, it is registered scoped and refuses to record a failure once disposed or outside an elevation.
+    private sealed class WatchedStore(InMemoryJobStore inner, Watch watch, ITenantScope? tenants = null) : IJobStore, IDisposable
     {
+        private bool _disposed;
+
+        public void Dispose() => _disposed = true;
+
         public bool TryAdd(StoredJob job) => inner.TryAdd(job);
 
         public ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct)
@@ -556,8 +565,13 @@ public sealed class JobRunnerTests : IDisposable
         public ValueTask<bool> CompleteAsync(StoredJob job, CancellationToken ct) => inner.CompleteAsync(job, ct);
 
         public ValueTask<bool> RecordFailureAsync(StoredJob job, JobStatus status, int attempts, DateTimeOffset notBefore, string lastError,
-                                                  CancellationToken ct) =>
-            inner.RecordFailureAsync(job, status, attempts, notBefore, lastError, ct);
+                                                  CancellationToken ct)
+        {
+            ObjectDisposedException.ThrowIf(tenants is not null && _disposed, this);
+            return tenants is { IsCrossTenant: false }
+                ? throw new InvalidOperationException("A failure is recorded outside the runner's elevation.")
+                : inner.RecordFailureAsync(job, status, attempts, notBefore, lastError, ct);
+        }
 
         public ValueTask<bool> RescheduleAsync(StoredJob job, DateTimeOffset notBefore, CancellationToken ct) => inner.RescheduleAsync(job, notBefore, ct);
 

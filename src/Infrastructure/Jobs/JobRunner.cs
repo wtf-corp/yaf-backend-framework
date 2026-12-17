@@ -27,8 +27,8 @@ namespace YAF.Infrastructure.Jobs;
 // running handlers until the host's shutdown timeout ends, then cancels them and releases the claims it still holds (T24), waiting for the
 // release at most Jobs:ClaimDuration, after which a claim not released expires anyway; a release that gives up or fails is logged by type
 // (plan 0034, T17). Each outcome is settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the
-// claim, the settling and the release are the standing scope's writes, so they go through one gate, which outlives the loop until the last
-// run has ended, so a handler that outlived the shutdown timeout still settles (T17). A settling or a park whose store fails is logged by
+// claim, the settling and the release are the standing scope's writes, so they go through one gate; the gate, the standing scope and its
+// elevation outlive the loop until the last run has ended, so a handler that outlived the shutdown timeout still settles (T17). A settling or a park whose store fails is logged by
 // type, and the job's claim expires; a park that fails does not keep the rest of its batch from starting (plan 0034, T16).
 // Beside its claims, each runner measures its queue for yaf.jobs.pending and yaf.jobs.lag once every poll interval, also while every slot
 // stays taken (T26), and records it for readiness (T27); a failed measurement is logged by type and the next interval measures again. While
@@ -127,20 +127,33 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
 
     private async Task RunAsync(string queue, string holder, JobsTelemetry telemetry, CancellationToken handlers, CancellationToken stoppingToken)
     {
+        // The scope and its elevation end once the last run has ended, also one that outlived the shutdown timeout and settles through them,
+        // without holding the stop for it.
+        var scope = services.CreateAsyncScope();
+        IAsyncDisposable? elevation = null;
+        var runs = Task.CompletedTask;
         try
         {
-            var scope = services.CreateAsyncScope();
-            await using (scope.ConfigureAwait(false))
+            try
             {
                 var seed = new ExecutionContextSeed(null, Principal.System(Origin), null, CorrelationId.New(), Origin);
                 using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
                 {
-                    var elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, stoppingToken)
+                    elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, stoppingToken)
                         .ConfigureAwait(false);
-                    await using (elevation.ConfigureAwait(false))
-                    {
-                        await LoopAsync(scope.ServiceProvider, queue, holder, telemetry, handlers, stoppingToken).ConfigureAwait(false);
-                    }
+                    await LoopAsync(scope.ServiceProvider, queue, holder, telemetry, ended => runs = ended, handlers, stoppingToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                if (runs.IsCompleted)
+                {
+                    await EndAsync(scope, elevation).ConfigureAwait(false);
+                }
+                else
+                {
+                    _ = EndLaterAsync();
                 }
             }
         }
@@ -152,13 +165,42 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                 Log.Failed(services.GetRequiredService<ILogger<JobRunner>>(), queue, exception.GetType().ToString(), Stopped);
             }
         }
+
+        async Task EndLaterAsync()
+        {
+            try
+            {
+                await runs.ConfigureAwait(false);
+                await EndAsync(scope, elevation).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Log.Failed(services.GetRequiredService<ILogger<JobRunner>>(), queue, exception.GetType().ToString(), Stopped);
+            }
+        }
+    }
+
+    private static async Task EndAsync(AsyncServiceScope scope, IAsyncDisposable? elevation)
+    {
+        try
+        {
+            if (elevation is not null)
+            {
+                await elevation.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await scope.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private TaskCompletionSource<Cycle> Ready(string queue) =>
         _cycles.GetOrAdd(queue, static _ => new TaskCompletionSource<Cycle>(TaskCreationOptions.RunContinuationsAsynchronously));
 
-    private async Task LoopAsync(IServiceProvider scope, string queue, string holder, JobsTelemetry telemetry, CancellationToken handlers,
-                                 CancellationToken stoppingToken)
+    // Hands ended a task that completes once the last run has ended, as the loop ends.
+    private async Task LoopAsync(IServiceProvider scope, string queue, string holder, JobsTelemetry telemetry, Action<Task> ended,
+                                 CancellationToken handlers, CancellationToken stoppingToken)
     {
         var options = scope.GetRequiredService<IOptions<JobsOptions>>().Value;
         var time = scope.GetRequiredService<TimeProvider>();
@@ -217,7 +259,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             {
                 await beating.CancelAsync().ConfigureAwait(false);
                 await beats.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                _ = DisposeTheGateAsync();
+                ended(DisposeTheGateAsync());
             }
         }
 
