@@ -10,8 +10,8 @@ namespace YAF.Persistence.EfCore.Workers;
 // The lease rows of yaf_leases as the distributed lock (07 §4; 05 §10; plan 0032, T53). Every handle is a holder of its own, so a second
 // attempt in one process is refused as one of another instance is. A statement changes a row only while it is the holder's or expired, by the
 // instance's clock. Each attempt runs in a scope, as the system principal, and a transaction of its own. A lease holds for 30 seconds from the
-// moment it was asked for, so the handle never relies on it longer than the row says, and is renewed every 10: two renewals may fail. The
-// statements are LINQ, so no provider's SQL is here. Registered as a singleton that takes no scoped service.
+// moment it was asked for, so the handle never relies on it longer than the row says, and is renewed every 10: it survives one failed renewal,
+// not two. The statements are LINQ, so no provider's SQL is here. Registered as a singleton that takes no scoped service.
 internal sealed class LeaseDistributedLock<TContext>(IServiceScopeFactory scopes, TimeProvider time) : IDistributedLock
     where TContext : YafDbContext
 {

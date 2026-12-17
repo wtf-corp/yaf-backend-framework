@@ -126,6 +126,28 @@ public sealed class LeaseLockTests(YafPostgreSqlFixture postgres) : IClassFixtur
     }
 
     [Fact]
+    public async Task RenewalThatFindsTheRowHeldByAnother_CancelsLostAtOnce()
+    {
+        var held = await TakeAsync(Instance(_clock));
+        await ScalarAsync($"UPDATE yaf_leases SET holder = 'other', expires_at = expires_at + interval '1 minute' WHERE name = '{_name}'");
+
+        _clock.Advance(s_renewal);
+
+        await LostBeforeTheExpiryAsync(held!);
+    }
+
+    [Fact]
+    public async Task RenewalThatFindsTheRowGone_CancelsLostAtOnce()
+    {
+        var held = await TakeAsync(Instance(_clock));
+        await ScalarAsync($"DELETE FROM yaf_leases WHERE name = '{_name}'");
+
+        _clock.Advance(s_renewal);
+
+        await LostBeforeTheExpiryAsync(held!);
+    }
+
+    [Fact]
     public async Task Dispose_ReleasesAtOnce()
     {
         var other = Instance(_clock);
@@ -188,6 +210,18 @@ public sealed class LeaseLockTests(YafPostgreSqlFixture postgres) : IClassFixtur
         await Eventually.Async(
             async () => (await ScalarAsync($"SELECT expires_at FROM yaf_leases WHERE name = '{_name}'").ConfigureAwait(true))
                 .Should().Be((_clock.Now + s_lease).UtcDateTime),
+            s_patience, _ct).ConfigureAwait(true);
+    }
+
+    // Waits for the handle's token while the clock of the lock stands one renewal into the lease, so only the failed renewal can cancel it.
+    private async Task LostBeforeTheExpiryAsync(IDistributedLockHandle held)
+    {
+        await Eventually.Async(
+            () =>
+            {
+                held.Lost.IsCancellationRequested.Should().BeTrue();
+                return Task.CompletedTask;
+            },
             s_patience, _ct).ConfigureAwait(true);
     }
 
