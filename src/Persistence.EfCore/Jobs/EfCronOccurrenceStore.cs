@@ -11,7 +11,8 @@ namespace YAF.Persistence.EfCore.Jobs;
 /// Records the occurrences of cron jobs in <c>yaf_cron_occurrences</c> (<c>07</c> §3; plan 0032, T47). A triggered occurrence is written
 /// together with its <c>yaf_jobs</c> row, by the provider's <see cref="IJobStatements.TryInsert"/>, in one transaction of the store's own: the
 /// occurrence goes first, so of the instances that trigger it the first to commit wins, and a loser is told by the unique violation of the
-/// key (SQL state <c>23505</c>, as <c>EfInboxStore</c> reads it), its transaction rolled back with nothing written. The job row has no tenant,
+/// key (SQL state <c>23505</c>, as <c>EfInboxStore</c> reads it), its transaction rolled back with nothing written. A job row whose deduplication key an open job holds is not written, and the
+/// occurrence then keeps no job id. The job row has no tenant,
 /// so triggering needs an elevation; the store checks that itself, since with row-level security off its check is the one layer left (plan
 /// 0032, "What isolates yaf_jobs"). The occurrences hold names and instants and no tenant's data.
 /// </summary>
@@ -54,7 +55,7 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
         };
         return await WriteAsync(
             [occurrence],
-            () => statements.TryInsert(new JobRow
+            token => statements.TryInsert(new JobRow
             {
                 Id = job.Id.Value,
                 Name = job.Name,
@@ -70,7 +71,9 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
                 DeduplicationKey = job.DeduplicationKey,
                 CreatedAt = job.CreatedAt,
                 Status = "pending",
-            }),
+            })
+                ? Task.CompletedTask
+                : Recorded(occurrence).ExecuteUpdateAsync(setters => setters.SetProperty(row => row.JobId, (Guid?)null), token),
             ct).ConfigureAwait(false);
     }
 
@@ -121,7 +124,7 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
 
     // Inserts the occurrences and runs the further write in one transaction of the store's own. Returns false, with the transaction rolled
     // back, when an occurrence is already recorded.
-    private Task<bool> WriteAsync(CronOccurrenceRow[] rows, Action? then, CancellationToken ct)
+    private Task<bool> WriteAsync(CronOccurrenceRow[] rows, Func<CancellationToken, Task>? then, CancellationToken ct)
         => InTransactionAsync(
             async (transaction, token) =>
             {
@@ -143,8 +146,13 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
                     }
                 }
 
-                // A job row whose deduplication key an open job holds is not written: that job is the occurrence's work.
-                then?.Invoke();
+                // A job row whose deduplication key an open job holds is not written: that job is the occurrence's work, and the occurrence
+                // keeps no job id.
+                if (then is not null)
+                {
+                    await then(token).ConfigureAwait(false);
+                }
+
                 await transaction.CommitAsync(token).ConfigureAwait(false);
                 return true;
             },
@@ -162,6 +170,10 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
                 }
             },
             ct);
+
+    // The occurrence just written, by its key.
+    private IQueryable<CronOccurrenceRow> Recorded(CronOccurrenceRow occurrence)
+        => db.Set<CronOccurrenceRow>().Where(row => row.JobName == occurrence.JobName && row.ScheduledFor == occurrence.ScheduledFor);
 
     // The initiator is written <kind>:<id>, as EfJobStore writes it.
     private static string Kind(PrincipalKind kind) => kind switch

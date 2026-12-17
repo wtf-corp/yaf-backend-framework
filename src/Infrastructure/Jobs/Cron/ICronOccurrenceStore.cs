@@ -12,12 +12,14 @@ public interface ICronOccurrenceStore
     ValueTask<DateTimeOffset?> LastAsync(string jobName, CancellationToken ct);
 
     /// <summary>Records the occurrence as triggered together with its job row, in one transaction of the store's own; the occurrence's key
-    /// picks one winner among instances, and the loser writes nothing.</summary>
+    /// picks one winner among instances, and the loser writes nothing. When a pending or running job holds the job row's deduplication key,
+    /// the job row is not written: that job is the occurrence's work, and the occurrence is recorded as triggered without a job id.</summary>
     /// <param name="jobName">The cron job's name.</param>
     /// <param name="scheduledFor">The occurrence.</param>
     /// <param name="job">The job row of queue <c>cron</c>, without a tenant.</param>
     /// <param name="ct">Cancels the write.</param>
-    /// <returns><see langword="false"/> when the occurrence was already recorded.</returns>
+    /// <returns><see langword="false"/> when the occurrence was already recorded; <see langword="true"/> when this call recorded it, also
+    /// without its job row.</returns>
     /// <exception cref="InvalidOperationException">The caller is not inside an elevation.</exception>
     ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct);
 

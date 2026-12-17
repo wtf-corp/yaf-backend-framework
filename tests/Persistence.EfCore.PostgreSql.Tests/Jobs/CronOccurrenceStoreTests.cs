@@ -64,6 +64,21 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
     }
 
     [Fact]
+    public async Task OccurrenceWhoseJobAnOpenJobAlreadyHolds_IsTriggeredWithoutAJobId()
+    {
+        var open = NewJob() with { DeduplicationKey = "close" };
+        await TriggerAsync(s_at, open);
+
+        var triggered = await ElevatedAsync(scope => scope.Get<ICronOccurrenceStore>()
+            .TryTriggerAsync(Job, s_at.AddMinutes(15), NewJob() with { DeduplicationKey = "close" }, _ct).AsTask());
+
+        triggered.Should().BeTrue();
+        (await JobsAsync()).Select(row => row.Id).Should().Equal(open.Id.Value);
+        (await OccurrencesAsync()).Select(row => (row.ScheduledFor, row.Status, row.JobId)).Should().Equal(
+            (s_at, "triggered", open.Id.Value), (s_at.AddMinutes(15), "triggered", null));
+    }
+
+    [Fact]
     public async Task Skipped_IsRecordedWithoutAJob()
     {
         await SkipAsync(s_at, s_at.AddMinutes(15));
@@ -184,8 +199,9 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
     public async Task Trigger_WithoutElevation_Fails()
     {
         using var scope = await OpenAsync(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+        var store = scope.Get<ICronOccurrenceStore>();
 
-        var trigger = async () => await scope.Get<ICronOccurrenceStore>().TryTriggerAsync(Job, s_at, NewJob(), _ct).ConfigureAwait(true);
+        var trigger = async () => await store.TryTriggerAsync(Job, s_at, NewJob(), _ct).ConfigureAwait(true);
 
         await trigger.Should().ThrowAsync<InvalidOperationException>();
         (await OccurrencesAsync()).Should().BeEmpty();
@@ -207,7 +223,9 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
         }
 
         using var scope = await OpenAsync(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
-        var trigger = async () => await scope.Get<ICronOccurrenceStore>().TryTriggerAsync(Job, s_at, NewJob(), _ct).ConfigureAwait(true);
+        var store = scope.Get<ICronOccurrenceStore>();
+
+        var trigger = async () => await store.TryTriggerAsync(Job, s_at, NewJob(), _ct).ConfigureAwait(true);
 
         await trigger.Should().ThrowAsync<InvalidOperationException>();
         (await OccurrencesAsync()).Should().BeEmpty();
