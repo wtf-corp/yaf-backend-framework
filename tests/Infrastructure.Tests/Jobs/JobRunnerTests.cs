@@ -259,7 +259,8 @@ public sealed class JobRunnerTests : IDisposable
 
     // The standing scope, its elevation and its gate outlive the loop until the last run has ended, so a handler that ends after the stop
     // settles through them: its claim was released, so its outcome is dropped, logged as a warning, and nothing is logged as an error (#1716
-    // F4). The store is scoped, as the EF store is, and refuses a write once its scope is disposed or outside the elevation.
+    // F4). The store is scoped, as the EF store is, and refuses a write once its scope is disposed or outside the elevation; the recorder
+    // reads the scope's execution context, so the elevation ends while it is set.
     [Fact]
     public async Task HandlerThatOutlivesTheShutdownTimeout_SettlesWithoutAnErrorLog()
     {
@@ -271,6 +272,8 @@ public sealed class JobRunnerTests : IDisposable
         _watch.Late.SetResult();
 
         await UntilAsync(() => Logs().Any(r => r.Level == LogLevel.Error || r.Message.Contains("is dropped", StringComparison.Ordinal)));
+        await _watch.UntilAsync(watch => watch.Events.Count(e => e is { Type: SecurityEventTypes.ElevationEnded, Reason: "job-runner" }) == 3, Ct);
+        _watch.Events.Where(e => e.Type == SecurityEventTypes.ElevationEnded).Should().OnlyContain(e => e.Origin != null);
         Logs().Should().NotContain(r => r.Level >= LogLevel.Error);
         var dropped = Logs().Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.JobRunnerFailed).Subject;
         (dropped.Level, dropped.GetStructuredStateValue("JobId")).Should().Be((LogLevel.Warning, row.Id.ToString()));
@@ -408,6 +411,7 @@ public sealed class JobRunnerTests : IDisposable
         {
             _ = scopedStore
                 ? builder.Services.AddScoped<IJobStore>(provider => new WatchedStore(_store, _watch, provider.GetRequiredService<ITenantScope>()))
+                    .AddScoped<ISecurityEventRecorder>(provider => new InContext(_watch, provider.GetRequiredService<IExecutionContextAccessor>()))
                 : builder.Services.AddSingleton<IJobStore>(_ => new WatchedStore(_store, _watch));
             builder.Services.AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider));
         }
@@ -459,15 +463,15 @@ public sealed class JobRunnerTests : IDisposable
 
         public void Ran(Run run) => Change(() => _runs.Add(run));
 
-        // From now on a release of claims never returns, whatever its token.
+        // From now on a release of claims does not return until its token is cancelled.
         public void HangReleases() => Change(() => _hangReleases = true);
 
-        // Records the release; a task that never completes once HangReleases was called, else null.
-        public Task? Released()
+        // Records the release; true once HangReleases was called.
+        public bool Released()
         {
             var hang = false;
             Change(() => (_releases, hang) = (_releases + 1, _hangReleases));
-            return hang ? new TaskCompletionSource().Task : null;
+            return hang;
         }
 
         // Records the claim and its token; throws the failure set for its queue once.
@@ -579,11 +583,17 @@ public sealed class JobRunnerTests : IDisposable
             inner.ExtendClaimsAsync(jobs, duration, ct);
 
         public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) =>
-            watch.Released() is { } hang ? new ValueTask(hang) : inner.ReleaseClaimsAsync(jobs, ct);
+            watch.Released() ? new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, ct)) : inner.ReleaseClaimsAsync(jobs, ct);
 
         public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => inner.MeasureAsync(queue, ct);
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
+    }
+
+    // The recorder as the scope's writer is: the event takes the origin of the scope's execution context, which must be set.
+    private sealed class InContext(Watch watch, IExecutionContextAccessor accessor) : ISecurityEventRecorder
+    {
+        public void Record(SecurityEvent securityEvent) => watch.Record(securityEvent with { Origin = accessor.Current.Origin });
     }
 
     // Generic, so that the generated registry of this assembly does not list it. It records the context it ran in and whether its scope is

@@ -127,9 +127,11 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
 
     private async Task RunAsync(string queue, string holder, JobsTelemetry telemetry, CancellationToken handlers, CancellationToken stoppingToken)
     {
-        // The scope and its elevation end once the last run has ended, also one that outlived the shutdown timeout and settles through them,
-        // without holding the stop for it.
+        // The scope, its execution context and its elevation end once the last run has ended, also one that outlived the shutdown timeout
+        // and settles through them, without holding the stop for it.
+        var logger = services.GetRequiredService<ILogger<JobRunner>>();
         var scope = services.CreateAsyncScope();
+        IDisposable? context = null;
         IAsyncDisposable? elevation = null;
         var runs = Task.CompletedTask;
         try
@@ -137,19 +139,17 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             try
             {
                 var seed = new ExecutionContextSeed(null, Principal.System(Origin), null, CorrelationId.New(), Origin);
-                using (scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
-                {
-                    elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, stoppingToken)
-                        .ConfigureAwait(false);
-                    await LoopAsync(scope.ServiceProvider, queue, holder, telemetry, ended => runs = ended, handlers, stoppingToken)
-                        .ConfigureAwait(false);
-                }
+                context = scope.ServiceProvider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed);
+                elevation = await scope.ServiceProvider.GetRequiredService<ITenantElevation>().CrossTenantAsync(Origin, stoppingToken)
+                    .ConfigureAwait(false);
+                await LoopAsync(scope.ServiceProvider, queue, holder, telemetry, ended => runs = ended, handlers, stoppingToken)
+                    .ConfigureAwait(false);
             }
             finally
             {
                 if (runs.IsCompleted)
                 {
-                    await EndAsync(scope, elevation).ConfigureAwait(false);
+                    await EndAsync(scope, context, elevation).ConfigureAwait(false);
                 }
                 else
                 {
@@ -162,7 +162,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             // The host stops. Any other exception is logged here by its type, since the host would log its message.
             if (exception is not OperationCanceledException)
             {
-                Log.Failed(services.GetRequiredService<ILogger<JobRunner>>(), queue, exception.GetType().ToString(), Stopped);
+                Log.Failed(logger, queue, exception.GetType().ToString(), Stopped);
             }
         }
 
@@ -171,16 +171,17 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             try
             {
                 await runs.ConfigureAwait(false);
-                await EndAsync(scope, elevation).ConfigureAwait(false);
+                await EndAsync(scope, context, elevation).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                Log.Failed(services.GetRequiredService<ILogger<JobRunner>>(), queue, exception.GetType().ToString(), Stopped);
+                Log.Failed(logger, queue, exception.GetType().ToString(), Stopped);
             }
         }
     }
 
-    private static async Task EndAsync(AsyncServiceScope scope, IAsyncDisposable? elevation)
+    // The elevation ends while the execution context is set, so that its end is recorded with the runner's actor, as it began.
+    private static async Task EndAsync(AsyncServiceScope scope, IDisposable? context, IAsyncDisposable? elevation)
     {
         try
         {
@@ -191,6 +192,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
         finally
         {
+            context?.Dispose();
             await scope.DisposeAsync().ConfigureAwait(false);
         }
     }
@@ -332,13 +334,14 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
     }
 
-    // Cancelling ends the wait for the gate and for the store, also a store that does not heed the token.
+    // Cancelling ends the wait for the gate and the store's call; the gate is released only once that call has ended, so a store that does
+    // not heed the token holds the stop.
     private static async Task ReleaseAsync(IJobStore store, IReadOnlyCollection<StoredJob> jobs, SemaphoreSlim gate, CancellationToken ct)
     {
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await store.ReleaseClaimsAsync(jobs, ct).AsTask().WaitAsync(ct).ConfigureAwait(false);
+            await store.ReleaseClaimsAsync(jobs, ct).ConfigureAwait(false);
         }
         finally
         {
