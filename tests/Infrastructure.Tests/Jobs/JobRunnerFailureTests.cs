@@ -23,21 +23,27 @@ using YAF.Testing;
 namespace Infrastructure.Tests.Jobs;
 
 // 07 §1.1 (outcomes: failure, backoff, parking, Retry, Abandon; a lost claim is an attempt), §5 item 2; 09 §8 (jobs.parked); plan 0032,
-// "Outcomes", "Claims" and T25. Time is the test's clock and moves only when a test moves it, past the poll interval of 2 s, so each move
-// lets the runner claim once more.
+// "Outcomes", "Claims" and T25; plan 0034, T16 (a store that fails while it settles or parks). Time is the test's clock and moves only when a
+// test moves it, past the poll interval of 2 s, so each move lets the runner claim once more.
 public sealed class JobRunnerFailureTests : IDisposable
 {
     private const string Killed = "job-runner:default:killed";
     private static readonly TimeSpan s_poll = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan s_claimDuration = TimeSpan.FromMinutes(1);
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-000000000002"));
 
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
     private readonly ConcurrentQueue<SecurityEvent> _events = new();
     private readonly ConcurrentQueue<JobContext> _runs = new();
     private readonly InMemoryJobStore _store;
+    private readonly FaultyStore _faulty;
     private IHost? _host;
 
-    public JobRunnerFailureTests() => _store = new InMemoryJobStore(_clock.TimeProvider);
+    public JobRunnerFailureTests()
+    {
+        _store = new InMemoryJobStore(_clock.TimeProvider);
+        _faulty = new FaultyStore(_store);
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -211,6 +217,80 @@ public sealed class JobRunnerFailureTests : IDisposable
         (parked.Job.Attempts, parked.Job.ClaimNumber, parked.LastError).Should().Be((2, 3, "claim expired"));
     }
 
+    [Fact]
+    public async Task ParkThatThrows_StartsTheRestOfTheBatch()
+    {
+        var atLimit = Row("ok", maxAttempts: 1) with { Attempts = 1 };
+        _store.TryAdd(atLimit);
+        var second = Add("ok");
+        var third = Add("ok");
+        _faulty.Throw(FaultyStore.Park, times: 1);
+        await StartAsync();
+
+        await UntilAsync(() => _runs.Count == 2 && Stored(second).Status == JobStatus.Succeeded && Stored(third).Status == JobStatus.Succeeded);
+
+        Stored(atLimit).Status.Should().Be(JobStatus.Running);
+        ShouldBeLoggedByTypeOnly();
+    }
+
+    [Fact]
+    public async Task SettleThatThrows_IsLoggedByTypeAndTheClaimExpires()
+    {
+        var row = Add("retry");
+        _faulty.Throw(FaultyStore.Reschedule, times: 1);
+        await StartAsync();
+        await Runner().RunDueAsync(Ct);
+        ShouldBeLoggedByTypeOnly();
+        (Stored(row).Status, _runs.Count).Should().Be((JobStatus.Running, 1));
+
+        _clock.Advance(s_claimDuration + s_poll);
+        await Runner().RunDueAsync(Ct);
+
+        var retried = Stored(row);
+        (retried.Status, retried.Job.ClaimNumber).Should().Be((JobStatus.Pending, 2));
+        _runs.Select(run => run.Attempt).Should().Equal(1, 2);
+    }
+
+    // A job without a tenant is completed after its handler's unit of work committed (plan 0032, Q2): a crash between the two, here a
+    // completion that does not reach the store, leaves its claim to expire, and the job runs again.
+    [Fact]
+    public async Task JobWithoutATenantRunAgainAfterACrashBeforeItsCompletion_RunsTwice()
+    {
+        var row = Add("ok", tenant: false);
+        _faulty.Throw(FaultyStore.Complete, times: 1);
+        await StartAsync();
+        await Runner().RunDueAsync(Ct);
+
+        _clock.Advance(s_claimDuration + s_poll);
+        await Runner().RunDueAsync(Ct);
+
+        var completed = await SettledAsync(row, JobStatus.Succeeded, runs: 2);
+        (completed.Job.ClaimNumber, completed.CompletedAt).Should().Be((2, (DateTimeOffset?)_clock.Now));
+    }
+
+    // The runner of the cron queue faults at its start, while those of the default and maintenance queues run on.
+    [Fact]
+    public async Task RunnerThatFaults_FaultsTheServiceAtOnce()
+    {
+        await Record.ExceptionAsync(() => StartAsync(new FaultingRegistry(new HeartbeatRegistry(_clock.TimeProvider), "yaf.job-runner.cron")));
+
+        var execution = Runner().ExecuteTask!;
+
+        await execution.Awaiting(task => task.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage(FaultingRegistry.Message);
+    }
+
+    private JobRunner Runner() => _host!.Services.GetServices<IHostedService>().OfType<JobRunner>().Single();
+
+    // The store's failure is logged as 5017, with the exception's type and not its message, which holds a value (12 §2 rule 3).
+    private void ShouldBeLoggedByTypeOnly()
+    {
+        var record = Logs().Should().ContainSingle(r => r.Id.Id == TelemetryCatalog.JobRunnerFailed).Subject;
+        (record.Level, record.GetStructuredStateValue("ExceptionType"), record.GetStructuredStateValue("Then")).Should()
+            .Be((LogLevel.Error, typeof(InvalidOperationException).ToString(), "the job's claim expires and it is claimed again"));
+        Logs().Should().NotContain(r => r.Message.Contains(FaultyStore.Value, StringComparison.Ordinal) || r.Exception != null);
+    }
+
     private List<SecurityEvent> Parked() => [.. _events.Where(e => e.Type == SecurityEventTypes.JobsParked)];
 
     private IReadOnlyList<FakeLogRecord> Logs() => _host!.Services.GetFakeLogCollector().GetSnapshot();
@@ -274,14 +354,14 @@ public sealed class JobRunnerFailureTests : IDisposable
         };
     }
 
-    private async Task StartAsync()
+    private async Task StartAsync(IHeartbeatRegistry? heartbeats = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Logging.AddFakeLogging();
         builder.Services.AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new Recorder(_events))
-            .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
+            .AddSingleton(heartbeats ?? new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
-            .AddSingleton<IJobStore>(_store)
+            .AddSingleton<IJobStore>(_faulty)
             .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider))
             .AddSingleton(JobHandlerRegistration.Create<Probe, FailureProbe<Probe>>())
             .AddScoped(_ => new FailureProbe<Probe>(_runs))
@@ -289,6 +369,58 @@ public sealed class JobRunnerFailureTests : IDisposable
         builder.AddYafJobs(_ => { });
         _host = builder.Build();
         await _host.StartAsync(Ct).ConfigureAwait(false);
+    }
+
+    // The test's store, which throws, as often as a test asks, where it parks, reschedules or completes a job; the message holds a value.
+    private sealed class FaultyStore(InMemoryJobStore store) : IJobStore
+    {
+        public const string Park = "park";
+        public const string Reschedule = "reschedule";
+        public const string Complete = "complete";
+        public const string Value = "attendee-0001@example.test";
+
+        private readonly ConcurrentDictionary<string, int> _throws = new(StringComparer.Ordinal);
+
+        public void Throw(string call, int times) => _throws[call] = times;
+
+        public bool TryAdd(StoredJob job) => store.TryAdd(job);
+
+        public ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct) => store.ClaimAsync(claim, ct);
+
+        bool IJobStore.Complete(StoredJob job) => store.Complete(job);
+
+        public ValueTask<bool> CompleteAsync(StoredJob job, CancellationToken ct) => Throws(Complete) ?? store.CompleteAsync(job, ct);
+
+        public ValueTask<bool> RecordFailureAsync(StoredJob job, JobStatus status, int attempts, DateTimeOffset notBefore, string lastError,
+                                                  CancellationToken ct) =>
+            (status == JobStatus.Parked ? Throws(Park) : null) ?? store.RecordFailureAsync(job, status, attempts, notBefore, lastError, ct);
+
+        public ValueTask<bool> RescheduleAsync(StoredJob job, DateTimeOffset notBefore, CancellationToken ct) =>
+            Throws(Reschedule) ?? store.RescheduleAsync(job, notBefore, ct);
+
+        public ValueTask ExtendClaimsAsync(IReadOnlyCollection<StoredJob> jobs, TimeSpan duration, CancellationToken ct) =>
+            store.ExtendClaimsAsync(jobs, duration, ct);
+
+        public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) => store.ReleaseClaimsAsync(jobs, ct);
+
+        public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => store.MeasureAsync(queue, ct);
+
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => store.PurgeAsync(before, ct);
+
+        // Null while the call is not to throw.
+        private ValueTask<bool>? Throws(string call) =>
+            _throws.TryGetValue(call, out var left) && left > 0 && _throws.TryUpdate(call, left - 1, left)
+                ? throw new InvalidOperationException(Value)
+                : null;
+    }
+
+    // Refuses the heartbeat of one runner, so that the runner faults at its start.
+    private sealed class FaultingRegistry(IHeartbeatRegistry registry, string refused) : IHeartbeatRegistry
+    {
+        public const string Message = "The heartbeat of this runner is refused.";
+
+        public Heartbeat Register(string name, TimeSpan interval) =>
+            name == refused ? throw new InvalidOperationException(Message) : registry.Register(name, interval);
     }
 
     private sealed class Recorder(ConcurrentQueue<SecurityEvent> events) : ISecurityEventRecorder

@@ -26,7 +26,8 @@ namespace YAF.Infrastructure.Jobs;
 // since its message may hold a value of a row (12 §2 rule 3), and the next cycle claims again. At stop a runner claims no more, waits for its
 // running handlers until the host's shutdown timeout ends, then cancels them and releases the claims it still holds (T24). Each outcome is
 // settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the claim, the settling and the release
-// are the standing scope's writes, so they go through one gate. A settling whose store fails is logged by type, and the job's claim expires.
+// are the standing scope's writes, so they go through one gate. A settling or a park whose store fails is logged by type, and the job's claim
+// expires; a park that fails does not keep the rest of its batch from starting (plan 0034, T16).
 // Beside its claims, each runner measures its queue for yaf.jobs.pending and yaf.jobs.lag once every poll interval, also while every slot
 // stays taken (T26), and records it for readiness (T27); a failed measurement is logged by type and the next interval measures again. While
 // handlers run, also during the stop, ClaimHeartbeat extends their claims; the outcome of a run whose claim was lost all the same is logged and
@@ -351,7 +352,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                 {
                     if (job.Attempts >= job.MaxAttempts)
                     {
-                        await failures.ParkUnrunAsync(job).ConfigureAwait(false);
+                        await ParkAsync(job).ConfigureAwait(false);
                     }
                     else if (!running.KeepWhileItRuns(job))
                     {
@@ -364,6 +365,19 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             finally
             {
                 claiming.Release();
+            }
+        }
+
+        // Parks a job claimed at its limit; when the store fails, the job's claim expires and the next claim parks it, and the batch goes on.
+        private async Task ParkAsync(StoredJob job)
+        {
+            try
+            {
+                await failures.ParkUnrunAsync(job).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Log.Failed(logger, queue, exception.GetType().ToString(), Expires);
             }
         }
 
