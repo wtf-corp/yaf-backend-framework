@@ -45,12 +45,14 @@ public sealed class ProcessStorePortTests
         create.Should().Throw<ArgumentException>();
     }
 
-    [Fact]
-    public void With_AnUnknownStatus_Throws()
+    [Theory]
+    [InlineData(Data, "paused")]
+    [InlineData("", StoredProcess.Active)]
+    public void With_EmptyDataOrAnUnknownStatus_Throws(string data, string status)
     {
         var process = new StoredProcess(Type, Key, Data, StoredProcess.Active, Version: 0);
 
-        var change = () => process with { Status = "paused" };
+        var change = () => process with { Data = data, Status = status };
 
         change.Should().Throw<ArgumentException>();
     }

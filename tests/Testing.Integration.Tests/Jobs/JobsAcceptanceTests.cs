@@ -58,7 +58,7 @@ public sealed class JobsAcceptanceTests
         using var app = await StartAsync().ConfigureAwait(true);
         var tenant = app.NewTenant();
 
-        var (_, request) = await SendAsync(app, tenant, new ScheduleHandler.Command(new RecordRunLater(Held: false))).ConfigureAwait(true);
+        var (_, request) = await SendAsync(app, tenant, new ScheduleHandler.Command(new RecordRunLaterHandler.RecordRunLater(Held: false))).ConfigureAwait(true);
         await app.Jobs.RunDueAsync(Ct).ConfigureAwait(true);
 
         var run = app.Runs.All.Should().ContainSingle().Which;
@@ -90,7 +90,7 @@ public sealed class JobsAcceptanceTests
     public async Task TwoHosts_NeverRunOneJobAtTheSameTime()
     {
         using var app = await StartAsync().ConfigureAwait(true);
-        await SendAsync(app, app.NewTenant(), new ScheduleHandler.Command(new RecordRunLater(Held: true))).ConfigureAwait(true);
+        await SendAsync(app, app.NewTenant(), new ScheduleHandler.Command(new RecordRunLaterHandler.RecordRunLater(Held: true))).ConfigureAwait(true);
         await app.Runs.Started.WaitAsync(s_limit, Ct).ConfigureAwait(true);
         using var other = OtherHostOf(app);
         var jobs = JobsOperations.For(other.Services);
@@ -112,7 +112,7 @@ public sealed class JobsAcceptanceTests
     public async Task JobOfAStoppedHost_IsRunByTheOtherAfterTheClaimExpired()
     {
         using var app = await StartAsync().ConfigureAwait(true);
-        await SendAsync(app, app.NewTenant(), new ScheduleHandler.Command(new RecordRunLater(Held: true))).ConfigureAwait(true);
+        await SendAsync(app, app.NewTenant(), new ScheduleHandler.Command(new RecordRunLaterHandler.RecordRunLater(Held: true))).ConfigureAwait(true);
         await app.Runs.Started.WaitAsync(s_limit, Ct).ConfigureAwait(true);
         using var other = OtherHostOf(app);
         var jobs = JobsOperations.For(other.Services);
@@ -220,8 +220,7 @@ public sealed class JobsAcceptanceTests
                 .AddSingleton(new TestAppInputGuard.TextStore())
                 .AddYafApplication(app => app.AddHandlersFrom<JobsAcceptanceTests>())
                 .AddSingleton(Runs)
-                .AddScoped(provider => new RecordRunLaterHandler(provider, provider.GetRequiredService<IExecutionContextAccessor>()))
-                .AddSingleton(JobHandlerRegistration.Create<RecordRunLater, RecordRunLaterHandler>())
+                .AddSingleton(JobHandlerRegistration.Create<RecordRunLaterHandler.RecordRunLater, RecordRunLaterHandler>())
                 .AddSingleton(_ => new DatabaseConnection())
                 .ConfigureDbContext<TestAppContext>((provider, options) =>
                     options.AddInterceptors(provider.GetRequiredService<DatabaseConnection>())));
@@ -280,8 +279,9 @@ public sealed class JobsAcceptanceTests
     }
 
     // Records its run; the first one of a held job then runs until the test releases it or its host stops. Every factory that adds the handlers
-    // of this assembly registers this one and validates its constructor, and only the one above has JobRuns, so the run asks for it.
-    internal sealed class RecordRunLaterHandler(IServiceProvider services, IExecutionContextAccessor accessor) : IJobHandler<RecordRunLater>
+    // of this assembly registers this one and validates its constructor, and only the one above has JobRuns, so the run asks for it. Only the
+    // generated handler registry creates it, which CA1812 does not see; creating its nested job shows the analyzer that it is used.
+    internal sealed class RecordRunLaterHandler(IServiceProvider services, IExecutionContextAccessor accessor) : IJobHandler<RecordRunLaterHandler.RecordRunLater>
     {
         public async ValueTask<Result> HandleAsync(RecordRunLater job, JobContext context, CancellationToken ct)
         {
@@ -293,12 +293,12 @@ public sealed class JobsAcceptanceTests
 
             return Result.Success();
         }
+
+        [Job("tests.record-run-later")]
+        internal sealed record RecordRunLater(bool Held) : IJob;
     }
 }
 
-[Job("tests.record-run-later")]
-internal sealed record RecordRunLater(bool Held) : IJob;
-
 // The serializer metadata of the job of this file, which the scheduler and the runner read from the job type's assembly.
-[JsonSerializable(typeof(RecordRunLater))]
+[JsonSerializable(typeof(JobsAcceptanceTests.RecordRunLaterHandler.RecordRunLater))]
 internal sealed partial class JobsAcceptanceJsonContext : JsonSerializerContext;

@@ -274,6 +274,7 @@ public sealed class JobStoreSettleTests(YafPostgreSqlFixture postgres) : IClassF
     }
 
     [Fact]
+    [Control("S4")]
     public async Task WithoutThePolicy_CompleteDoesNotReachAnotherTenantsJob()
     {
         var another = await RunningAsync(NewJob(TenantId.New()));

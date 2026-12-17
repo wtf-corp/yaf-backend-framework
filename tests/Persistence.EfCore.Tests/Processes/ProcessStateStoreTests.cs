@@ -90,11 +90,12 @@ public sealed class ProcessStateStoreTests : IDisposable
     [Fact]
     public async Task Load_InALaterUnitOfWork_ReadsWhatAnotherCommitted()
     {
-        _locks.Add(Row(version: 3));
+        var row = Row(version: 3);
+        _locks.Add(row);
         var first = await BeginAsync();
         await _store.LoadForUpdateAsync(Type, Key, _ct);
         await first.CommitAsync(_ct);
-        _locks.Add(Row(version: 4));
+        row.Version = 4; // another unit of work saved the same row
         await BeginAsync();
 
         (await _store.LoadForUpdateAsync(Type, Key, _ct))!.Version.Should().Be(4);
