@@ -74,26 +74,30 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
             ct).ConfigureAwait(false);
     }
 
-    public async ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
+    public async ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(jobName);
         ArgumentNullException.ThrowIfNull(scheduledFor);
         var instants = scheduledFor.Select(instant => instant.ToUniversalTime()).Distinct().ToArray();
-        var recorded = await db.Set<CronOccurrenceRow>().AsNoTracking()
-            .Where(row => row.JobName == jobName && instants.Contains(row.ScheduledFor))
-            .Select(row => row.ScheduledFor)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
         var now = timeProvider.GetUtcNow();
-        CronOccurrenceRow[] rows = [.. instants.Except(recorded).Select(instant => new CronOccurrenceRow
-        {
-            JobName = jobName, ScheduledFor = instant, Status = "skipped", CreatedAt = now,
-        })];
 
-        // A unique violation means another instance, which read the same last occurrence, is recording the same ones: they stay its.
-        if (rows.Length > 0)
+        // A unique violation means another instance, which read the same last occurrence, recorded some of the same ones and committed: they
+        // stay its, and the rest are read again and written. Each round finds at least one more recorded, so the loop ends.
+        while (true)
         {
-            await WriteAsync(rows, then: null, ct).ConfigureAwait(false);
+            var recorded = await db.Set<CronOccurrenceRow>().AsNoTracking()
+                .Where(row => row.JobName == jobName && instants.Contains(row.ScheduledFor))
+                .Select(row => row.ScheduledFor)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            CronOccurrenceRow[] rows = [.. instants.Except(recorded).Select(instant => new CronOccurrenceRow
+            {
+                JobName = jobName, ScheduledFor = instant, Status = "skipped", CreatedAt = now,
+            })];
+            if (rows.Length == 0 || await WriteAsync(rows, then: null, ct).ConfigureAwait(false))
+            {
+                return rows.Length;
+            }
         }
     }
 

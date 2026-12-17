@@ -60,15 +60,11 @@ internal sealed class InMemoryCronOccurrenceStore(TimeProvider time) : ICronOccu
         return ValueTask.FromResult(won);
     }
 
-    public ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
+    public ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scheduledFor);
-        foreach (var instant in scheduledFor)
-        {
-            Record(jobName, instant, "skipped", time.GetUtcNow());
-        }
-
-        return ValueTask.CompletedTask;
+        var recorded = scheduledFor.Count(instant => TryRecord(jobName, instant, "skipped", time.GetUtcNow()));
+        return ValueTask.FromResult(recorded);
     }
 
     public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
@@ -84,19 +80,29 @@ internal sealed class InMemoryCronOccurrenceStore(TimeProvider time) : ICronOccu
     }
 
     // Records an occurrence unless one is recorded at the instant, as an earlier tick would have.
-    public void Record(string jobName, DateTimeOffset scheduledFor, string status, DateTimeOffset createdAt) => Change(() =>
-    {
-        if (!_occurrences.Any(occurrence => occurrence.JobName == jobName && occurrence.ScheduledFor == scheduledFor))
-        {
-            _occurrences.Add(new CronOccurrence(jobName, scheduledFor, status, null, createdAt));
-        }
-    });
+    public void Record(string jobName, DateTimeOffset scheduledFor, string status, DateTimeOffset createdAt)
+        => TryRecord(jobName, scheduledFor, status, createdAt);
 
     public Task UntilAsync(Func<InMemoryCronOccurrenceStore, bool> condition, CancellationToken ct)
     {
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Change(() => _waiters.Add((condition, reached)));
         return reached.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    // Records the occurrence unless one of the job at that instant is recorded; tells whether it did.
+    private bool TryRecord(string jobName, DateTimeOffset scheduledFor, string status, DateTimeOffset createdAt)
+    {
+        var recorded = false;
+        Change(() =>
+        {
+            if (!_occurrences.Any(occurrence => occurrence.JobName == jobName && occurrence.ScheduledFor == scheduledFor))
+            {
+                _occurrences.Add(new CronOccurrence(jobName, scheduledFor, status, null, createdAt));
+                recorded = true;
+            }
+        });
+        return recorded;
     }
 
     private T Read<T>(Func<T> read)

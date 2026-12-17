@@ -327,7 +327,7 @@ public sealed class ChainVerificationJobTests(YafPostgreSqlFixture postgres) : I
             return ValueTask.FromResult(true);
         }
 
-        public ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) => default;
+        public ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) => default;
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => ValueTask.FromResult(0);
     }

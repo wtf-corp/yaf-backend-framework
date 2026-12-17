@@ -270,7 +270,7 @@ public sealed class JobsTestHooksTests : IDisposable
         public async ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct) =>
             await _inner.TryTriggerAsync(jobName, scheduledFor, job, ct).ConfigureAwait(false) && jobs.TryAdd(job);
 
-        public ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
+        public ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
             _inner.RecordSkippedAsync(jobName, scheduledFor, ct);
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => _inner.PurgeAsync(before, ct);

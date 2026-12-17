@@ -90,6 +90,41 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
     }
 
     [Fact]
+    public async Task SkippedBatchWithOneRowAnotherWriterHolds_RecordsTheOthersAndCountsThem()
+    {
+        var other = new NpgsqlConnection((await DatabaseAsync()).MigratorConnectionString);
+        await using (other.ConfigureAwait(true))
+        {
+            await other.OpenAsync(_ct);
+            var transaction = await other.BeginTransactionAsync(_ct);
+            await using (transaction.ConfigureAwait(true))
+            {
+                var insert = new NpgsqlCommand(
+                    "INSERT INTO yaf_cron_occurrences (job_name, scheduled_for, status, created_at) VALUES ($1, $2, 'skipped', $3)", other, transaction)
+                {
+                    Parameters = { new() { Value = Job }, new() { Value = s_at.AddMinutes(15) }, new() { Value = _clock.Now } },
+                };
+                await using (insert.ConfigureAwait(true))
+                {
+                    await insert.ExecuteNonQueryAsync(_ct);
+                }
+
+                // The store reads before the other writer commits, and its insert waits for that commit on the key.
+                var recording = ElevatedAsync(scope => scope.Get<ICronOccurrenceStore>()
+                    .RecordSkippedAsync(Job, [s_at, s_at.AddMinutes(15), s_at.AddMinutes(30)], _ct).AsTask());
+                await Eventually.Async(
+                    async () => (await WaitingOnATransactionAsync().ConfigureAwait(true)).Should().Be(1L), TimeSpan.FromSeconds(30), _ct);
+                await transaction.CommitAsync(_ct);
+
+                (await recording.WaitAsync(TimeSpan.FromSeconds(30), _ct)).Should().Be(2);
+            }
+        }
+
+        (await OccurrencesAsync()).Select(row => (row.ScheduledFor, row.Status)).Should().Equal(
+            (s_at, "skipped"), (s_at.AddMinutes(15), "skipped"), (s_at.AddMinutes(30), "skipped"));
+    }
+
+    [Fact]
     public async Task Last_IsTheLatestRecordedInstantOfTheJob()
     {
         var before = await ElevatedAsync(scope => scope.Get<ICronOccurrenceStore>().LastAsync(Job, _ct).AsTask());
@@ -191,6 +226,25 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
             await scope.Get<ICronOccurrenceStore>().RecordSkippedAsync(Job, scheduledFor, _ct).ConfigureAwait(true);
             return true;
         }).ConfigureAwait(true);
+
+    // The number of locks on a transaction id that a session of the test's database waits for. Read on a connection of its own: a transaction
+    // reads pg_stat_activity once and keeps what it read.
+    private async Task<long> WaitingOnATransactionAsync()
+    {
+        var connection = new NpgsqlConnection((await DatabaseAsync().ConfigureAwait(true)).MigratorConnectionString);
+        await using var _ = connection.ConfigureAwait(true);
+        await connection.OpenAsync(_ct).ConfigureAwait(true);
+        var count = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid)
+            WHERE NOT granted AND locktype = 'transactionid' AND datname = current_database()
+            """,
+            connection);
+        await using (count.ConfigureAwait(true))
+        {
+            return (long)(await count.ExecuteScalarAsync(_ct).ConfigureAwait(true))!;
+        }
+    }
 
     private Task<int> PurgeAsync(DateTimeOffset before)
         => ElevatedAsync(scope => scope.Get<ICronOccurrenceStore>().PurgeAsync(before, _ct).AsTask());

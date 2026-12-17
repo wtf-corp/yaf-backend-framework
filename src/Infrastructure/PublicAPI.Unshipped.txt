@@ -256,7 +256,7 @@ YAF.Infrastructure.Jobs.Cron.CronOptions.TimeZone.set -> void
 YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore
 YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.LastAsync(string! jobName, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.DateTimeOffset?>
 YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.PurgeAsync(System.DateTimeOffset before, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<int>
-YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.RecordSkippedAsync(string! jobName, System.Collections.Generic.IReadOnlyCollection<System.DateTimeOffset>! scheduledFor, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.RecordSkippedAsync(string! jobName, System.Collections.Generic.IReadOnlyCollection<System.DateTimeOffset>! scheduledFor, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<int>
 YAF.Infrastructure.Jobs.Cron.ICronOccurrenceStore.TryTriggerAsync(string! jobName, System.DateTimeOffset scheduledFor, YAF.Infrastructure.Jobs.StoredJob! job, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<bool>
 YAF.Infrastructure.Jobs.JobQueueOptions
 YAF.Infrastructure.Jobs.JobQueueOptions.JobQueueOptions() -> void

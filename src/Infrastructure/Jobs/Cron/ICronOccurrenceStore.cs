@@ -21,11 +21,13 @@ public interface ICronOccurrenceStore
     /// <exception cref="InvalidOperationException">The caller is not inside an elevation.</exception>
     ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct);
 
-    /// <summary>Records occurrences as skipped, without a job; one already recorded stays as it is.</summary>
+    /// <summary>Records occurrences as skipped, without a job; one already recorded stays as it is, also one another instance records
+    /// while this call writes.</summary>
     /// <param name="jobName">The cron job's name.</param>
     /// <param name="scheduledFor">The occurrences.</param>
     /// <param name="ct">Cancels the write.</param>
-    ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct);
+    /// <returns>The number of occurrences this call recorded, which leaves out those already recorded.</returns>
+    ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct);
 
     /// <summary>Removes the occurrences recorded before the instant except the latest of each job, whatever its age, which the catch-up
     /// rule reads.</summary>
