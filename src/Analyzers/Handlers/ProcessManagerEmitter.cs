@@ -36,18 +36,28 @@ internal static class ProcessManagerEmitter
     /// <summary>Whether <paramref name="type"/> starts with, handles or times out on any message, so that it can run at all.</summary>
     public static bool HasHandlers(INamedTypeSymbol type) => type.AllInterfaces.Any(contract => Role(contract) is not null);
 
-    /// <summary>The entry of the process manager and one per message or timeout type it implements a handler interface for.</summary>
-    public static IEnumerable<Entry> Entries(INamedTypeSymbol type, string name, string state, string? consumer, SymbolDisplayFormat format)
+    /// <summary>
+    /// The entry of the process manager and one per message or timeout type it implements a handler interface for; or, when a message or
+    /// timeout type cannot be named by the registry, or a message is both started on and handled, only one refusal per such message, which
+    /// names it and the process manager, so that the registry neither lists nor adapts a process manager it cannot emit.
+    /// </summary>
+    public static IEnumerable<Entry> Entries(INamedTypeSymbol type, string name, string state, string? consumer, SymbolDisplayFormat format, Compilation compilation)
     {
-        yield return new Entry(Kind.Process, name, state, consumer ?? "process:" + type.ToDisplayString(), 0);
-        foreach (var contract in type.AllInterfaces)
+        var roles = type.AllInterfaces.Where(contract => Role(contract) is not null)
+            .Select(contract => (Kind: Role(contract)!.Value, Message: contract.TypeArguments[0])).ToList();
+        var refusals = roles.Where(role => !RegistryNaming.CanNameAll([role.Message], compilation))
+            .Select(role => new Entry(Kind.UnnamedProcessMessage, Refused(type, role.Message), string.Empty, null, 0))
+            .Concat(roles.Where(role => role.Kind == Kind.ProcessMessage
+                    && roles.Any(start => start.Kind == Kind.ProcessStart && SymbolEqualityComparer.Default.Equals(start.Message, role.Message)))
+                .Select(role => new Entry(Kind.ProcessMessageTwice, Refused(type, role.Message), string.Empty, null, 0)))
+            .ToList();
+        if (refusals.Count > 0)
         {
-            if (Role(contract) is { } kind)
-            {
-                var message = contract.TypeArguments[0];
-                yield return new Entry(kind, name, message.ToDisplayString(format), MessageKind(message), HandlerRegistryGenerator.Depth(message));
-            }
+            return refusals;
         }
+
+        return roles.Select(role => new Entry(role.Kind, name, role.Message.ToDisplayString(format), MessageKind(role.Message), HandlerRegistryGenerator.Depth(role.Message)))
+            .Prepend(new Entry(Kind.Process, name, state, consumer ?? "process:" + type.ToDisplayString(), 0));
     }
 
     /// <summary>The adapters' registrations, as a hand-written domain or integration event handler of the same event would have them.</summary>
@@ -135,6 +145,9 @@ internal static class ProcessManagerEmitter
         var dot = path.LastIndexOf('.');
         return "global::YAF.Generated.Processes." + path.Substring(0, dot + 1) + path.Substring(dot + 1).TrimStart('@') + "Adapter";
     }
+
+    // A refused message's name for the message of Register: the message and the process manager.
+    private static string Refused(INamedTypeSymbol type, ITypeSymbol message) => message.ToDisplayString() + " of " + type.ToDisplayString();
 
     private static string? MessageKind(ITypeSymbol message) =>
         message.AllInterfaces.Select(contract => contract.ToDisplayString()).ToList() switch
