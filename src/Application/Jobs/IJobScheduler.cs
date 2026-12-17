@@ -27,7 +27,14 @@ public interface IJobScheduler
     /// <typeparam name="T">The job type; it carries <see cref="JobAttribute"/>.</typeparam>
     /// <param name="job">The job to schedule.</param>
     /// <param name="options">The earliest time, attempts, queue, deduplication key and timeout, if any.</param>
-    /// <exception cref="InvalidOperationException">No unit of work is open.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// No unit of work is open. Or the job type is not registered: its handler's assembly is not given to <c>AddHandlersFrom</c> in
+    /// <c>AddYafJobs</c>. Or the context has no tenant and no cross-tenant elevation is open. Nothing is added.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The queue is <c>cron</c>, which is reserved for the cron trigger, or this host does not configure it under <c>Jobs:Queues</c>. Or the
+    /// payload is refused: a string holds a control character or invalid Unicode, or the JSON is larger than 1 MiB. Nothing is added.
+    /// </exception>
     void Schedule<T>(T job, JobOptions? options = null)
         where T : IJob;
 
@@ -37,6 +44,15 @@ public interface IJobScheduler
     /// <param name="options">The earliest time, attempts, queue, deduplication key and timeout, if any.</param>
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task that completes when the row is committed.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The job type is not registered. Or the job has no tenant: a detached job is refused without a tenant, also inside a cross-tenant
+    /// elevation, because its own transaction opens no elevation. Use <see cref="Schedule{T}"/> in the elevation's unit of work instead.
+    /// Nothing is written.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// The queue is <c>cron</c> or not configured under <c>Jobs:Queues</c>, or the payload is refused, as for <see cref="Schedule{T}"/>.
+    /// Nothing is written.
+    /// </exception>
     ValueTask ScheduleDetachedAsync<T>(T job, JobOptions? options, CancellationToken ct)
         where T : IJob;
 }
