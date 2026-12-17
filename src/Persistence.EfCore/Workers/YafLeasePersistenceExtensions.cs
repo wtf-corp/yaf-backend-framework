@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using YAF.Application;
+using YAF.Application.Configuration;
 using YAF.Infrastructure.Workers;
+using YAF.Persistence.EfCore.Migrator;
 
 namespace YAF.Persistence.EfCore.Workers;
 
@@ -18,8 +20,9 @@ public static class YafLeasePersistenceExtensions
     /// with each instance's own clock, so two holders can overlap briefly: the guarded work is idempotent.</para>
     /// <para>Each statement runs in a scope and a transaction of its own, never in the caller's unit of work. The host registers
     /// <typeparamref name="TContext"/> with <see cref="YafDbContextServiceCollectionExtensions.AddYafDbContext{TContext}"/> or
-    /// <c>AddYafPostgres</c>, and calls <see cref="YafApplicationServiceCollectionExtensions.AddYafApplication"/>; otherwise taking a lock
-    /// throws <see cref="InvalidOperationException"/>. The name of a lock has at most 200 characters: taking a longer one throws
+    /// <c>AddYafPostgres</c>; otherwise its start fails, naming the context, except in a migrator host. The host also calls
+    /// <see cref="YafApplicationServiceCollectionExtensions.AddYafApplication"/>; otherwise taking a lock throws
+    /// <see cref="InvalidOperationException"/>. The name of a lock has at most 200 characters: taking a longer one throws
     /// <see cref="ArgumentException"/>.</para>
     /// </remarks>
     /// <typeparam name="TContext">The service's context; it implements <see cref="ILeasesDbContext"/>.</typeparam>
@@ -48,7 +51,33 @@ public static class YafLeasePersistenceExtensions
                 + "add a migration.");
         }
 
-        services.TryAddSingleton<IDistributedLock, LeaseDistributedLock<TContext>>();
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(IDistributedLock) && !descriptor.IsKeyedService))
+        {
+            return services;
+        }
+
+        services.AddSingleton<IDistributedLock, LeaseDistributedLock<TContext>>();
+
+        // The descriptors are read once the container is built, when a migrator worker added later is registered too.
+        services.AddSingleton<IStartupCheck>(provider => new LeaseContextStartupCheck(
+            provider.GetRequiredService<IServiceProviderIsService>(), typeof(TContext), services.Any(IsMigratorWorker)));
         return services;
     }
+
+    private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
+        descriptor.ServiceType == typeof(IHostedService)
+        && descriptor is { IsKeyedService: false, ImplementationType: { IsGenericType: true } type }
+        && type.GetGenericTypeDefinition() == typeof(MigratorWorker<>);
+}
+
+// Fails the start when the lock's context is not registered (10 §1, fail at startup), instead of the first TryAcquireAsync; a migrator takes
+// no lock and is not checked.
+file sealed class LeaseContextStartupCheck(IServiceProviderIsService services, Type context, bool migrator) : IStartupCheck
+{
+    public string Name => "lease-lock-context";
+
+    public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct) => ValueTask.FromResult(migrator || services.IsService(context)
+        ? StartupCheckResult.Ok()
+        : StartupCheckResult.Failed($"AddYafLeaseLock<{context.Name}> keeps the leases in {context.FullName}, and it is not registered: "
+            + "register it with AddYafDbContext or its provider's method, such as AddYafPostgres."));
 }
