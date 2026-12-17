@@ -8,6 +8,7 @@ using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using YAF.Application;
 using YAF.Application.Telemetry;
 using YAF.Infrastructure.Workers;
+using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Persistence.EfCore.PostgreSql.Workers;
 using YAF.Persistence.EfCore.Workers;
@@ -46,7 +47,7 @@ public sealed class LockModeTests
     [InlineData(false)]
     public async Task LockOfTheApp_KeepsPrecedence(bool appFirst)
     {
-        using var host = Build(Direct, services => services.AddSingleton<IDistributedLock>(new AppLock()), appFirst);
+        using var host = Build(Direct, services => AddWorker(services).AddSingleton<IDistributedLock>(new AppLock()), appFirst);
 
         await host.StartAsync(Ct);
 
@@ -60,7 +61,7 @@ public sealed class LockModeTests
     [InlineData(null, "a lease row", "not set")]
     public async Task Mode_IsLoggedOnceAtStart(string? direct, string mode, string state)
     {
-        using var host = Build(direct, services => services.AddYafLeaseLock<CourseContext>());
+        using var host = Build(direct, services => AddWorker(services).AddYafLeaseLock<CourseContext>());
 
         await host.StartAsync(Ct);
 
@@ -82,16 +83,34 @@ public sealed class LockModeTests
     }
 
     [Fact]
-    public async Task HostWithoutASingletonWorker_StartsInLeaseModeWithoutALeaseLock()
+    public async Task HostWithoutASingletonWorker_LogsNoLockMode()
     {
         using var host = Build(direct: null);
 
         await host.StartAsync(Ct);
 
         host.Services.GetService<IDistributedLock>().Should().BeNull();
-        Modes(host).Should().ContainSingle().Which.GetStructuredStateValue("LockMode").Should().Be("a lease row");
+        Modes(host).Should().BeEmpty("no singleton worker runs in this host");
         await host.StopAsync(Ct);
     }
+
+    // The migrator's own start would connect, so only the mode log is started.
+    [Theory]
+    [InlineData(Direct)]
+    [InlineData(null)]
+    public async Task MigratorHost_LogsNoLockMode(string? direct)
+    {
+        using var host = Build(direct, services => AddWorker(services).AddYafLeaseLock<CourseContext>()
+            .AddHostedService<MigratorWorker<CourseContext>>());
+        var modeLog = host.Services.GetServices<IHostedService>().OfType<DistributedLockSelection.ModeLog>().Should().ContainSingle().Subject;
+
+        await modeLog.StartAsync(Ct);
+
+        Modes(host).Should().BeEmpty("no singleton worker runs in a migrator host");
+    }
+
+    // A singleton worker without the worker host, which would try the lock, so that no host here connects.
+    private static IServiceCollection AddWorker(IServiceCollection services) => services.AddSingleton<ISingletonWorker>(new IdleWorker());
 
     private static IEnumerable<FakeLogRecord> Modes(IHost host) => host.Services.GetRequiredService<FakeLogCollector>().GetSnapshot()
         .Where(record => record.Id.Id == TelemetryCatalog.SingletonLockMode);

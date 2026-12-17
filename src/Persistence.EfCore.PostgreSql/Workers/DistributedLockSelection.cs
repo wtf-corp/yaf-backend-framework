@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using YAF.Application.Telemetry;
 using YAF.Infrastructure.Workers;
+using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.Workers;
 
 namespace YAF.Persistence.EfCore.PostgreSql.Workers;
@@ -26,10 +27,19 @@ internal static partial class DistributedLockSelection
             services.Replace(ServiceDescriptor.Singleton<IDistributedLock>(new AdvisoryDistributedLock(direct, directConnectionKey)));
         }
 
-        // One per host, also with several contexts. The descriptors are read when the host is built, so a later registration is seen.
+        // One per host, also with several contexts. The descriptors are read when the host is built, so a later registration is seen. Only a
+        // host that runs a singleton worker logs the mode: one with no worker has no lock, and a migrator runs no worker (SingletonWorkerHost).
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ModeLog>(provider => new ModeLog(
-            provider.GetRequiredService<ILogger<ModeLog>>(), Registered(services), directConnectionKey)));
+            provider.GetRequiredService<ILogger<ModeLog>>(), Registered(services), directConnectionKey, RunsAWorker(services))));
     }
+
+    private static bool RunsAWorker(IServiceCollection services)
+        => services.Any(descriptor => descriptor.ServiceType == typeof(ISingletonWorker)) && !services.Any(IsMigratorWorker);
+
+    private static bool IsMigratorWorker(ServiceDescriptor descriptor) =>
+        descriptor.ServiceType == typeof(IHostedService)
+        && descriptor is { IsKeyedService: false, ImplementationType: { IsGenericType: true } type }
+        && type.GetGenericTypeDefinition() == typeof(MigratorWorker<>);
 
     // The registration that GetRequiredService<IDistributedLock>() resolves.
     private static ServiceDescriptor? Registered(IServiceCollection services)
@@ -39,11 +49,17 @@ internal static partial class DistributedLockSelection
     private static bool IsLease(ServiceDescriptor descriptor)
         => descriptor.ImplementationType?.Assembly == typeof(YafLeasePersistenceExtensions).Assembly;
 
-    // Logs the mode once at start. A lock of the app has none.
-    internal sealed partial class ModeLog(ILogger<ModeLog> logger, ServiceDescriptor? registered, string directConnectionKey) : IHostedService
+    // Logs the mode once at start, in a host that runs a singleton worker. A lock of the app has none.
+    internal sealed partial class ModeLog(ILogger<ModeLog> logger, ServiceDescriptor? registered, string directConnectionKey, bool runsAWorker)
+        : IHostedService
     {
         public Task StartAsync(CancellationToken cancellationToken)
         {
+            if (!runsAWorker)
+            {
+                return Task.CompletedTask;
+            }
+
             if (registered?.ImplementationInstance is AdvisoryDistributedLock advisory)
             {
                 LockMode(logger, "a session advisory lock", advisory.ConnectionKey, "set");
