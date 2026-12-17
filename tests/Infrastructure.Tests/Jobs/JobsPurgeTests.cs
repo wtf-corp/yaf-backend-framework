@@ -266,7 +266,7 @@ public sealed class JobsPurgeTests : IDisposable
         public ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct) =>
             inner.TryTriggerAsync(jobName, scheduledFor, job, ct);
 
-        public ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
+        public ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
             inner.RecordSkippedAsync(jobName, scheduledFor, ct);
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => purge(before);

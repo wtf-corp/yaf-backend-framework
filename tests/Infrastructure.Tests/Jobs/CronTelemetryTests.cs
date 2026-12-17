@@ -208,7 +208,7 @@ public sealed class CronTelemetryTests : IDisposable
             return inner.TryTriggerAsync(jobName, scheduledFor, job, ct);
         }
 
-        public ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
+        public ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct) =>
             inner.RecordSkippedAsync(jobName, scheduledFor, ct);
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);

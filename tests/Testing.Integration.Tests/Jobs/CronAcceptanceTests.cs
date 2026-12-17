@@ -285,13 +285,15 @@ public sealed class CronAcceptanceTests
             return won;
         }
 
-        public async ValueTask RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
+        public async ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
         {
-            await store.RecordSkippedAsync(jobName, scheduledFor, ct).ConfigureAwait(false);
+            var recorded = await store.RecordSkippedAsync(jobName, scheduledFor, ct).ConfigureAwait(false);
             if (jobName == SweepNotes.Name)
             {
                 scheduledFor.ToList().ForEach(watch.Skip);
             }
+
+            return recorded;
         }
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => store.PurgeAsync(before, ct);
