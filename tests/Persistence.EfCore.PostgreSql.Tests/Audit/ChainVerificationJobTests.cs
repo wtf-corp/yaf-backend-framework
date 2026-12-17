@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,6 +9,7 @@ using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Application.Jobs;
+using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Application.Scheduling;
 using YAF.Application.Security;
@@ -84,6 +86,35 @@ public sealed class ChainVerificationJobTests(YafPostgreSqlFixture postgres) : I
 
         host.Events.Select(e => (e.Type, e.Reason)).Should().Equal(
             (SecurityEventTypes.ElevationStarted, "audit-verification"), (SecurityEventTypes.ElevationEnded, "audit-verification"));
+    }
+
+    // Its limit is its own, not Yaf:Pipeline:DefaultTimeout (owner's decisions of 2026-12-16 and 2026-12-17 on #1746): the job runner runs the
+    // occurrence of 11:17 that the trigger records, and a verification that takes 2 s on the clock is not cancelled after the default's 1 s.
+    [Fact]
+    public async Task CronJob_HasALimitOfItsOwn()
+    {
+        typeof(AuditChainVerificationJob).GetCustomAttribute<TimeoutAttribute>().Should().BeEquivalentTo(new { Seconds = 3000 });
+        var clock = new TestClock(s_now);
+        var verifier = new WaitingVerifier(clock.TimeProvider, TimeSpan.FromSeconds(2));
+        using var host = await HostAsync(
+            clock,
+            [new("Yaf:Pipeline:DefaultTimeout", "00:00:01")],
+            async (builder, database) =>
+            {
+                builder.AddYafJobs(configure => configure.UseJobs<CourseContext>());
+                builder.Services.AddSingleton<IAuditChainVerifier>(verifier);
+                await MigratorAsync(database, connection => new(
+                    "INSERT INTO yaf_cron_occurrences (job_name, scheduled_for, status, created_at) VALUES ($1, $2, 'skipped', $2)", connection)
+                {
+                    Parameters = { new() { Value = Name }, new() { Value = s_last } },
+                }).ConfigureAwait(true);
+            });
+
+        await verifier.Waiting.WaitAsync(TimeSpan.FromSeconds(30), _ct);
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        (await verifier.Finished.WaitAsync(TimeSpan.FromSeconds(30), _ct)).Should().BeTrue("the default limit must not cancel the run");
+        await host.StopAsync(_ct);
     }
 
     [Fact]
@@ -191,14 +222,8 @@ public sealed class ChainVerificationJobTests(YafPostgreSqlFixture postgres) : I
 
     // A started host of the test model with the settings; with jobs, also AddYafJobs, the test's occurrence store and the control cron job,
     // which is registered after the audit feature's, so a tick comes to it last.
-    private async Task<IHost> StartAsync(bool jobs, params KeyValuePair<string, string?>[] settings)
+    private Task<IHost> StartAsync(bool jobs, params KeyValuePair<string, string?>[] settings) => HostAsync(new TestClock(s_now), settings, (builder, _) =>
     {
-        var database = await MigratedDatabase.CreateAsync(postgres, $"verify_job_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
-        builder.Configuration.AddInMemoryCollection([.. _keys, .. settings, new("ConnectionStrings:courses", database.RuntimeConnectionString)]);
-        builder.Services.AddSingleton(new TestClock(s_now).TimeProvider);
-        builder.Services.AddYafApplication(_ => { });
-        builder.AddYafPostgres<CourseContext>("courses");
         if (jobs)
         {
             builder.Services.AddSingleton(CronJobRegistration.Create<ControlCronJob>(Control, "0 19 * * * *"));
@@ -206,6 +231,20 @@ public sealed class ChainVerificationJobTests(YafPostgreSqlFixture postgres) : I
             builder.Services.AddSingleton<ICronOccurrenceStore>(_occurrences);
         }
 
+        return Task.CompletedTask;
+    });
+
+    // A started host of the test model on a database of its own, with the clock and the settings, after configure has run.
+    private async Task<IHost> HostAsync(
+        TestClock clock, KeyValuePair<string, string?>[] settings, Func<HostApplicationBuilder, YafTestDatabase, Task> configure)
+    {
+        var database = await MigratedDatabase.CreateAsync(postgres, $"verify_job_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
+        builder.Configuration.AddInMemoryCollection([.. _keys, .. settings, new("ConnectionStrings:courses", database.RuntimeConnectionString)]);
+        builder.Services.AddSingleton(clock.TimeProvider);
+        builder.Services.AddYafApplication(_ => { });
+        builder.AddYafPostgres<CourseContext>("courses");
+        await configure(builder, database).ConfigureAwait(true);
         var host = builder.Build();
         await host.StartAsync(_ct).ConfigureAwait(true);
         return host;
@@ -228,6 +267,35 @@ public sealed class ChainVerificationJobTests(YafPostgreSqlFixture postgres) : I
         public override ValueTask ForEachTenantAsync(
             IReadOnlyCollection<TenantId> tenants, Func<TenantId, IJobScheduler, CancellationToken, ValueTask> schedule, CancellationToken ct)
             => throw new InvalidOperationException("The verification does not fan out.");
+    }
+
+    // A verifier that waits for its duration on the clock; Finished tells whether that wait ended or was cancelled.
+    private sealed class WaitingVerifier(TimeProvider time, TimeSpan duration) : IAuditChainVerifier
+    {
+        private readonly TaskCompletionSource _waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<bool> _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Waiting => _waiting.Task;
+
+        public Task<bool> Finished => _finished.Task;
+
+        public async Task<bool> VerifyAsync(CancellationToken ct)
+        {
+            var wait = Task.Delay(duration, time, ct);
+            _waiting.TrySetResult();
+            try
+            {
+                await wait.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _finished.TrySetResult(false);
+                throw;
+            }
+
+            _finished.TrySetResult(true);
+            return true;
+        }
     }
 
     // Abstract, so that the generated registry of this assembly does not list it; no test runs it.
