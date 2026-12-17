@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +37,7 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = TenantId.New();
     private readonly TestClock _clock = new();
+    private readonly CountingSignal _signal = new();
     private string? _database;
 
     [Fact]
@@ -140,15 +143,15 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
     {
         using var first = await OpenAsync(Tenant());
         var inserted = new TaskCompletionSource();
-        var secondWrites = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // The first holds its uncommitted row until the second is about to write, so the second's insert waits for the first's commit.
+        // The first holds its uncommitted row until the second's insert waits for it, so the second meets the first's commit.
         var one = first.Get<IUnitOfWork>().ExecuteAsync(
             async token =>
             {
                 first.Schedule("course-1");
                 inserted.SetResult();
-                await secondWrites.Task.WaitAsync(token).ConfigureAwait(true);
+                await release.Task.WaitAsync(token).ConfigureAwait(true);
                 return Result.Success();
             },
             _ct).AsTask();
@@ -157,16 +160,81 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
             async () =>
             {
                 using var second = await OpenAsync(Tenant()).ConfigureAwait(true);
-                return await RunAsync(second, () =>
-                {
-                    secondWrites.SetResult();
-                    second.Schedule("course-1");
-                }).ConfigureAwait(true);
+                return await RunAsync(second, () => second.Schedule("course-1")).ConfigureAwait(true);
+            },
+            _ct);
+        var waited = await InsertWaitsAsync(two);
+        release.SetResult();
+
+        waited.Should().BeTrue();
+        (await one.ConfigureAwait(true)).ShouldSucceed();
+        (await two.ConfigureAwait(true)).ShouldSucceed();
+        (await RowsAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Schedule_StoresEveryColumnAsGiven()
+    {
+        var user = UserId.New();
+        var context = FakeExecutionContext.ForUser(user, _tenant);
+        using var scope = await OpenAsync(context);
+        var course = Guid.CreateVersion7();
+        var notBefore = new DateTimeOffset(2027, 3, 1, 9, 30, 15, TimeSpan.FromHours(2));
+        using var activity = new Activity("tests.schedule");
+        activity.SetIdFormat(ActivityIdFormat.W3C).Start();
+        string? traceParent = null;
+
+        var result = await RunAsync(scope, () =>
+        {
+            traceParent = Activity.Current!.Id;
+            scope.Get<IJobScheduler>().Schedule(
+                new CourseReminder(course), new JobOptions(notBefore, MaxAttempts: 3, Timeout: TimeSpan.FromSeconds(90)));
+        });
+
+        result.ShouldSucceed();
+        traceParent.Should().NotBeNull();
+        var row = (await RowsAsync()).Should().ContainSingle().Subject;
+        row.Should().BeEquivalentTo(new
+        {
+            Initiator = $"user:{user.Value}", CorrelationId = context.CorrelationId.Value, TraceParent = traceParent,
+            Timeout = (TimeSpan?)TimeSpan.FromSeconds(90), MaxAttempts = 3, NotBefore = notBefore,
+        });
+        using var payload = JsonDocument.Parse(row.Payload);
+        payload.RootElement.GetProperty("courseId").GetGuid().Should().Be(course);
+    }
+
+    [Fact]
+    public async Task ScheduleThatTheKeyTurnsIntoANoOp_DoesNotCount()
+    {
+        await CommitAsync(Tenant(), "course-1");
+        var signalled = _signal.Count;
+        using var scope = await OpenAsync(Tenant());
+
+        var result = await RunAsync(scope, () => scope.Schedule("course-1"));
+
+        result.ShouldSucceed();
+        signalled.Should().Be(1);
+        _signal.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task JoinedRun_LeavesTheSignalToTheOuterCommit()
+    {
+        using var scope = await OpenAsync(Tenant());
+        var afterJoined = -1;
+
+        var result = await scope.Get<IUnitOfWork>().ExecuteAsync(
+            async token =>
+            {
+                (await RunAsync(scope, () => scope.Schedule()).ConfigureAwait(true)).ShouldSucceed();
+                afterJoined = _signal.Count;
+                return Result.Success();
             },
             _ct);
 
-        (await one.ConfigureAwait(true)).ShouldSucceed();
-        (await two.ConfigureAwait(true)).ShouldSucceed();
+        result.ShouldSucceed();
+        afterJoined.Should().Be(0);
+        _signal.Count.Should().Be(1);
         (await RowsAsync()).Should().ContainSingle();
     }
 
@@ -294,6 +362,31 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
         return await scope.Context.Courses.AsNoTracking().AnyAsync(data => data.Id == id.Value, _ct).ConfigureAwait(true);
     }
 
+    // Polls until an insert into yaf_jobs on the test's database waits for a lock; false when the writer ends first.
+    private async Task<bool> InsertWaitsAsync(Task writer)
+    {
+        var connection = new NpgsqlConnection(_database);
+        await using (connection.ConfigureAwait(true))
+        {
+            await connection.OpenAsync(_ct).ConfigureAwait(true);
+            using var command = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                + " AND query LIKE 'INSERT INTO%yaf_jobs%'",
+                connection);
+            while (!writer.IsCompleted)
+            {
+                if ((long)(await command.ExecuteScalarAsync(_ct).ConfigureAwait(true))! > 0)
+                {
+                    return true;
+                }
+
+                await Task.Delay(20, _ct).ConfigureAwait(true);
+            }
+
+            return false;
+        }
+    }
+
     // Every row of the table, of every tenant and of none, in the order of their ids.
     private Task<List<JobRow>> RowsAsync()
         => ElevatedAsync(scope => scope.Context.Set<JobRow>().AsNoTracking().OrderBy(row => row.Id).ToListAsync(_ct));
@@ -331,7 +424,16 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
         var builder = Builder(_database, context);
         builder.AddYafPostgres<CourseContext>("courses");
         builder.AddYafJobs(jobs => jobs.UseJobs<CourseContext>());
+        builder.Services.AddSingleton<IJobSignal>(_signal);
         return new Scope(builder.Services.BuildServiceProvider());
+    }
+
+    // Counts the notifications of the unit of work after a commit that wrote a job row.
+    private sealed class CountingSignal : IJobSignal
+    {
+        public int Count { get; private set; }
+
+        public void Notify() => Count++;
     }
 
     private sealed class Scope : IDisposable
