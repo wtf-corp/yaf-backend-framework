@@ -5,11 +5,15 @@ namespace YAF.Infrastructure.Jobs;
 // The handlers one job runner runs side by side (07 §1.1, MaxConcurrency; plan 0032, T24): at most the queue's MaxConcurrency, each on a task
 // of its own, so a slow handler holds one slot and not the others. A job is held from its claim until its run returns an outcome; one whose
 // run the shutdown timeout cancelled, or which still runs when it ends, stays held, and the runner releases its claim. Each outcome is handed
-// to the runner to settle (T25); an exception that escapes the run is settled as a failure, so it is logged and counted as an attempt.
-internal sealed class RunningJobs(int maxConcurrency, JobExecution execution, Func<StoredJob, JobOutcome, Task> settle)
+// to the runner to settle (T25); an exception that escapes the run is settled as a failure, so it is logged and counted as an attempt. The
+// new claim of a job whose earlier run goes on is kept beside it, without a slot, and handed to the runner to release once that run has ended
+// (plan 0034, T15); one still kept at the end is released with the held ones.
+internal sealed class RunningJobs(int maxConcurrency, JobExecution execution, Func<StoredJob, JobOutcome, Task> settle,
+                                  Func<StoredJob, Task> release)
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<JobId, StoredJob> _held = [];
+    private readonly Dictionary<JobId, StoredJob> _kept = [];
     private int _running;
     private TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -32,6 +36,32 @@ internal sealed class RunningJobs(int maxConcurrency, JobExecution execution, Fu
             {
                 return [.. _held.Values];
             }
+        }
+    }
+
+    public IReadOnlyCollection<StoredJob> Kept
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _kept.Values];
+            }
+        }
+    }
+
+    // True when an earlier run of the job goes on: its new claim is then kept until that run has ended.
+    public bool KeepWhileItRuns(StoredJob job)
+    {
+        lock (_gate)
+        {
+            if (!_held.ContainsKey(job.Id))
+            {
+                return false;
+            }
+
+            _kept[job.Id] = job;
+            return true;
         }
     }
 
@@ -90,9 +120,16 @@ internal sealed class RunningJobs(int maxConcurrency, JobExecution execution, Fu
             }
 
             await settle(job, outcome).ConfigureAwait(false);
+            StoredJob? kept;
             lock (_gate)
             {
                 _held.Remove(job.Id);
+                _kept.Remove(job.Id, out kept);
+            }
+
+            if (kept is not null)
+            {
+                await release(kept).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

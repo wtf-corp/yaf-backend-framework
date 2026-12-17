@@ -30,8 +30,9 @@ namespace YAF.Infrastructure.Jobs;
 // Beside its claims, each runner measures its queue for yaf.jobs.pending and yaf.jobs.lag once every poll interval, also while every slot
 // stays taken (T26), and records it for readiness (T27); a failed measurement is logged by type and the next interval measures again. While
 // handlers run, also during the stop, ClaimHeartbeat extends their claims; the outcome of a run whose claim was lost all the same is logged and
-// dropped, and a runner that claims a job it still runs releases that claim instead of running the job twice (T66). No runner runs in a
-// migrator host; any other host without an IJobStore fails its start (JobsRegistration).
+// dropped, and a runner that claims a job it still runs keeps that claim instead of running the job twice (T66), without a slot and without
+// the claim heartbeat, and releases it once that run has ended, so the row does not lead the queue at each poll (plan 0034, T15). No runner
+// runs in a migrator host; any other host without an IJobStore fails its start (JobsRegistration).
 internal sealed partial class JobRunner(IServiceProvider services, bool migrator) : BackgroundService
 {
     private const string Origin = "job-runner";
@@ -87,7 +88,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             var claimed = false;
             foreach (var cycle in cycles)
             {
-                claimed |= (await cycle.ClaimAsync(_handlers.Token, ct).ConfigureAwait(false)).Claimed;
+                claimed |= await cycle.ClaimAsync(_handlers.Token, ct).ConfigureAwait(false);
             }
 
             await Task.WhenAll(cycles.Select(cycle => cycle.WhenAllEndedAsync(ct))).ConfigureAwait(false);
@@ -165,7 +166,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         using var claiming = new SemaphoreSlim(1, 1);
         var settling = new ClaimedJobStore(store, logger);
         var failures = new JobFailures(settling, scope.GetRequiredService<ISecurityEventRecorder>(), time, gate, telemetry, logger);
-        var running = new RunningJobs(options.Queues[queue].MaxConcurrency, scope.GetRequiredService<JobExecution>(), SettleAsync);
+        var running = new RunningJobs(options.Queues[queue].MaxConcurrency, scope.GetRequiredService<JobExecution>(), SettleAsync, ReleaseKeptAsync);
         var cycle = new Cycle(store, running, failures, gate, claiming, holder, queue, options,
             scope.GetRequiredService<IHeartbeatRegistry>().Register($"yaf.{Origin}.{queue}", options.PollInterval), telemetry,
             scope.GetRequiredService<JobsBacklogMonitor>(), logger);
@@ -236,10 +237,22 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                 Interlocked.Increment(ref _ended);
             }
         }
+
+        async Task ReleaseKeptAsync(StoredJob job)
+        {
+            try
+            {
+                await ReleaseAsync(store, [job], gate).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Log.Failed(logger, queue, exception.GetType().ToString(), Expires);
+            }
+        }
     }
 
-    // Claims no more; waits for the running handlers until the shutdown timeout cancels them, then releases the claims still held, from the
-    // standing scope under its elevation. A release is not an attempt (07 §1.1).
+    // Claims no more; waits for the running handlers until the shutdown timeout cancels them, then releases the claims still held or kept, from
+    // the standing scope under its elevation. A release is not an attempt (07 §1.1).
     private static async Task DrainAsync(IJobStore store, RunningJobs running, SemaphoreSlim gate, CancellationToken handlers)
     {
         try
@@ -251,7 +264,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             // The shutdown timeout ended: the claims of the handlers that still run are released too.
         }
 
-        var held = running.Held;
+        IReadOnlyCollection<StoredJob> held = [.. running.Held, .. running.Kept];
         if (held.Count > 0)
         {
             await ReleaseAsync(store, held, gate).ConfigureAwait(false);
@@ -300,7 +313,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             heartbeat.Beat();
             try
             {
-                return (await ClaimAsync(handlers, ct).ConfigureAwait(false)).More;
+                return await ClaimAsync(handlers, ct).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
@@ -310,17 +323,16 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
 
         // Claims as many jobs as slots are free, at most Jobs:BatchSize, and starts them, but parks a job whose attempts are at its limit, and
-        // releases the claim of a job whose earlier run goes on here, whose claim expired. Claimed: it claimed any, or no slot was free, so rows
-        // may be left. More: the same without the released ones, which the loop would claim again at once for as long as the earlier run
-        // lasts. One call at a time, from the claim until its jobs have started, since RunDueAsync claims beside the loop.
-        public async Task<(bool Claimed, bool More)> ClaimAsync(CancellationToken handlers, CancellationToken ct)
+        // keeps the claim of a job whose earlier run goes on here, whose claim expired. True when it claimed any, or no slot was free, so rows
+        // may be left. One call at a time, from the claim until its jobs have started, since RunDueAsync claims beside the loop.
+        public async Task<bool> ClaimAsync(CancellationToken handlers, CancellationToken ct)
         {
             await claiming.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 if (running.Free == 0)
                 {
-                    return (true, true);
+                    return true;
                 }
 
                 var claim = new JobClaim(holder, queue, Math.Min(running.Free, options.BatchSize), options.ClaimDuration);
@@ -335,29 +347,19 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                     gate.Release();
                 }
 
-                var stillRunning = new List<StoredJob>();
                 foreach (var job in batch)
                 {
                     if (job.Attempts >= job.MaxAttempts)
                     {
                         await failures.ParkUnrunAsync(job).ConfigureAwait(false);
                     }
-                    else if (running.Held.Any(held => held.Id == job.Id))
-                    {
-                        stillRunning.Add(job);
-                    }
-                    else
+                    else if (!running.KeepWhileItRuns(job))
                     {
                         running.Start(job, handlers);
                     }
                 }
 
-                if (stillRunning.Count > 0)
-                {
-                    await ReleaseAsync(store, stillRunning, gate).ConfigureAwait(false);
-                }
-
-                return (batch.Count > 0, batch.Count > stillRunning.Count);
+                return batch.Count > 0;
             }
             finally
             {

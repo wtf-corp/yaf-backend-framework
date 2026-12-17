@@ -131,10 +131,11 @@ public sealed class ClaimHeartbeatTests : IDisposable
         await StartAsync();
         await ExpireAsync();
 
-        // The runner's poll takes the expired row back, finds that it still runs the job and releases the claim.
-        await UntilAsync(() => Stored(job) is { Status: JobStatus.Pending, Job.ClaimNumber: 2 });
+        // The runner's poll takes the expired row back, finds that it still runs the job and keeps the new claim until that run ends.
+        await UntilAsync(() => Stored(job) is { Status: JobStatus.Running, Job.ClaimNumber: 2 });
+        var claims = _store.Claims;
         var due = _host!.Services.GetServices<IHostedService>().OfType<JobRunner>().Single().RunDueAsync(Ct);
-        await UntilAsync(() => Stored(job) is { Status: JobStatus.Pending, Job.ClaimNumber: 3 });
+        await UntilAsync(() => _store.Claims > claims);
         var runsWhileTheFirstRan = _runs.Count;
         _runs.Single().GoOn.SetResult();
         await UntilAsync(() => _runs.Count == 2);
@@ -161,6 +162,58 @@ public sealed class ClaimHeartbeatTests : IDisposable
         await UntilAsync(() => Lost(job).Count > 0);
 
         (Stored(job).Status, Stored(job).Job.ClaimedBy, Stored(job).Job.ClaimNumber).Should().Be((JobStatus.Running, holder, 2));
+    }
+
+    // #1759 F1 (plan 0034, T15): the new claim of a job whose earlier run goes on is kept, so it does not lead the queue at each poll.
+    [Fact]
+    public async Task LostRunThatGoesOn_DoesNotKeepAnotherDueJobWaiting()
+    {
+        var lost = Add("ok");
+        await StartAsync();
+        await ExpireAsync();
+        await UntilAsync(() => Stored(lost).Job.ClaimNumber == 2);
+        var due = Add("ok");
+
+        // Once B is claimed, every slot is taken and the runner claims no more, so a poll is moved only while B waits.
+        for (var poll = 0; poll < 2 && Stored(due).Status == JobStatus.Pending; poll++)
+        {
+            await PollAsync(() => Stored(due).Status != JobStatus.Pending);
+        }
+
+        await UntilAsync(() => _runs.Any(run => run.Context.JobId == due.Id));
+        (_runs.Count, Stored(lost).Job.ClaimNumber).Should().Be((2, 2));
+    }
+
+    // The kept claim has no heartbeat, and the runner releases it once the earlier run has ended; that run's outcome is dropped. The new run
+    // is claim 3 at attempt 2: a claim taken from the released, pending row, not from an expired one, which would count another attempt.
+    [Fact]
+    public async Task ReleaseWhenTheEarlierRunEnds_MakesTheJobClaimableAgain()
+    {
+        var job = Add("ok");
+        await StartAsync();
+        await ExpireAsync();
+        await UntilAsync(() => Stored(job) is { Status: JobStatus.Running, Job.ClaimNumber: 2 });
+        var claimedUntil = Stored(job).ClaimedUntil;
+        _store.Extending = null;
+        var extended = _store.Extended.Count;
+        _clock.Advance(s_beat);
+        await UntilAsync(() => _store.Extended.Count > extended);
+        Stored(job).ClaimedUntil.Should().Be(claimedUntil);
+
+        // A cycle of the runner that was under way may claim the released row before the test sees it pending; else the next poll does.
+        _runs.Single().GoOn.SetResult();
+        await UntilAsync(() => Stored(job).Job.ClaimedBy is null || _runs.Count == 2);
+        if (_runs.Count == 1)
+        {
+            await PollAsync();
+        }
+
+        await UntilAsync(() => _runs.Count == 2);
+        _runs.Last().GoOn.SetResult();
+
+        await UntilAsync(() => Stored(job).Status == JobStatus.Succeeded);
+        (Stored(job).Job.ClaimNumber, _runs.Last().Context.Attempt).Should().Be((3, 2));
+        Lost(job).Should().ContainSingle();
     }
 
     [Fact]
@@ -201,6 +254,15 @@ public sealed class ClaimHeartbeatTests : IDisposable
         await UntilAsync(() => _runs.Count == 1).ConfigureAwait(false);
         _store.Extending = Unreachable;
         _clock.Advance(s_claimDuration + s_poll);
+    }
+
+    // Moves the clock by one poll interval and waits until the runner of default has claimed again, so has set its next poll, or until the
+    // given condition holds.
+    private async Task PollAsync(Func<bool>? done = null)
+    {
+        var claims = _store.Claims;
+        _clock.Advance(s_poll);
+        await UntilAsync(() => _store.Claims > claims || done?.Invoke() == true).ConfigureAwait(false);
     }
 
     private InMemoryJobStore.Row Stored(StoredJob job) => _rows.Rows.Single(row => row.Job.Id == job.Id);
@@ -257,16 +319,30 @@ public sealed class ClaimHeartbeatTests : IDisposable
         public TaskCompletionSource GoOn { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    // The in-memory store, whose extension of claims first does what the test says; it records the jobs of each extension.
+    // The in-memory store, whose extension of claims first does what the test says; it records the jobs of each extension and counts the
+    // claims of queue default.
     private sealed class ExtendingStore(InMemoryJobStore inner) : IJobStore
     {
+        private int _claims;
+
         public Func<CancellationToken, Task>? Extending { get; set; }
 
         public ConcurrentQueue<IReadOnlyList<JobId>> Extended { get; } = new();
 
+        public int Claims => Volatile.Read(ref _claims);
+
         public bool TryAdd(StoredJob job) => inner.TryAdd(job);
 
-        public ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct) => inner.ClaimAsync(claim, ct);
+        public async ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct)
+        {
+            var batch = await inner.ClaimAsync(claim, ct).ConfigureAwait(false);
+            if (claim.Queue == "default")
+            {
+                Interlocked.Increment(ref _claims);
+            }
+
+            return batch;
+        }
 
         public bool Complete(StoredJob job) => inner.Complete(job);
 

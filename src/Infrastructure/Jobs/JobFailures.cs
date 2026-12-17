@@ -12,7 +12,8 @@ namespace YAF.Infrastructure.Jobs;
 // string the input guard refused parks the job at once. Any other failure counts an attempt and returns the job to pending after the
 // backoff of the outbox relay, exponential with full jitter; at the job's MaxAttempts it is parked, with the security event jobs.parked. A
 // job claimed with its attempts at the limit, because its runs kept losing their claim, is parked without running (deviation 11). The store
-// changes a row only while this runner still holds its claim, so a late outcome changes nothing; then nothing is logged or recorded. The
+// changes a row only while this runner still holds its claim, so a late outcome changes nothing; then the lost claim is logged (ClaimedJobStore)
+// and nothing is recorded. The
 // standing scope has one context, so its writes go through the gate one at a time; logs hold the exception's type or the error codes, never
 // a message or a value (12 §2 rule 3). A failed attempt and a parked job are counted only once the store changed the row (T26).
 internal sealed partial class JobFailures(IJobStore store, ISecurityEventRecorder recorder, TimeProvider time, SemaphoreSlim gate,
