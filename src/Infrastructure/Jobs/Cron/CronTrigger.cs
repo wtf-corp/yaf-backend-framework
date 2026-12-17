@@ -24,7 +24,8 @@ namespace YAF.Infrastructure.Jobs.Cron;
 // since that transaction is the store's own, not a unit of work. It beats yaf.cron-trigger (07 §4) at least once per tick interval it started
 // with, also when a reload lengthens the interval. A job whose store fails is logged by the exception's type only (12 §2 rule 3) and its name,
 // each a property of its own, the jobs after it go on, and the next tick tries it again. Each attempt to trigger an occurrence is the span
-// yaf.cron {JobName}, to which the job's own span is linked, and the instance that wins counts what it triggered and skipped (12 §4, §5; T65).
+// yaf.cron {JobName}, to which the job's own span is linked; the instance that wins counts what it triggered, and each instance counts the
+// skipped occurrences its store wrote, as soon as it has written them (12 §4, §5; T65).
 // No trigger runs in a migrator host, which does not resolve the registry either.
 internal sealed partial class CronTrigger(IServiceProvider services, bool migrator) : BackgroundService
 {
@@ -179,7 +180,12 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
             var (trigger, skipped) = DueOccurrences.Between(schedule, zone, last ?? _firstSeen[job.Name], now, options.CatchUpWindow);
             if (skipped.Count > 0)
             {
-                await store.RecordSkippedAsync(job.Name, skipped, ct).ConfigureAwait(false);
+                var recorded = await store.RecordSkippedAsync(job.Name, skipped, ct).ConfigureAwait(false);
+                if (recorded > 0)
+                {
+                    telemetry.CronSkipped(job.Name, recorded);
+                }
+
                 Log.Skipped(logger, skipped.Count, job.Name);
             }
 
@@ -187,16 +193,11 @@ internal sealed partial class CronTrigger(IServiceProvider services, bool migrat
             {
                 if (!await TryTriggerAsync(job, occurrence, now, ct).ConfigureAwait(false))
                 {
-                    // The instance that won the occurrence counts the skipped ones too.
+                    // Another instance has recorded the occurrence.
                     return;
                 }
 
                 signal.Notify();
-            }
-
-            if (skipped.Count > 0)
-            {
-                telemetry.CronSkipped(job.Name, skipped.Count);
             }
         }
 
