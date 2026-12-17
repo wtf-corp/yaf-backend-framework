@@ -102,7 +102,8 @@ internal abstract class ProcessStateAccess
                 return;
             }
 
-            if (info.Kind == JsonTypeInfoKind.Object && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true)
+            if (info.Kind == JsonTypeInfoKind.Object
+                && !(type.Namespace is { } space && (space == "System" || space.StartsWith("System.", StringComparison.Ordinal))))
             {
                 unwritten.AddRange(Unwritten(type).Select(name => $"{path}.{name}"));
             }
