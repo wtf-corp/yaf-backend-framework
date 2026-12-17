@@ -323,6 +323,11 @@ public sealed class RegistrationProcess : ProcessManager<RegistrationProcess.Sta
 
 > **Amended 2026-12-17**, by the owner's acceptance of deviation 1 on 2026-12-17 (`specs/0034-m8-followups/plan.md`, T1; deviation 1; plan 0032's T33): a member of a process state that is stored and cannot be read back, through neither a setter nor a constructor, fails the start, naming the process manager and the member.
 
+> **Amended 2026-12-17**, by the owner's answer of 2026-12-17 to Q2, option (a), and the owner's choice of 2026-12-17 from #1936 (`specs/0033-m8-sample-flow/plan.md`, decision log; deviation 2; #1916 F1):
+>
+> - `IProcessContext` also has `Publish(integrationEvent, options)`, which takes `PublishOptions`, so that a process manager can give a partition key; the events of one registration so keep their order (`06-messaging.md` §3.1). The member without options stays and behaves as before. Both are held back when the handler fails.
+> - The start also refuses these, besides those above: a member of a process state that is neither public nor marked `[JsonInclude]` or `[JsonIgnore]`, which is never written and so is empty with each message, fails the start, naming the process manager and the member. Two process managers with one consumer name fail the start, as they would read and overwrite each other's state; a process manager and an integration event handler with one consumer name are refused when the handlers are registered, as they would share the inbox key.
+
 ## 10. Ports declared here
 
 `IIntegrationEventPublisher` (writes to the outbox; `06-messaging.md`), `IJobScheduler` (`07-jobs-and-scheduling.md`), `IBusinessEventRecorder`, `ISecurityEventRecorder`, `IObjectStore`, `IFieldProtector` / `IKeyProvider`, `IMarkupSanitizer` (implemented by `YAF.Markup.HtmlSanitizer`), `IPrivilegeSource` and `IPrivilegeCacheInvalidator`, `INotificationBroadcaster` (server-sent events), `IFeatureFlags` (thin wrapper so `Microsoft.FeatureManagement` stays optional), `IClock` is **not** declared — use `TimeProvider`.
