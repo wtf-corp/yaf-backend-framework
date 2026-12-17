@@ -12,6 +12,7 @@ using YAF.Core.Ids;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Jobs.Cron;
+using YAF.Infrastructure.Jobs.Health;
 using YAF.Testing;
 
 namespace Infrastructure.Tests.Jobs;
@@ -59,6 +60,22 @@ public sealed class JobsHealthTests : IDisposable
 
         var entry = await StatusAsync(HealthStatus.Degraded).ConfigureAwait(true);
         (entry.Status, _store.Rows.Any(row => row.Status == JobStatus.Parked)).Should().Be((HealthStatus.Degraded, false));
+    }
+
+    // As above, but the clock stops when the job due 50 s ago has waited exactly the threshold of 1 min: a lag equal to it stays healthy.
+    [Fact]
+    public async Task LagWithinTheThreshold_StaysHealthy()
+    {
+        var wait = Row("wait", _clock.Now - TimeSpan.FromMinutes(3));
+        var due = Row("ok", _clock.Now - TimeSpan.FromSeconds(50));
+        await StartAsync(Environments.Production, wait, due).ConfigureAwait(true);
+        await _runs.Started.Task.WaitAsync(Ct).ConfigureAwait(true);
+
+        _clock.Advance(due.NotBefore + TimeSpan.FromMinutes(1) - _clock.Now);
+        var monitor = _host!.Services.GetRequiredService<JobsBacklogMonitor>();
+        await UntilAsync(() => monitor.Last.Any(backlog => backlog.OldestDueAt == due.NotBefore)).ConfigureAwait(true);
+
+        (await EntryAsync().ConfigureAwait(true)).Status.Should().Be(HealthStatus.Healthy);
     }
 
     // The job is parked, but the clock has not moved past the poll interval, so no runner has measured it yet.
