@@ -253,6 +253,28 @@ public sealed class ProcessRouterTests : IDisposable
         (await over.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Contain("ListedProcess").And.Contain("[Consumer(name)]");
     }
 
+    // The generated adapter delivers domain and integration events only, so such a message would be listed and never handled.
+    [Fact]
+    public async Task MessageThatIsNeitherAnEventNorATimeout_FailsTheStart()
+    {
+        var start = () => StartAsync(ProcessManagerRegistration.Create<CommandStartedProcess, OrderProcess.State>("tests.command-started")
+            .StartedBy<StartOrder>().Handles<TicketIssuedV1>());
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain(typeof(CommandStartedProcess).FullName).And.Contain(typeof(StartOrder).FullName).And.NotContain(nameof(TicketIssuedV1));
+    }
+
+    // A timeout answers a process that existed; as a start message too, one that found no process would start another. The registration
+    // refuses the type, as it refuses any type listed twice.
+    [Fact]
+    public void MessageThatIsBothATimeoutAndAStartMessage_IsRefusedByTheRegistration()
+    {
+        var register = () => ProcessManagerRegistration.Create<TimeoutStartedProcess, OrderProcess.State>("tests.timeout-started")
+            .StartedBy<OrderTimedOut>().HandlesTimeout<OrderTimedOut>();
+
+        register.Should().Throw<InvalidOperationException>().WithMessage($"*{typeof(TimeoutStartedProcess)} lists {typeof(OrderTimedOut)} twice*");
+    }
+
     private static ProcessManagerRegistration Listed<TState>(string name)
         where TState : ProcessState, new() => ProcessManagerRegistration.Create<ListedProcess<TState>, TState>(name);
 
@@ -333,4 +355,21 @@ public sealed class ProcessRouterTests : IDisposable
             internal string Door { get; set; } = "";
         }
     }
+
+    // Abstract, so that the generated registry of this assembly does not list it, nor the messages it takes.
+    internal abstract class CommandStartedProcess : ProcessManager<OrderProcess.State>, IStartedBy<StartOrder>, IHandles<TicketIssuedV1>
+    {
+        public abstract ValueTask<Result> HandleAsync(StartOrder message, IProcessContext context, CancellationToken ct);
+
+        public abstract ValueTask<Result> HandleAsync(TicketIssuedV1 message, IProcessContext context, CancellationToken ct);
+    }
+
+    internal abstract class TimeoutStartedProcess : ProcessManager<OrderProcess.State>, IStartedBy<OrderTimedOut>, IHandlesTimeout<OrderTimedOut>
+    {
+        public abstract ValueTask<Result> HandleAsync(OrderTimedOut message, IProcessContext context, CancellationToken ct);
+    }
+
+    internal abstract record StartOrder;
+
+    internal abstract record OrderTimedOut;
 }

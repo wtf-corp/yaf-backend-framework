@@ -12,6 +12,7 @@ using YAF.Application.UnitOfWork;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
+using YAF.Domain.Events;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Processes;
 using YAF.Testing;
@@ -223,7 +224,7 @@ public sealed class ProcessSendTests : IDisposable
     }
 }
 
-internal sealed record SendRequested(Action<IProcessContext> Output, bool Fails);
+internal sealed record SendRequested(Action<IProcessContext> Output, bool Fails) : DomainEvent;
 
 internal sealed class SendingProcess : ProcessManager<SendingProcess.State>, IStartedBy<SendRequested>
 {
