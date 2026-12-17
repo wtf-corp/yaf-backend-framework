@@ -184,7 +184,7 @@ public sealed class ClaimHeartbeatTests : IDisposable
         (_runs.Count, Stored(lost).Job.ClaimNumber).Should().Be((2, 2));
     }
 
-    // The kept claim has no heartbeat, and the runner releases it once the earlier run has ended; that run's outcome is dropped. The new run
+    // The heartbeat extends the kept claim, and the runner releases it once the earlier run has ended; that run's outcome is dropped. The new run
     // is claim 3 at attempt 2: a claim taken from the released, pending row, not from an expired one, which would count another attempt.
     [Fact]
     public async Task ReleaseWhenTheEarlierRunEnds_MakesTheJobClaimableAgain()
@@ -193,12 +193,8 @@ public sealed class ClaimHeartbeatTests : IDisposable
         await StartAsync();
         await ExpireAsync();
         await UntilAsync(() => Stored(job) is { Status: JobStatus.Running, Job.ClaimNumber: 2 });
-        var claimedUntil = Stored(job).ClaimedUntil;
         _store.Extending = null;
-        var extended = _store.Extended.Count;
-        _clock.Advance(s_beat);
-        await UntilAsync(() => _store.Extended.Count > extended);
-        Stored(job).ClaimedUntil.Should().Be(claimedUntil);
+        await BeatAsync(job);
 
         // A cycle of the runner that was under way may claim the released row before the test sees it pending; else the next poll does.
         _runs.Single().GoOn.SetResult();
@@ -214,6 +210,28 @@ public sealed class ClaimHeartbeatTests : IDisposable
         await UntilAsync(() => Stored(job).Status == JobStatus.Succeeded);
         (Stored(job).Job.ClaimNumber, _runs.Last().Context.Attempt).Should().Be((3, 2));
         Lost(job).Should().ContainSingle();
+    }
+
+    // The owner's decision on #1858 (2026-12-17): the heartbeat extends the kept claim, so a run that goes on past Jobs:ClaimDuration does not
+    // have its row taken over at each expiry, each taking one attempt, until the job is parked unrun while that run goes on.
+    [Fact]
+    public async Task KeptClaimWhileTheEarlierRunGoesOnPastItsDuration_IsNotTakenOverAndNotParked()
+    {
+        var job = Add("ok");
+        await StartAsync();
+        await ExpireAsync();
+        await UntilAsync(() => Stored(job) is { Status: JobStatus.Running, Job.ClaimNumber: 2 });
+        _store.Extending = null;
+
+        // Twelve beats are four claim durations; each also passes a poll, which claims.
+        for (var beat = 0; beat < 12; beat++)
+        {
+            var (extended, claims) = (_store.Extended.Count, _store.Claims);
+            _clock.Advance(s_beat);
+            await UntilAsync(() => _store.Extended.Count > extended && _store.Claims > claims);
+        }
+
+        (Stored(job).Status, Stored(job).Job.ClaimNumber, Stored(job).Job.Attempts).Should().Be((JobStatus.Running, 2, 1));
     }
 
     [Fact]

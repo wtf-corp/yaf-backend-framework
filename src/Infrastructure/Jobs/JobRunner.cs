@@ -30,8 +30,8 @@ namespace YAF.Infrastructure.Jobs;
 // Beside its claims, each runner measures its queue for yaf.jobs.pending and yaf.jobs.lag once every poll interval, also while every slot
 // stays taken (T26), and records it for readiness (T27); a failed measurement is logged by type and the next interval measures again. While
 // handlers run, also during the stop, ClaimHeartbeat extends their claims; the outcome of a run whose claim was lost all the same is logged and
-// dropped, and a runner that claims a job it still runs keeps that claim instead of running the job twice (T66), without a slot and without
-// the claim heartbeat, and releases it once that run has ended, so the row does not lead the queue at each poll (plan 0034, T15). No runner
+// dropped, and a runner that claims a job it still runs keeps that claim instead of running the job twice (T66), without a slot but extended
+// by ClaimHeartbeat, and releases it once that run has ended, so the row does not lead the queue at each poll (plan 0034, T15). No runner
 // runs in a migrator host; any other host without an IJobStore fails its start (JobsRegistration).
 internal sealed partial class JobRunner(IServiceProvider services, bool migrator) : BackgroundService
 {

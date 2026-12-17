@@ -6,7 +6,9 @@ namespace YAF.Infrastructure.Jobs;
 // The heartbeat of the claims of one job runner (07 §1.1; plan 0032, "Claims", T66): every third of Jobs:ClaimDuration it extends the claims
 // of the jobs whose handlers run, through the runner's gate, since the standing scope has one context. An extension whose store fails is
 // logged by the exception's type only (12 §2 rule 3) and the next beat tries again, so a claim outlives two failed beats; a claim that expired
-// and that nobody took yet is held again by the next beat. Cancelling ends it, also while it waits for the gate or the store.
+// and that nobody took yet is held again by the next beat. It extends the claims the runner keeps for jobs whose earlier run goes on too, so
+// such a row is not taken over at each expiry, each taking an attempt (plan 0034, T15; the owner's decision on #1858). Cancelling ends it,
+// also while it waits for the gate or the store.
 internal sealed partial class ClaimHeartbeat(IJobStore store, RunningJobs running, SemaphoreSlim gate, string queue, TimeSpan claimDuration,
                                              TimeProvider time, ILogger logger)
 {
@@ -22,7 +24,7 @@ internal sealed partial class ClaimHeartbeat(IJobStore store, RunningJobs runnin
             try
             {
                 // Read under the gate, so that a job settled while the beat waited is no longer among them.
-                var held = running.Held;
+                IReadOnlyCollection<StoredJob> held = [.. running.Held, .. running.Kept];
                 if (held.Count > 0)
                 {
                     await store.ExtendClaimsAsync(held, claimDuration, ct).ConfigureAwait(false);
