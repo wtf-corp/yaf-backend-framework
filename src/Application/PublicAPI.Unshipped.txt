@@ -797,6 +797,7 @@ YAF.Application.Processes.IHandlesTimeout<TTimeout>.HandleAsync(TTimeout timeout
 YAF.Application.Processes.IProcessContext
 YAF.Application.Processes.IProcessContext.Complete() -> void
 YAF.Application.Processes.IProcessContext.Publish<TEvent>(TEvent integrationEvent) -> void
+YAF.Application.Processes.IProcessContext.Publish<TEvent>(TEvent integrationEvent, YAF.Application.Messaging.PublishOptions! options) -> void
 YAF.Application.Processes.IProcessContext.RequestTimeout<TTimeout>(TTimeout timeout, System.TimeSpan delay) -> void
 YAF.Application.Processes.IProcessContext.Send<TResult>(YAF.Application.ICommand<TResult>! command) -> void
 YAF.Application.Processes.IProcessRouter

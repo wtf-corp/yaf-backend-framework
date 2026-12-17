@@ -27,6 +27,14 @@ internal sealed class ProcessContext(
         _outputs.Add(services => services.GetRequiredService<IIntegrationEventPublisher>().Publish(integrationEvent));
     }
 
+    public void Publish<TEvent>(TEvent integrationEvent, PublishOptions options)
+        where TEvent : IIntegrationEvent
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+        ArgumentNullException.ThrowIfNull(options);
+        _outputs.Add(services => services.GetRequiredService<IIntegrationEventPublisher>().Publish(integrationEvent, options));
+    }
+
     public void Send<TResult>(ICommand<TResult> command)
     {
         ArgumentNullException.ThrowIfNull(command);
