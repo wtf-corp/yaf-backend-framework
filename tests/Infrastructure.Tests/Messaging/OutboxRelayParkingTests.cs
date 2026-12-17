@@ -20,7 +20,8 @@ using YAF.Testing;
 namespace Infrastructure.Tests.Messaging;
 
 // 06 §3.1 steps 3–4 (record the failure with backoff, park after Outbox:MaxAttempts), §8 outbox 5; 09 §8 (outbox.parked); 12 §7 (the relay's
-// backoff is the one layer of retries); plan 0027, T19. Outbox:MaxAttempts is 3 here. Time is the test's clock; nothing sleeps.
+// backoff is the one layer of retries); plan 0027, T19. Outbox:MaxAttempts is 3 here. The relay's backoff runs on the test's clock;
+// what it logs after the store returned is awaited in real time (UntilLoggedAsync).
 public sealed class OutboxRelayParkingTests : IDisposable
 {
     private const string Type = "conference.catalog.room-booked.v1";
@@ -46,6 +47,7 @@ public sealed class OutboxRelayParkingTests : IDisposable
 
         await StartAsync().ConfigureAwait(true);
         await FailAsync(MaxAttempts).ConfigureAwait(true);
+        await UntilLoggedAsync(TelemetryCatalog.OutboxRowParked).ConfigureAwait(true);
 
         _store.Failures.Select(f => (f.Attempts, f.Park)).Should().Equal((1, false), (2, false), (3, true));
         var parked = Events(SecurityEventTypes.OutboxParked).Should().ContainSingle().Subject;
@@ -157,7 +159,8 @@ public sealed class OutboxRelayParkingTests : IDisposable
 
     private IReadOnlyList<FakeLogRecord> Logs() => _host!.Services.GetFakeLogCollector().GetSnapshot();
 
-    // The relay logs a failed publish after the store has recorded it (06 §3.1), so the log is awaited in real time, as Eventually does.
+    // The relay logs a failed publish, and records the parking's security event and then logs it, after the store has recorded the failure
+    // (06 §3.1), so the log is awaited in real time, as Eventually does.
     private async Task UntilLoggedAsync(int eventId)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
