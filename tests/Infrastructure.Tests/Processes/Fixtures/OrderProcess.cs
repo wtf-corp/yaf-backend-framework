@@ -8,13 +8,14 @@ using YAF.Application.Processes;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
+using YAF.Domain.Events;
 using YAF.Domain;
 
 namespace Infrastructure.Tests.Processes.Fixtures;
 
-internal sealed record OrderPlaced(string Order);
+internal sealed record OrderPlaced(string Order) : DomainEvent;
 
-internal sealed record OrderPaid(string Order, bool Refused = false);
+internal sealed record OrderPaid(string Order, bool Refused = false) : DomainEvent;
 
 // The process manager of the router's tests: it keeps the messages it handled and the tenant it ran in, in a field and a property, as the
 // examples of 04 §9 and of ProcessManager<TState> write their state.

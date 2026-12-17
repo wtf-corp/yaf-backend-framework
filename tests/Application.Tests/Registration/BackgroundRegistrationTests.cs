@@ -140,10 +140,12 @@ public sealed class BackgroundRegistrationTests
     [Job("catalog.close-session")]
     internal sealed record CloseSession : IJob;
 
-    /// <summary>Messages only listed by their types, so they are abstract.</summary>
-    internal abstract record OrderPlaced;
+    /// <summary>
+    /// Messages only listed by their types, so they are abstract; domain events, as a process manager takes no other message but a timeout.
+    /// </summary>
+    internal abstract record OrderPlaced : DomainEvent;
 
-    internal abstract record OrderPaid;
+    internal abstract record OrderPaid : DomainEvent;
 
     internal sealed record OrderTimedOut;
 

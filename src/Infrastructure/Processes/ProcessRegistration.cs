@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Configuration;
 using YAF.Application.Processes;
 using YAF.Application.Registration;
+using YAF.Core.Messaging;
+using YAF.Domain.Events;
 using YAF.Infrastructure.Messaging;
 
 namespace YAF.Infrastructure.Processes;
@@ -28,9 +30,10 @@ internal static class ProcessRegistration
 }
 
 // Fails the start on a process manager this host cannot run (04 §9; plan 0032, Q8): one whose name is over the bound of the actor columns or is
-// another's, which would share its stored processes, one whose state has a classified member, which no retention or erasure covers before M10
-// and M12, a member whose content that check cannot see, or one that would be lost between two messages, and any in a host without a state
-// store. A migrator handles no message and needs no store.
+// another's, which would share its stored processes, one with a message that is neither a domain nor an integration event, which no adapter
+// delivers, one whose state has a classified member, which no retention or erasure covers before M10 and M12, a member whose content that
+// check cannot see, or one that would be lost between two messages, and any in a host without a state store. A migrator handles no message and
+// needs no store.
 file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceProviderIsService services, bool migrator) : IStartupCheck
 {
     public string Name => "process-managers";
@@ -50,6 +53,15 @@ file sealed class ProcessManagerStartupCheck(ProcessRegistry registry, IServiceP
             {
                 failures.Add($"The consumer name of process manager {process.ProcessType} has {process.Name.Length} characters, and at most "
                     + $"{IntegrationEventRegistry.MaxConsumerNameLength} are allowed: give the class a shorter one with [Consumer(name)].");
+            }
+
+            // The generated adapter delivers domain and integration events only; any other message is listed and never handled.
+            var undelivered = process.MessageTypes
+                .Where(type => !type.IsAssignableTo(typeof(IDomainEvent)) && !type.IsAssignableTo(typeof(IIntegrationEvent))).ToList();
+            if (undelivered.Count > 0)
+            {
+                failures.Add($"Process manager {process.ProcessType} handles messages that are neither a domain event nor an integration event, "
+                    + $"{string.Join(", ", undelivered)}, and no handler would receive them: make each an IDomainEvent or an IIntegrationEvent.");
             }
 
             if (ProcessRegistry.ClassifiedMember(process.StateType) is { } member)

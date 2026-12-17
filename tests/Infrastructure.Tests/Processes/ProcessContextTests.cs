@@ -14,6 +14,7 @@ using YAF.Application.UnitOfWork;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
+using YAF.Domain.Events;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Jobs.Cron;
@@ -244,9 +245,9 @@ public sealed class ProcessContextTests : IDisposable
     }
 }
 
-internal sealed record VisitStarted(string Visit, string Reason = "nobody came");
+internal sealed record VisitStarted(string Visit, string Reason = "nobody came") : DomainEvent;
 
-internal sealed record VisitChanged(string Visit, string Action);
+internal sealed record VisitChanged(string Visit, string Action) : DomainEvent;
 
 internal sealed record VisitExpired(string Reason);
 
