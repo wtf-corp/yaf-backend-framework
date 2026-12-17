@@ -2,12 +2,16 @@ using System.Collections.Concurrent;
 using Infrastructure.Tests.Jobs.Fixtures;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
+using YAF.Application.Errors;
 using YAF.Application.Jobs;
 using YAF.Application.Registration;
 using YAF.Application.Scheduling;
+using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Core.Results;
@@ -32,14 +36,16 @@ public sealed class CronExecutionTests : IDisposable
     private readonly InMemoryJobStore _store;
     private readonly CronScript _script = new();
     private readonly ConcurrentQueue<UnitOfWorkRun> _unitsOfWork = new();
+    private readonly ConcurrentDictionary<TenantId, bool> _conflicting = new();
     private readonly IHost _host;
 
     public CronExecutionTests()
     {
         _store = new InMemoryJobStore(_clock.TimeProvider);
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Logging.AddFakeLogging();
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<IJobStore>(_store).AddSingleton(new JobRuns())
-            .AddScoped<IUnitOfWork>(provider => new RecordingUnitOfWork(provider.GetRequiredService<IExecutionContextAccessor>(), _unitsOfWork))
+            .AddScoped<IUnitOfWork>(provider => new RecordingUnitOfWork(provider.GetRequiredService<IExecutionContextAccessor>(), _unitsOfWork, _conflicting))
             .AddSingleton(JobHandlerRegistration.Create<Probe, ProbeHandler<Probe>>())
             .AddScoped(provider => new ProbeHandler<Probe>(provider.GetRequiredService<JobRuns>(),
                 provider.GetRequiredService<IExecutionContextAccessor>(), provider.GetRequiredService<IDispatcher>()))
@@ -138,6 +144,28 @@ public sealed class CronExecutionTests : IDisposable
             .Equal(((TenantId?)s_first, true), ((TenantId?)s_second, false), ((TenantId?)s_third, true));
     }
 
+    // 12 §2 rule 3: each failing tenant is logged by the cron job's name, the tenant, the exception's type and the unit of work's error codes,
+    // never by the exception's message.
+    [Fact]
+    public async Task TenantThatFails_IsLoggedByTenantTypeAndCodes()
+    {
+        _conflicting[s_first] = true;
+        _script.Run = (cron, _, ct) => FanOutAsync(cron, [s_first, s_second, s_third], (tenant, _, _) =>
+            tenant == s_second ? throw new InvalidOperationException("attendee-0001@example.test") : ValueTask.CompletedTask, ct);
+
+        var outcome = await RunAsync();
+
+        outcome.Kind.Should().Be(JobOutcomeKind.Failed);
+        var records = _host.Services.GetFakeLogCollector().GetSnapshot().Where(record => record.Id.Id == TelemetryCatalog.JobFailed).ToList();
+        records.Select(record => (record.Level, record.GetStructuredStateValue("JobName"), record.GetStructuredStateValue("TenantId"),
+                record.GetStructuredStateValue("ExceptionType"), record.GetStructuredStateValue("ErrorCodes")))
+            .Should().Equal((LogLevel.Warning, Name, s_first.ToString(), "none", ApplicationErrors.ConcurrencyConflict.Code),
+                (LogLevel.Warning, Name, s_second.ToString(), typeof(InvalidOperationException).ToString(), "none"));
+        records.Should().OnlyContain(record => record.Id.Name == nameof(TelemetryCatalog.JobFailed));
+        records.Should().NotContain(record => record.Message.Contains("attendee-0001", StringComparison.Ordinal)
+            || record.StructuredState!.Any(pair => (pair.Value ?? string.Empty).Contains("attendee-0001", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task EmptyTenantId_IsRefused()
     {
@@ -187,7 +215,9 @@ public sealed class CronExecutionTests : IDisposable
     private sealed record UnitOfWorkRun(IExecutionContext Context, bool Committed);
 
     // A unit of work of one scope that records the scope's context and whether it would have committed; a failure or an exception rolls back.
-    private sealed class RecordingUnitOfWork(IExecutionContextAccessor accessor, ConcurrentQueue<UnitOfWorkRun> runs) : IUnitOfWork
+    // For a tenant listed as conflicting it fails with core.concurrency.conflict, as a commit that lost a race does.
+    private sealed class RecordingUnitOfWork(
+        IExecutionContextAccessor accessor, ConcurrentQueue<UnitOfWorkRun> runs, ConcurrentDictionary<TenantId, bool> conflicting) : IUnitOfWork
     {
         public async ValueTask<TResult> ExecuteAsync<TResult>(Func<CancellationToken, ValueTask<TResult>> work, CancellationToken ct)
             where TResult : IResult
@@ -197,6 +227,11 @@ public sealed class CronExecutionTests : IDisposable
             try
             {
                 var result = await work(ct).ConfigureAwait(false);
+                if (accessor.Current.TenantId is { } tenant && conflicting.ContainsKey(tenant))
+                {
+                    return ResultFactory.Failure<TResult>([ApplicationErrors.ConcurrencyConflict.ToError()]);
+                }
+
                 committed = result.IsSuccess;
                 return result;
             }
