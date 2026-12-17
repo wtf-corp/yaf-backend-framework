@@ -1,5 +1,6 @@
 using IntegrationTestApp;
 using IntegrationTestApp.Authorization;
+using IntegrationTestApp.Notes;
 using IntegrationTestApp.Workers;
 using YAF.Application;
 using YAF.Http;
@@ -29,6 +30,7 @@ builder.Services.AddYafApplication(app => app
     .AddCapabilities<TestAppCapabilities>()
     .UsePipeline(pipeline => pipeline.UseDefaults()));
 builder.AddYafPostgres<TestAppContext>("app");
+builder.Services.AddScoped<INoteRepository, NoteRepository>();
 
 // Outbox and inbox in the app's context, and a consumer of the app's own events: the topic is testapp.notes.events. The app chooses the
 // in-memory transport until the factory does (plan 0027, T42).

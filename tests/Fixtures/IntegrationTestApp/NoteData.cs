@@ -1,6 +1,8 @@
+using IntegrationTestApp.Notes;
 using YAF.Persistence.EfCore;
 
 namespace IntegrationTestApp;
 
-// The one table of the test app; the migration creates it.
-internal sealed class NoteData : AggregateData;
+// The table of the aggregate Note; the generator emits its members. StoreNoteHandler and the tests also add rows directly.
+[MementoData]
+internal sealed partial class NoteData : Note.IMemento;
