@@ -114,7 +114,7 @@ public static class TelemetryCatalog
     /// <summary>Counter: deliveries dead-lettered, by type and reason.</summary>
     public const string MessagingDeadLetteredMetric = "yaf.messaging.dead_lettered";
 
-    /// <summary>Gauge: jobs due and not yet run, by queue and job name.</summary>
+    /// <summary>Gauge: jobs pending, due or not, by queue.</summary>
     public const string JobsPendingMetric = "yaf.jobs.pending";
 
     /// <summary>Gauge (s): how long the oldest due job has waited, by queue and job name.</summary>

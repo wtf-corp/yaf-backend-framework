@@ -2,12 +2,13 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using YAF.Application.Telemetry;
+using YAF.Core.Classification;
 
 namespace YAF.Infrastructure.Jobs;
 
 // The spans and instruments of jobs and cron (12 §4, §5; 07 §1.1, metrics; plan 0032, T26, T65), with the names of TelemetryCatalog. The span
 // yaf.job {JobName} of one attempt is linked to the trace that scheduled the job, never its child (12 §4, async work), and carries the attempt
-// and the correlation id (12 §1). Duration, failed and parked are by queue and job name; pending and lag by queue, since the store measures a
+// and the correlation id (12 §1), the latter through YafActivity and so the host's redaction policy (12 §3). Duration, failed and parked are by queue and job name; pending and lag by queue, since the store measures a
 // queue. The span yaf.cron {JobName} is one instance's attempt to trigger an occurrence; triggered and skipped are by job name. No tenant id,
 // user id, value of the payload or value of the configuration is a dimension or an attribute.
 internal sealed class JobsTelemetry
@@ -34,7 +35,7 @@ internal sealed class JobsTelemetry
     {
         _time = time;
         var meter = Meter(meterFactory);
-        meter.CreateObservableGauge(TelemetryCatalog.JobsPendingMetric, Pending, description: "Jobs due and not yet run.");
+        meter.CreateObservableGauge(TelemetryCatalog.JobsPendingMetric, Pending, description: "Jobs pending, due or not, by queue.");
         meter.CreateObservableGauge(TelemetryCatalog.JobsLagMetric, Lag, unit: "s", description: "How long the oldest due job has waited.");
     }
 
@@ -61,9 +62,18 @@ internal sealed class JobsTelemetry
         ActivityLink[] links = ActivityContext.TryParse(job.TraceParent, null, isRemote: true, out var scheduling) ? [new ActivityLink(scheduling)] : [];
         return s_source.StartActivity(
             ActivityKind.Internal,
-            tags: [new("yaf.job.attempt", job.Attempts + 1), new("yaf.correlation_id", job.CorrelationId.ToString())],
+            tags: [new("yaf.job.attempt", job.Attempts + 1)],
             links: links,
             name: $"{TelemetryCatalog.JobSpan} {job.Name}");
+    }
+
+    // Sets yaf.correlation_id on the job's span, the current activity, when there is one.
+    public static void Correlate(Activity? activity, StoredJob job, YafActivity yafActivity)
+    {
+        if (activity is not null)
+        {
+            yafActivity.SetTag("yaf.correlation_id", job.CorrelationId.ToString(), YafTaxonomy.Internal);
+        }
     }
 
     // Starts yaf.cron {JobName} for the occurrence whose job row this is; null when nobody listens.
