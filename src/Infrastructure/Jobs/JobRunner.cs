@@ -210,6 +210,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         var logger = scope.GetRequiredService<ILogger<JobRunner>>();
         var store = scope.GetRequiredService<IJobStore>();
         var gate = new SemaphoreSlim(1, 1);
+        Task? abandoned = null;
         using var claiming = new SemaphoreSlim(1, 1);
         var settling = new ClaimedJobStore(store, logger);
         var failures = new JobFailures(settling, scope.GetRequiredService<ISecurityEventRecorder>(), time, gate, telemetry, logger);
@@ -265,9 +266,16 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
             }
         }
 
-        // Once the last run has ended, also one that outlived the shutdown timeout, which still settles through the gate.
+        // Once the last run has ended, also one that outlived the shutdown timeout, which still settles through the gate, and a release the
+        // stop gave up on has ended, so that the scope ends after both.
         async Task DisposeTheGateAsync()
         {
+            if (abandoned is not null)
+            {
+                await abandoned.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                gate.Release();
+            }
+
             await running.WhenAllEndedAsync(CancellationToken.None).ConfigureAwait(false);
             gate.Dispose();
         }
@@ -291,7 +299,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                 using var bound = new CancellationTokenSource(options.ClaimDuration, time);
                 try
                 {
-                    await ReleaseAsync(store, held, gate, bound.Token).ConfigureAwait(false);
+                    await ReleaseAsync(store, held, gate, release => abandoned = release, bound.Token).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
                 {
@@ -325,7 +333,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         {
             try
             {
-                await ReleaseAsync(store, [job], gate, CancellationToken.None).ConfigureAwait(false);
+                await ReleaseAsync(store, [job], gate, static _ => { }, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -334,18 +342,27 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
         }
     }
 
-    // Cancelling ends the wait for the gate and the store's call; the gate is released only once that call has ended, so a store that does
-    // not heed the token holds the stop.
-    private static async Task ReleaseAsync(IJobStore store, IReadOnlyCollection<StoredJob> jobs, SemaphoreSlim gate, CancellationToken ct)
+    // Cancelling ends the wait for the gate and for the store, also a store that does not heed the token; a call that goes on keeps the gate
+    // and is handed to abandoned, so that no settle shares the store with it.
+    private static async Task ReleaseAsync(IJobStore store, IReadOnlyCollection<StoredJob> jobs, SemaphoreSlim gate, Action<Task> abandoned,
+                                           CancellationToken ct)
     {
         await gate.WaitAsync(ct).ConfigureAwait(false);
+        var release = store.ReleaseClaimsAsync(jobs, ct).AsTask();
         try
         {
-            await store.ReleaseClaimsAsync(jobs, ct).ConfigureAwait(false);
+            await release.WaitAsync(ct).ConfigureAwait(false);
         }
         finally
         {
-            gate.Release();
+            if (release.IsCompleted)
+            {
+                gate.Release();
+            }
+            else
+            {
+                abandoned(release);
+            }
         }
     }
 

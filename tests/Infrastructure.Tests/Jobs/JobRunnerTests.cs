@@ -463,15 +463,15 @@ public sealed class JobRunnerTests : IDisposable
 
         public void Ran(Run run) => Change(() => _runs.Add(run));
 
-        // From now on a release of claims does not return until its token is cancelled.
+        // From now on a release of claims never returns, whatever its token.
         public void HangReleases() => Change(() => _hangReleases = true);
 
-        // Records the release; true once HangReleases was called.
-        public bool Released()
+        // Records the release; a task that never completes once HangReleases was called, else null.
+        public Task? Released()
         {
             var hang = false;
             Change(() => (_releases, hang) = (_releases + 1, _hangReleases));
-            return hang;
+            return hang ? new TaskCompletionSource().Task : null;
         }
 
         // Records the claim and its token; throws the failure set for its queue once.
@@ -583,7 +583,7 @@ public sealed class JobRunnerTests : IDisposable
             inner.ExtendClaimsAsync(jobs, duration, ct);
 
         public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) =>
-            watch.Released() ? new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, ct)) : inner.ReleaseClaimsAsync(jobs, ct);
+            watch.Released() is { } hang ? new ValueTask(hang) : inner.ReleaseClaimsAsync(jobs, ct);
 
         public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) => inner.MeasureAsync(queue, ct);
 
