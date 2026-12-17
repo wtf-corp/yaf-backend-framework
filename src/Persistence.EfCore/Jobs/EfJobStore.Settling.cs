@@ -47,7 +47,7 @@ internal sealed partial class EfJobStore
         return await WriteAsync(token => Claimed(job).ExecuteUpdateAsync(
             setters =>
             {
-                Unclaim(setters.SetProperty(r => r.Status, state).SetProperty(r => r.Attempts, attempts).SetProperty(r => r.LastError, lastError));
+                JobRows.Unclaim(setters.SetProperty(r => r.Status, state).SetProperty(r => r.Attempts, attempts).SetProperty(r => r.LastError, lastError));
                 if (status == JobStatus.Pending)
                 {
                     setters.SetProperty(r => r.NotBefore, notBefore.ToUniversalTime());
@@ -65,7 +65,7 @@ internal sealed partial class EfJobStore
         ArgumentNullException.ThrowIfNull(job);
         var at = notBefore.ToUniversalTime();
         return await WriteAsync(token => Claimed(job).ExecuteUpdateAsync(
-            setters => Unclaim(setters.SetProperty(r => r.Status, "pending").SetProperty(r => r.NotBefore, at)), token), ct).ConfigureAwait(false) == 1;
+            setters => JobRows.Unclaim(setters.SetProperty(r => r.Status, "pending").SetProperty(r => r.NotBefore, at)), token), ct).ConfigureAwait(false) == 1;
     }
 
     public async ValueTask ExtendClaimsAsync(IReadOnlyCollection<StoredJob> jobs, TimeSpan duration, CancellationToken ct)
@@ -80,14 +80,14 @@ internal sealed partial class EfJobStore
     {
         ArgumentNullException.ThrowIfNull(jobs);
         await WriteEachAsync(jobs, (job, token) => Claimed(job).ExecuteUpdateAsync(
-            setters => Unclaim(setters.SetProperty(r => r.Status, "pending")), token), ct).ConfigureAwait(false);
+            setters => JobRows.Unclaim(setters.SetProperty(r => r.Status, "pending")), token), ct).ConfigureAwait(false);
     }
 
     public async ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(queue);
         var now = timeProvider.GetUtcNow();
-        var backlog = await Rows().AsNoTracking()
+        var backlog = await JobRows.Reachable(db).AsNoTracking()
             .Where(row => row.Queue == queue && (row.Status == "pending" || row.Status == "parked"))
             .GroupBy(_ => 1)
             .Select(rows => new
@@ -104,25 +104,10 @@ internal sealed partial class EfJobStore
     public async ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
     {
         var at = before.ToUniversalTime();
-        return await WriteAsync(token => Rows()
+        return await WriteAsync(token => JobRows.Reachable(db)
             .Where(row => (row.Status == "succeeded" || row.Status == "failed") && row.CompletedAt < at)
             .ExecuteDeleteAsync(token), ct).ConfigureAwait(false);
     }
-
-    // The rows of yaf_jobs the scope may reach: every row inside an elevation, outside one the rows of the context's tenants
-    // (tenant_id = ANY(...)), never a row without a tenant.
-    private IQueryable<JobRow> Rows()
-    {
-        if (db.IsCrossTenant)
-        {
-            return db.Set<JobRow>();
-        }
-
-        var tenants = Tenants();
-        return db.Set<JobRow>().Where(row => row.Tenant != null && tenants.Contains(row.Tenant.Value));
-    }
-
-    private Guid[] Tenants() => db.CurrentTenantId is { } current ? [current, .. db.AdditionalTenantIds] : db.AdditionalTenantIds;
 
     // The job's row while it is running under the claim the job was returned with.
     private IQueryable<JobRow> Claimed(StoredJob job)
@@ -130,14 +115,11 @@ internal sealed partial class EfJobStore
         var id = job.Id.Value;
         var holder = job.ClaimedBy;
         var claimNumber = job.ClaimNumber;
-        return Rows().Where(row => row.Id == id && row.Status == "running" && row.ClaimedBy == holder && row.ClaimNumber == claimNumber);
+        return JobRows.Reachable(db).Where(row => row.Id == id && row.Status == "running" && row.ClaimedBy == holder && row.ClaimNumber == claimNumber);
     }
 
     private static void Succeed(UpdateSettersBuilder<JobRow> setters, DateTimeOffset now)
-        => Unclaim(setters.SetProperty(r => r.Status, "succeeded").SetProperty(r => r.CompletedAt, now));
-
-    private static void Unclaim(UpdateSettersBuilder<JobRow> setters)
-        => setters.SetProperty(r => r.ClaimedBy, (string?)null).SetProperty(r => r.ClaimedUntil, (DateTimeOffset?)null);
+        => JobRows.Unclaim(setters.SetProperty(r => r.Status, "succeeded").SetProperty(r => r.CompletedAt, now));
 
     // One write of the runner, in a transaction of its own inside the context's execution strategy; returns the rows it changed.
     private Task<int> WriteAsync(Func<CancellationToken, Task<int>> write, CancellationToken ct)

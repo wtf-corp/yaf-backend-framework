@@ -34,7 +34,7 @@ internal sealed partial class EfJobStore(YafDbContext db, IJobStatements stateme
                 $"No unit of work is active on {db.GetType().Name}: job {job.Name} is scheduled in the unit of work of a command, never in a query or outside one.");
         }
 
-        if (!db.IsCrossTenant && (job.Tenant is not { } tenant || !Tenants().Contains(tenant.Value)))
+        if (!db.IsCrossTenant && (job.Tenant is not { } tenant || !JobRows.Tenants(db).Contains(tenant.Value)))
         {
             throw new InvalidOperationException(
                 $"Job {job.Name} is scheduled for a tenant this scope may not reach: outside an elevation a job runs in one of the scope's tenants.");
