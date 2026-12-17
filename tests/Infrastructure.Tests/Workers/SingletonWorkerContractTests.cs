@@ -55,6 +55,24 @@ public sealed class SingletonWorkerContractTests
         await host.StopAsync(Ct);
     }
 
+    public static TheoryData<TimeSpan> NoPause => new(TimeSpan.Zero, TimeSpan.FromSeconds(-1), Timeout.InfiniteTimeSpan);
+
+    // Plan 0034, T32: a worker without a pause would run in a loop on the holder of its lock.
+    [Theory]
+    [MemberData(nameof(NoPause))]
+    public async Task WorkerWithAnIntervalOfZeroOrLess_FailsTheStart(TimeSpan interval)
+    {
+        using var host = Build(services => services.AddSingleton(new Pause(interval))
+            .AddSingleton<IDistributedLock>(new InMemoryDistributedLock())
+            .AddSingleton(TimeProvider.System).AddSingleton<IHeartbeatRegistry, HeartbeatRegistry>()
+            .AddYafSingletonWorker<Spinner>());
+
+        var start = () => host.StartAsync(Ct);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .Which.Message.Should().Contain(new Spinner(new Pause(interval)).GetType().FullName).And.Contain(nameof(ISingletonWorker.Interval));
+    }
+
     [Fact]
     public async Task MigratorHost_ChecksNoWorker()
     {
@@ -92,4 +110,15 @@ public sealed class SingletonWorkerContractTests
     private sealed class OtherSealer() : Worker(SharedName);
 
     private sealed class Sweeper() : Worker("tests.sweeper");
+
+    private sealed record Pause(TimeSpan Interval);
+
+    private sealed class Spinner(Pause pause) : ISingletonWorker
+    {
+        public string Name => "tests.spinner";
+
+        public TimeSpan Interval => pause.Interval;
+
+        public ValueTask RunAsync(CancellationToken ct) => ValueTask.CompletedTask;
+    }
 }
