@@ -26,6 +26,13 @@ public interface IProcessContext
     /// <typeparam name="TTimeout">The timeout type; the process manager implements <see cref="IHandlesTimeout{TTimeout}"/> for it.</typeparam>
     /// <param name="timeout">The timeout message, handed back to the process when it is due.</param>
     /// <param name="delay">How long to wait; not negative.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay"/> is negative. Nothing is written.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The process manager does not implement <see cref="IHandlesTimeout{TTimeout}"/> for the timeout's runtime type. Nothing is written.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// A string of <paramref name="timeout"/> holds a control character or invalid Unicode. Nothing is written.
+    /// </exception>
     void RequestTimeout<TTimeout>(TTimeout timeout, TimeSpan delay)
         where TTimeout : notnull;
 
