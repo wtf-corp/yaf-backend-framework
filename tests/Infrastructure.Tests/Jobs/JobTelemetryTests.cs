@@ -76,8 +76,8 @@ public sealed partial class JobTelemetryTests : IDisposable
     public async Task Span_CarriesAttemptAndCorrelationId()
     {
         var row = Row("ok") with { Attempts = 1 };
-        var thrown = Row("throw");
-        var conflict = Row("fail");
+        var thrown = Row("throw", maxAttempts: 1);
+        var conflict = Row("fail", maxAttempts: 1);
         await Build(row, thrown, conflict).StartAsync(Ct);
 
         var span = await SpanAsync(row);
