@@ -72,6 +72,35 @@ public sealed class SingletonWorkerHostTests : IDisposable
         Logs(host).Should().NotContain(record => record.Id.Id == TelemetryCatalog.SingletonWorkerFailed);
     }
 
+    // The owner's decision of 2026-12-17 on #1744: a lost lock is logged by the worker's name, with no value.
+    [Fact]
+    public async Task LostLock_IsLoggedAs5024()
+    {
+        var probe = new Probe { Work = UntilCancelledAsync };
+        var host = await StartAsync(probe);
+
+        await _lock.LoseAsync(Name);
+        await TickUntilAsync(() => probe.Runs == 2);
+
+        var record = Logs(host).Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.SingletonWorkerLockLost).Subject;
+        (record.Id.Name, record.Level, record.GetStructuredStateValue("WorkerName"))
+            .Should().Be((nameof(TelemetryCatalog.SingletonWorkerLockLost), LogLevel.Warning, Name));
+        record.StructuredState!.Select(pair => pair.Key).Should().BeEquivalentTo("WorkerName", "{OriginalFormat}");
+    }
+
+    // Only Lost is a lost lock.
+    [Fact]
+    public async Task HostStopping_LogsNoLostLock()
+    {
+        var probe = new Probe { Work = UntilCancelledAsync };
+        var host = await StartAsync(probe);
+
+        await host.StopAsync(Ct);
+
+        probe.LastToken.IsCancellationRequested.Should().BeTrue();
+        Logs(host).Should().NotContain(record => record.Id.Id == TelemetryCatalog.SingletonWorkerLockLost);
+    }
+
     [Fact]
     public async Task HostWithoutALock_FailsTheStartNamingTheFix()
     {

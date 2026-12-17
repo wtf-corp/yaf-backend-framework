@@ -58,6 +58,12 @@ internal sealed partial class SingletonWorkerHost(IServiceProvider services, boo
                 await GuardAsync(() => RunWorkerAsync(held.Token), "it releases its lock and is tried again", held.Token).ConfigureAwait(false);
             }
 
+            // Only Lost is a lost lock, in either lock mode; a stop is none (the owner's decision of 2026-12-17 on #1744).
+            if (handle.Lost.IsCancellationRequested)
+            {
+                Log.LockLost(_logger, worker.Name);
+            }
+
             await BeatUntilEndAsync(handle.DisposeAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -130,5 +136,9 @@ internal sealed partial class SingletonWorkerHost(IServiceProvider services, boo
         [LoggerMessage(EventId = TelemetryCatalog.SingletonWorkerFailed, EventName = nameof(TelemetryCatalog.SingletonWorkerFailed),
             Level = LogLevel.Error, Message = "Singleton worker {WorkerName} failed with {ExceptionType}; {Then}")]
         public static partial void Failed(ILogger logger, string workerName, string exceptionType, string then);
+
+        [LoggerMessage(EventId = TelemetryCatalog.SingletonWorkerLockLost, EventName = nameof(TelemetryCatalog.SingletonWorkerLockLost),
+            Level = LogLevel.Warning, Message = "Singleton worker {WorkerName} lost its lock; its run is cancelled and it asks for the lock again")]
+        public static partial void LockLost(ILogger logger, string workerName);
     }
 }

@@ -774,6 +774,7 @@ const YAF.Application.Telemetry.TelemetryCatalog.CronOccurrencesSkipped = 5020 -
 const YAF.Application.Telemetry.TelemetryCatalog.ProcessMessageIgnored = 5021 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.SingletonWorkerStarted = 5022 -> int
 const YAF.Application.Telemetry.TelemetryCatalog.SingletonWorkerFailed = 5023 -> int
+const YAF.Application.Telemetry.TelemetryCatalog.SingletonWorkerLockLost = 5024 -> int
 abstract YAF.Application.Scheduling.CronContext.ForEachTenantAsync(System.Collections.Generic.IReadOnlyCollection<YAF.Core.Ids.TenantId>! tenants, System.Func<YAF.Core.Ids.TenantId, YAF.Application.Jobs.IJobScheduler!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! schedule, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 abstract YAF.Application.Scheduling.CronContext.Name.get -> string!
 abstract YAF.Application.Scheduling.CronContext.ScheduledFor.get -> System.DateTimeOffset
