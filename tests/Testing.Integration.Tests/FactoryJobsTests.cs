@@ -42,6 +42,7 @@ public sealed class FactoryJobsTests
         (await NotesAsync(app, tenant).ConfigureAwait(true)).Should().Equal(id);
     }
 
+    #region factory-jobs
     [Fact]
     [Trait("Category", "Docker")]
     public async Task RunDueAsync_AfterTheClockAdvanced_RunsADelayedJob()
@@ -59,6 +60,7 @@ public sealed class FactoryJobsTests
         whileNotDue.Should().BeEmpty();
         (await NotesAsync(app, tenant).ConfigureAwait(true)).Should().Equal(id);
     }
+    #endregion
 
     // The jobs are delayed, so no runner takes them; they are of two tenants, beside a pending job of another type.
     [Fact]
@@ -109,6 +111,7 @@ public sealed class FactoryJobsTests
     }
 
     // CountNotes schedules a StoreNoteLater in each tenant that has notes, so each of them has one more note when the call returns.
+    #region factory-cron
     [Fact]
     [Trait("Category", "Docker")]
     public async Task TriggerAsync_RunsACronJobAndTheJobsItFansOut()
@@ -125,6 +128,7 @@ public sealed class FactoryJobsTests
         (await NotesAsync(app, second).ConfigureAwait(true)).Should().HaveCount(2);
         (await NotesAsync(app, empty).ConfigureAwait(true)).Should().BeEmpty();
     }
+    #endregion
 
     [Fact]
     public async Task TriggerAsync_OfAnUnknownName_Throws()
