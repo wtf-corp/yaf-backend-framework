@@ -203,7 +203,7 @@ dotnet_diagnostic.CA1040.severity = none
 dotnet_diagnostic.CA1040.severity = none
 
 [src/Persistence.EfCore/Processes/IProcessDbContext.cs]
-# CA1040: 05 §2 declares IProcessDbContext as a marker interface that shows no DbSet; the service never reads or writes the process rows itself. Plan 0032 T49 (specs/0032-jobs-cron-processes/plan.md); allowed by the owner on 2026-12-16, decision on #1740.
+# CA1040: 05 §2 names IProcessDbContext as the opt-in interface of yaf_process_state. That it is a marker that shows no DbSet rests on the owner's decision of 2026-12-16 on #1740 (option a): the service never reads or writes the process rows itself. Plan 0032 T49 (specs/0032-jobs-cron-processes/plan.md).
 dotnet_diagnostic.CA1040.severity = none
 
 [src/Persistence.EfCore/Workers/ILeasesDbContext.cs]
