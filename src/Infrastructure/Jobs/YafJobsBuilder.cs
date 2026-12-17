@@ -36,8 +36,9 @@ public sealed class YafJobsBuilder
     /// <typeparam name="TMarker">Any type of the assembly whose job handlers and cron jobs are registered.</typeparam>
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The assembly has no generated registry, or a job type has no <see cref="JobAttribute"/>, another type's name, a second handler or a
-    /// <c>[SecretData]</c> member, or a cron job has another cron job's name. The message names the type.
+    /// The assembly has no generated registry, or a job type has no <see cref="JobAttribute"/>, a name over 189 characters, another type's
+    /// name, a second handler or a <c>[SecretData]</c> member, or a cron job has a name over 188 characters or another cron job's name. The
+    /// message names the type.
     /// </exception>
     public YafJobsBuilder AddHandlersFrom<TMarker>()
     {

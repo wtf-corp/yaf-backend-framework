@@ -58,7 +58,8 @@ public sealed class YafMessagingBuilder
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">
     /// The assembly carries no <see cref="YafHandlersAttribute"/>, or the type it names is not an <see cref="IHandlerRegistry"/>; two handler
-    /// types have one consumer name; or an event type they handle is refused as by <see cref="PublishEventsFrom"/>.
+    /// types have one consumer name; a consumer name is over 184 characters; or an event type they handle is refused as by
+    /// <see cref="PublishEventsFrom"/>.
     /// </exception>
     public YafMessagingBuilder AddHandlersFrom<TMarker>()
     {
