@@ -48,7 +48,7 @@ Items of #1841, in its order, checked at 902fc3e. "Now" names the ticket; "drop"
 | 14 | #1755: `ClassifiedMember` walks the arguments of `ICommand<Result<T>>` | holds: line 38 takes the generic arguments of every interface | now: T29 |
 | 15 | #1759 F1: released jobs that still run keep other due jobs waiting | holds: `Cycle.ClaimAsync` releases them, and they lead the queue again | now: T15 |
 | 16 | #1759 F2, F3: the comment of `JobFailures.cs:15`; `ClaimedJobStore` in `ClaimHeartbeat.cs` | holds | now: T15 |
-| 17 | #1744 F1, F2: no test of a renewal that finds the row gone; the comment at line 13 | holds | now: T23 |
+| 17 | #1744 F1, F2: no test of a renewal that finds the row gone; the comment at line 13 | holds | now: T33 |
 | 18 | #1744: the lock logs nothing when a lease is lost | holds; `GuardAsync` takes the cancellation by `Lost` silently | now: T46, event 5024 `SingletonWorkerLockLost` (owner, 2026-12-17) |
 | 18a | #1744: the lock logs nothing when a renewal fails and the lock survives it | holds | drop: by the owner's confirmation of 2026-12-17 YAF logs only a lost lock; EF Core logs the failed command (decision log) |
 | 19 | #1744: `AddYafLeaseLock` checks only the interface | holds: a context not registered fails at the first `TryAcquireAsync` | now: T24 |
