@@ -77,7 +77,7 @@ public sealed class JobsBuilderTests
         var builder = Builder();
         builder.Services.AddSingleton<IJobStore>(new InMemoryJobStore(TimeProvider.System))
             .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(TimeProvider.System));
-        builder.Services.AddSingleton(SampleJobs.Listed(new RemindSpeaker(SyntheticData.Email(1))));
+        builder.Services.AddSingleton(SampleJobs.Listed(new SendReminder(Guid.Parse("0193c000-0000-7000-8000-000000000003"), "Hall A")));
 
         // What the runners the host starts need beside the store (T23).
         builder.Services.AddYafApplication(_ => { }).AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(TimeProvider.System));
@@ -90,7 +90,7 @@ public sealed class JobsBuilderTests
         registry.Jobs.ToDictionary(job => job.Type, job => job.Handler.HandlerType).Should().Equal(new Dictionary<Type, Type>
         {
             [typeof(CloseSession)] = typeof(CloseSessionHandler),
-            [typeof(RemindSpeaker)] = typeof(ListedHandler<RemindSpeaker>),
+            [typeof(SendReminder)] = typeof(ListedHandler<SendReminder>),
         });
         builder.Services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(CloseSessionHandler))
             .Which.Lifetime.Should().Be(ServiceLifetime.Scoped);
