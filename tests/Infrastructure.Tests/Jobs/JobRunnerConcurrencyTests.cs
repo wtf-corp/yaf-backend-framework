@@ -123,6 +123,8 @@ public sealed class JobRunnerConcurrencyTests : IDisposable
         var stop = _host!.StopAsync(shutdownTimeout.Token);
         await shutdownTimeout.CancelAsync();
         await stop.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        // The stop no longer waits for the cancelled handler, so it may still be on its way into Cancelled.
+        await UntilAsync(() => !_gates.Cancelled.IsEmpty);
 
         var stored = _store.Rows.Single(r => r.Job.Id == row.Id);
         (stored.Status, stored.Job.ClaimedBy, stored.Job.Attempts, stored.Job.ClaimNumber).Should().Be((JobStatus.Pending, (string?)null, 0, 1));
