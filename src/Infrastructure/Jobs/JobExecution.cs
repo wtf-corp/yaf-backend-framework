@@ -5,6 +5,7 @@ using YAF.Application.Context;
 using YAF.Application.Errors;
 using YAF.Application.Jobs;
 using YAF.Application.Pipeline;
+using YAF.Application.Telemetry;
 using YAF.Core.Results;
 using YAF.Infrastructure.Jobs.Cron;
 
@@ -42,7 +43,18 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
     {
         var started = Stopwatch.GetTimestamp();
         using var activity = JobsTelemetry.StartJob(job);
-        var outcome = await RunInScopeAsync(job, activity, ct).ConfigureAwait(false);
+        JobOutcome outcome;
+        try
+        {
+            outcome = await RunInScopeAsync(job, activity, ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException && !(exception is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            // Also an exception of the scope itself, such as a service that fails as the scope disposes it.
+            activity?.SetStatus(ActivityStatusCode.Error);
+            outcome = JobOutcome.Failed(exception);
+        }
+
         _telemetry.Ran(job, Stopwatch.GetElapsedTime(started));
         return outcome;
     }
@@ -53,20 +65,13 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
         await using (scope.ConfigureAwait(false))
         {
             var provider = scope.ServiceProvider;
+            JobsTelemetry.Correlate(activity, job, provider.GetRequiredService<YafActivity>());
             var seed = job.Queue == CronExecution.Queue
                 ? new ExecutionContextSeed(job.Tenant, CronExecution.Actor(job.Name), null, job.CorrelationId, CronExecution.Origin)
                 : new ExecutionContextSeed(job.Tenant, Principal.System($"job:{job.Name}"), job.Initiator, job.CorrelationId, Origin);
             using (provider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
             {
-                try
-                {
-                    return await RunHandlerAsync(provider, job, activity, ct).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException && !(exception is OperationCanceledException && ct.IsCancellationRequested))
-                {
-                    activity?.SetStatus(ActivityStatusCode.Error);
-                    return JobOutcome.Failed(exception);
-                }
+                return await RunHandlerAsync(provider, job, activity, ct).ConfigureAwait(false);
             }
         }
     }

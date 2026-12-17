@@ -43,6 +43,8 @@ public sealed partial class JobTelemetryTests : IDisposable
     private readonly ConcurrentQueue<string> _runs = new();
     private readonly InMemoryJobStore _store;
     private readonly SpanCapture _spans = new();
+    private IRedactorProvider _redactors = new PseudonymisingRedactorProvider();
+    private IJobStore? _jobStore;
     private IHost? _host;
 
     public JobTelemetryTests() => _store = new InMemoryJobStore(_clock.TimeProvider);
@@ -88,6 +90,81 @@ public sealed partial class JobTelemetryTests : IDisposable
             ["yaf.correlation_id"] = row.CorrelationId.ToString(),
         });
         ((await SpanAsync(thrown)).Status, (await SpanAsync(conflict)).Status).Should().Be((ActivityStatusCode.Error, ActivityStatusCode.Unset));
+    }
+
+    // 12 §1, §3: the correlation id is Internal and is set through YafActivity, so a host's redactor for Internal applies to it.
+    [Fact]
+    public async Task CorrelationId_PassesTheRedactionPolicy()
+    {
+        _redactors = new PseudonymisingRedactorProvider(redactInternal: true);
+        var row = Row("ok");
+        await Build(row).StartAsync(Ct);
+
+        var span = await SpanAsync(row);
+
+        span.GetTagItem("yaf.correlation_id").Should().Be(Redacted(row.CorrelationId.ToString()));
+    }
+
+    // 12 §4: a Failure or Unavailable result marks the span failed; a job that asks to run again leaves its status unset.
+    [Fact]
+    public async Task FailureResult_MarksTheSpanError()
+    {
+        var abandoned = Row("abandon", maxAttempts: 1);
+        var unavailable = Row("unavailable", maxAttempts: 1);
+        var retried = Row("retry", maxAttempts: 1);
+        await Build(abandoned, unavailable, retried).StartAsync(Ct);
+
+        var statuses = ((await SpanAsync(abandoned)).Status, (await SpanAsync(unavailable)).Status, (await SpanAsync(retried)).Status);
+
+        statuses.Should().Be((ActivityStatusCode.Error, ActivityStatusCode.Error, ActivityStatusCode.Unset));
+    }
+
+    // An exception marks the span failed also when the job has attempts left and runs again; each attempt is a span of its own.
+    [Fact]
+    public async Task RetryException_MarksTheSpanError()
+    {
+        var row = Row("throw", maxAttempts: 3);
+        await Build(row).StartAsync(Ct);
+
+        await UntilAsync(() => _spans.Of(row).Count > 0);
+
+        _spans.Of(row).Should().OnlyContain(span => span.Status == ActivityStatusCode.Error);
+    }
+
+    // The handler succeeds and its scope fails as it is disposed, outside the handler's call: the span is failed and the attempt timed.
+    [Fact]
+    public async Task ExceptionOutsideTheInnerTry_SetsTheStatusAndTheDuration()
+    {
+        var row = Row("break-scope", maxAttempts: 1);
+        Build(row);
+        using var duration = Collect<double>(TelemetryCatalog.JobsDurationMetric);
+        await _host!.StartAsync(Ct);
+
+        var span = await SpanAsync(row);
+
+        (span.Status, duration.GetMeasurementSnapshot().Count).Should().Be((ActivityStatusCode.Error, 1));
+    }
+
+    // The first measurement of queue default throws: 5017 names the exception's type, not its message, and the next interval measures again.
+    [Fact]
+    public async Task FailedMeasurement_IsLoggedByTypeAndMeasuredAgain()
+    {
+        _jobStore = new FailingFirstMeasurement(_store);
+        Build();
+        using var pending = Collect<long>(TelemetryCatalog.JobsPendingMetric);
+        await _host!.StartAsync(Ct);
+
+        await UntilAsync(() =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(2));
+            pending.RecordObservableInstruments();
+            return pending.GetMeasurementSnapshot().Any(m => (string?)m.Tags["queue"] == "default");
+        });
+
+        var failure = Logs.GetSnapshot().Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.JobRunnerFailed).Subject;
+        (failure.GetStructuredStateValue("Queue"), failure.GetStructuredStateValue("ExceptionType"))
+            .Should().Be(("default", typeof(InvalidOperationException).ToString()));
+        LogAssert.ContainsNo(Logs, Secret);
     }
 
     [Fact]
@@ -190,6 +267,8 @@ public sealed partial class JobTelemetryTests : IDisposable
 
     private static string Pseudonym(string value) => $"p:{(uint)StringComparer.Ordinal.GetHashCode(value) % 100_000}";
 
+    private static string Redacted(string value) => $"redacted:{value}";
+
     [LoggerMessage(EventId = 9301, Level = LogLevel.Information, Message = "The probe ran")]
     private static partial void Ran(ILogger logger);
 
@@ -253,10 +332,10 @@ public sealed partial class JobTelemetryTests : IDisposable
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Logging.AddFakeLogging();
         builder.Services.AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new Recorder())
-            .AddSingleton<IRedactorProvider>(new PseudonymisingRedactorProvider())
+            .AddSingleton(_redactors)
             .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
-            .AddSingleton<IJobStore>(_store)
+            .AddSingleton(_jobStore ?? _store)
             .AddSingleton<ICronOccurrenceStore>(new InMemoryCronOccurrenceStore(_clock.TimeProvider))
             .AddSingleton(JobHandlerRegistration.Create<Probe, TelemetryProbe<Probe>>())
             .AddScoped(provider => new TelemetryProbe<Probe>(_runs, provider.GetRequiredService<ILogger<JobTelemetryTests>>()))
@@ -275,10 +354,14 @@ public sealed partial class JobTelemetryTests : IDisposable
     }
 
     // Generic, so that the generated registry of this assembly does not list it. It logs, then fails, throws, waits or succeeds as the first
-    // word of its job's action says.
-    private sealed class TelemetryProbe<TJob>(ConcurrentQueue<string> runs, ILogger logger) : IJobHandler<TJob>
+    // word of its job's action says; on break-scope it succeeds and its disposal by the job's scope throws.
+    private sealed class TelemetryProbe<TJob>(ConcurrentQueue<string> runs, ILogger logger) : IJobHandler<TJob>, IAsyncDisposable
         where TJob : IJob
     {
+        private bool _breakScope;
+
+        public ValueTask DisposeAsync() => _breakScope ? throw new InvalidOperationException(Secret) : ValueTask.CompletedTask;
+
         public async ValueTask<Result> HandleAsync(TJob job, JobContext context, CancellationToken ct)
         {
             var action = ((Probe)(object)job).Action;
@@ -288,8 +371,17 @@ public sealed partial class JobTelemetryTests : IDisposable
             {
                 case "fail":
                     return Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError());
+                case "abandon":
+                    return Result.Failure(JobErrors.Abandon.ToError());
+                case "unavailable":
+                    return Result.Failure(ApplicationErrors.DependencyUnavailable.ToError());
+                case "retry":
+                    return JobErrors.Retry(TimeSpan.FromHours(1));
                 case "throw":
                     throw new InvalidOperationException(action);
+                case "break-scope":
+                    _breakScope = true;
+                    return Result.Success();
                 case "wait":
                     await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
                     return Result.Success();
@@ -299,8 +391,8 @@ public sealed partial class JobTelemetryTests : IDisposable
         }
     }
 
-    // Collects the stopped spans of source YAF.Infrastructure.Jobs whose correlation id is one of this test's rows; the source is static, so
-    // other tests' runners use it at the same time.
+    // Collects the stopped spans of source YAF.Infrastructure.Jobs whose correlation id, clear or redacted, is one of this test's rows; the
+    // source is static, so other tests' runners use it at the same time.
     private sealed class SpanCapture : IDisposable
     {
         private readonly HashSet<string> _ids = [];
@@ -332,6 +424,7 @@ public sealed partial class JobTelemetryTests : IDisposable
             lock (_stopped)
             {
                 _ids.Add(job.CorrelationId.ToString());
+                _ids.Add(Redacted(job.CorrelationId.ToString()));
             }
         }
 
@@ -339,19 +432,66 @@ public sealed partial class JobTelemetryTests : IDisposable
         {
             lock (_stopped)
             {
-                return [.. _stopped.Where(span => (string?)span.GetTagItem("yaf.correlation_id") == job.CorrelationId.ToString())];
+                return [.. _stopped.Where(span => (string?)span.GetTagItem("yaf.correlation_id") is { } id
+                    && (id == job.CorrelationId.ToString() || id == Redacted(job.CorrelationId.ToString())))];
             }
         }
 
         public void Dispose() => _listener.Dispose();
     }
 
-    private sealed class PseudonymisingRedactorProvider : IRedactorProvider
+    // Pseudonymises personal values; with redactInternal, also prefixes Internal values with "redacted:".
+    private sealed class PseudonymisingRedactorProvider(bool redactInternal = false) : IRedactorProvider
     {
         private static readonly DataClassificationSet s_personal = new(YafTaxonomy.Personal);
+        private static readonly DataClassificationSet s_internal = new(YafTaxonomy.Internal);
 
         public Redactor GetRedactor(DataClassificationSet classifications) =>
-            s_personal.Equals(classifications) ? new PseudonymisingRedactor() : NullRedactor.Instance;
+            s_personal.Equals(classifications) ? new PseudonymisingRedactor()
+            : redactInternal && s_internal.Equals(classifications) ? new PrefixingRedactor()
+            : NullRedactor.Instance;
+    }
+
+    private sealed class PrefixingRedactor : Redactor
+    {
+        public override int GetRedactedLength(ReadOnlySpan<char> input) => Redacted(input.ToString()).Length;
+
+        public override int Redact(ReadOnlySpan<char> source, Span<char> destination)
+        {
+            var redacted = Redacted(source.ToString());
+            redacted.AsSpan().CopyTo(destination);
+            return redacted.Length;
+        }
+    }
+
+    // The store, whose first measurement of queue default throws.
+    private sealed class FailingFirstMeasurement(IJobStore inner) : IJobStore
+    {
+        private int _failed;
+
+        public bool TryAdd(StoredJob job) => inner.TryAdd(job);
+
+        public ValueTask<IReadOnlyList<StoredJob>> ClaimAsync(JobClaim claim, CancellationToken ct) => inner.ClaimAsync(claim, ct);
+
+        public bool Complete(StoredJob job) => inner.Complete(job);
+
+        public ValueTask<bool> CompleteAsync(StoredJob job, CancellationToken ct) => inner.CompleteAsync(job, ct);
+
+        public ValueTask<bool> RecordFailureAsync(StoredJob job, JobStatus status, int attempts, DateTimeOffset notBefore, string lastError,
+                                                  CancellationToken ct) =>
+            inner.RecordFailureAsync(job, status, attempts, notBefore, lastError, ct);
+
+        public ValueTask<bool> RescheduleAsync(StoredJob job, DateTimeOffset notBefore, CancellationToken ct) => inner.RescheduleAsync(job, notBefore, ct);
+
+        public ValueTask ExtendClaimsAsync(IReadOnlyCollection<StoredJob> jobs, TimeSpan duration, CancellationToken ct) =>
+            inner.ExtendClaimsAsync(jobs, duration, ct);
+
+        public ValueTask ReleaseClaimsAsync(IReadOnlyCollection<StoredJob> jobs, CancellationToken ct) => inner.ReleaseClaimsAsync(jobs, ct);
+
+        public ValueTask<JobBacklog> MeasureAsync(string queue, CancellationToken ct) =>
+            queue == "default" && Interlocked.Exchange(ref _failed, 1) == 0 ? throw new InvalidOperationException(Secret) : inner.MeasureAsync(queue, ct);
+
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
     }
 
     private sealed class PseudonymisingRedactor : Redactor
