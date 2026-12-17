@@ -171,8 +171,13 @@ public sealed class CronAcceptanceTests
     }
 
     // The test app with a schedule for SweepNotes and a watched occurrence store. OtherHostOf applies the same, so the hosts share Triggers.
+    // The app's Program starts its host on a thread of its own and disposes it when the start fails, while the factory's start reads that
+    // host's services to wait for it: had the disposal come first, the factory threw ObjectDisposedException in place of the failure (#1850).
+    // So each host starts only once the factory waits for it. The factory builds its hosts one at a time.
     private sealed class App(int competing) : YafWebApplicationFactory<Program, TestAppContext>("app")
     {
+        private TaskCompletionSource _factoryWaits = new();
+
         public TriggerWatch Triggers { get; } = new(competing);
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -183,8 +188,27 @@ public sealed class CronAcceptanceTests
             {
                 var store = services.Last(service => service.ServiceType == typeof(ICronOccurrenceStore)).ImplementationFactory!;
                 services.AddScoped<ICronOccurrenceStore>(provider => new WatchedStore((ICronOccurrenceStore)store(provider), Triggers));
+                services.Insert(0, ServiceDescriptor.Singleton<IAsyncStartupValidator>(_ => new FactoryWaits(_factoryWaits.Task)));
             });
         }
+
+        // The factory's own CreateHost less its port for Kestrel, which these hosts do not use. StartAsync waits for the host's start
+        // only after it has read the host's services.
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            _factoryWaits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = builder.Build();
+            var start = host.StartAsync();
+            _factoryWaits.SetResult();
+            start.GetAwaiter().GetResult();
+            return host;
+        }
+    }
+
+    // The first of the host's startup validators: the others, the check of Cron:Jobs among them, run once the factory waits for the start.
+    private sealed class FactoryWaits(Task factoryWaits) : IAsyncStartupValidator
+    {
+        public Task ValidateAsync(CancellationToken cancellationToken = default) => factoryWaits.WaitAsync(s_limit, cancellationToken);
     }
 
     // What the triggers of every host of a test asked of their stores about SweepNotes.
