@@ -106,6 +106,17 @@ public sealed class ProcessSendTests : IDisposable
         await ThrownByAsync<ArgumentException>(new Unlisted<Dictionary<string, int>>(new() { ["text\u0001"] = 1 }));
     }
 
+    // Only the command is written to the payload: a classified member of its result type is not stored.
+    [Fact]
+    public async Task CommandWhoseResultTypeHasAClassifiedMember_IsSent()
+    {
+        (await RouteAsync(_tenant, context => context.Send(new FindGuest(7)))).ShouldSucceed();
+
+        var outcome = await RunNextAsync();
+
+        outcome.Should().Be(JobOutcome.Completed);
+    }
+
     [Fact]
     public async Task Send_OfACommandTheHostDoesNotRegister_ThrowsAtTheCallAndWritesNothing()
     {
@@ -205,7 +216,8 @@ public sealed class ProcessSendTests : IDisposable
 
             // After the generated registrations, which these replace.
             .AddScoped<IRequestHandler<ReleaseSeat, Result>>(scope => new ReleaseSeatHandler(_sent, scope.GetRequiredService<IExecutionContextAccessor>()))
-            .AddScoped<IRequestHandler<CountSeats, Result>>(_ => new CountSeatsHandler());
+            .AddScoped<IRequestHandler<CountSeats, Result>>(_ => new CountSeatsHandler())
+            .AddScoped<IRequestHandler<FindGuest, Result<Guest>>>(_ => new FindGuestHandler());
         builder.AddYafJobs(_ => { });
         return builder;
     }
@@ -232,6 +244,10 @@ internal sealed record ReleaseSeat(int Seat) : ICommand<Result>
 {
     public string Note = "";
 }
+
+// Its result type has a classified member; the command has none.
+[SystemOnly]
+internal sealed record FindGuest(int Seat) : ICommand<Result<Guest>>;
 
 [SystemOnly]
 internal sealed record CountSeats : IQuery<Result>;
@@ -261,6 +277,11 @@ internal sealed class ReleaseSeatHandler(SentCommands sent, IExecutionContextAcc
         sent.All.Add((request, accessor.Current));
         return ValueTask.FromResult(request.Seat < 0 ? Result.Failure(ApplicationErrors.ConcurrencyConflict.ToError()) : Result.Success());
     }
+}
+
+internal sealed class FindGuestHandler : IRequestHandler<FindGuest, Result<Guest>>
+{
+    public ValueTask<Result<Guest>> HandleAsync(FindGuest request, CancellationToken ct) => ValueTask.FromResult(Result.Success(new Guest("guest-0001@example.test")));
 }
 
 internal sealed class CountSeatsHandler : IRequestHandler<CountSeats, Result>

@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Compliance.Classification;
+using YAF.Application;
 using YAF.Application.Processes;
 using YAF.Application.Registration;
 using YAF.Core.Classification;
@@ -24,7 +25,8 @@ internal sealed class ProcessRegistry(IEnumerable<ProcessManagerRegistration> re
         $"Process manager {process} is not registered: call AddHandlersFrom with its assembly in AddYafApplication.");
 
     // The path of the first member stored with the type that is classified other than Public or Internal, such as State.Guests.Email; null when
-    // there is none. Reads every instance member and constructor parameter, the types below them and those types' own classification.
+    // there is none. Reads every instance member and constructor parameter, the types below them and those types' own classification. The result
+    // type of a request, the argument of IRequest<> and ICommand<>, is not stored with it and is not read.
     public static string? ClassifiedMember(Type type) => ClassifiedMember(type, type.Name, []);
 
     private static string? ClassifiedMember(Type type, string path, HashSet<Type> visited)
@@ -35,7 +37,7 @@ internal sealed class ProcessRegistry(IEnumerable<ProcessManagerRegistration> re
         }
 
         var isFramework = type.Namespace is { } name && (name == "System" || name.StartsWith("System.", StringComparison.Ordinal));
-        var parts = type.GetGenericArguments().Append(type.GetElementType()).Concat(isFramework ? [] : type.GetInterfaces().Append(type.BaseType));
+        var parts = type.GetGenericArguments().Append(type.GetElementType()).Concat(isFramework ? [] : type.GetInterfaces().Where(IsStored).Append(type.BaseType));
         return IsClassified(type)
             ? path
             : parts.OfType<Type>().Select(part => ClassifiedMember(part, path, visited))
@@ -44,6 +46,9 @@ internal sealed class ProcessRegistry(IEnumerable<ProcessManagerRegistration> re
                     : ClassifiedMember(member.Type, $"{path}.{member.Name}", visited)))
                 .FirstOrDefault(found => found is not null);
     }
+
+    private static bool IsStored(Type contract) =>
+        !contract.IsGenericType || (contract.GetGenericTypeDefinition() is var definition && definition != typeof(IRequest<>) && definition != typeof(ICommand<>));
 
     private static IEnumerable<(string? Name, Type Type, ICustomAttributeProvider Attributes)> Members(Type type)
     {

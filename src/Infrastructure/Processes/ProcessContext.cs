@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 using YAF.Application.Jobs;
@@ -39,7 +41,7 @@ internal sealed class ProcessContext(
         _outputs.Add(services => services.GetRequiredService<IJobScheduler>().Schedule(job));
     }
 
-    // The strings are checked here, as the job's own check sees them only inside the payload's JSON, where they are escaped.
+    // The strings are checked here, as the job's own check sees them only inside the payload's JSON, where they are escaped: TimeoutPayload.Write.
     public void RequestTimeout<TTimeout>(TTimeout timeout, TimeSpan delay)
         where TTimeout : notnull
     {
@@ -51,12 +53,7 @@ internal sealed class ProcessContext(
             throw new InvalidOperationException($"Process manager {process.ProcessType} has no handler for the timeout {type}: implement IHandlesTimeout<{type.Name}>.");
         }
 
-        if (StringReader.InvalidTargets(timeout) is { Count: > 0 } invalid)
-        {
-            throw new ArgumentException($"Timeout {type} holds a control character or invalid Unicode in {string.Join(", ", invalid)}.", nameof(timeout));
-        }
-
-        var job = new ProcessTimeoutJob(process.Name, key, type.ToString(), ProcessTimeoutPayload.Write(timeout, type));
+        var job = new ProcessTimeoutJob(process.Name, key, type.ToString(), TimeoutPayload.Write(timeout, type));
         var options = new JobOptions(NotBefore: time.GetUtcNow() + delay);
         _outputs.Add(services => services.GetRequiredService<IJobScheduler>().Schedule(job, options));
     }
@@ -64,4 +61,29 @@ internal sealed class ProcessContext(
     public void Complete() => Status = StoredProcess.Completed;
 
     public void WriteTo(IServiceProvider services) => _outputs.ForEach(write => write(services));
+
+    // Writes a timeout as ProcessTimeoutPayload reads it, with the input guard's check of every string the serializer writes, public fields and
+    // dictionary keys included, which the guard itself does not all read.
+    private abstract class TimeoutPayload : ProcessStateAccess
+    {
+        private static readonly JsonSerializerOptions s_checked = new(Json) { Converters = { new TextConverter() } };
+
+        public static string Write(object timeout, Type type) => JsonSerializer.Serialize(timeout, type, s_checked);
+
+        private sealed class TextConverter : JsonConverter<string>
+        {
+            public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetString();
+
+            public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(Checked(value));
+
+            public override void WriteAsPropertyName(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+                writer.WritePropertyName(Checked(value));
+
+            private static string Checked(string value) => StringReader.InvalidTargets(new Text(value)).Count == 0
+                ? value
+                : throw new ArgumentException("A timeout requested by a process manager holds a control character or invalid Unicode.", nameof(value));
+
+            private sealed record Text(string Value);
+        }
+    }
 }

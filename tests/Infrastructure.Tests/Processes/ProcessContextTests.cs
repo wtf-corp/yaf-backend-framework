@@ -163,6 +163,18 @@ public sealed class ProcessContextTests : IDisposable
         (await route.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(expected);
     }
 
+    // The payload is written with public fields too, which the input guard does not read.
+    [Fact]
+    public async Task TimeoutWithAControlCharacterInAPublicField_IsRefused()
+    {
+        await RouteAsync(new VisitStarted(Visit));
+
+        var route = () => RouteAsync(new VisitChanged(Visit, "control character in a field"));
+
+        await route.Should().ThrowAsync<ArgumentException>();
+        _jobs.Rows.Should().ContainSingle("only the start asked for a timeout");
+    }
+
     // Beside a classified member: one whose content its declaration does not show, so that the check cannot see it, and one that would be lost.
     [Fact]
     public async Task TimeoutWithAClassifiedMember_FailsTheStart()
@@ -238,6 +250,12 @@ internal sealed record VisitChanged(string Visit, string Action);
 
 internal sealed record VisitExpired(string Reason);
 
+// Its note is a public field, which the serializer writes.
+internal sealed record NoteExpired
+{
+    public string Note = "";
+}
+
 internal sealed record GuestExpired([property: PersonalData(PersonalDataCategory.Contact)] string Email);
 
 internal sealed record OpenExpired(object Anything)
@@ -246,7 +264,8 @@ internal sealed record OpenExpired(object Anything)
 }
 
 // The process manager of the context's tests: its start asks for a timeout, a change does what its action says.
-internal sealed class VisitProcess : ProcessManager<VisitProcess.State>, IStartedBy<VisitStarted>, IHandles<VisitChanged>, IHandlesTimeout<VisitExpired>
+internal sealed class VisitProcess : ProcessManager<VisitProcess.State>, IStartedBy<VisitStarted>, IHandles<VisitChanged>, IHandlesTimeout<VisitExpired>,
+    IHandlesTimeout<NoteExpired>
 {
     public static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);
 
@@ -260,11 +279,14 @@ internal sealed class VisitProcess : ProcessManager<VisitProcess.State>, IStarte
         "negative delay" => () => context.RequestTimeout(new VisitExpired(""), TimeSpan.FromTicks(-1)),
         "unhandled type" => () => context.RequestTimeout("a string", Patience),
         "control character" => () => context.RequestTimeout(new VisitExpired("\u0001"), Patience),
+        "control character in a field" => () => context.RequestTimeout(new NoteExpired { Note = "\u0001" }, Patience),
         _ => () => Everything(context),
     });
 
     public ValueTask<Result> HandleAsync(VisitExpired timeout, IProcessContext context, CancellationToken ct) =>
         Handled(timeout.Reason, timeout.Reason == "fail" ? () => Everything(context) : () => { });
+
+    public ValueTask<Result> HandleAsync(NoteExpired timeout, IProcessContext context, CancellationToken ct) => Handled(timeout.Note, () => { });
 
     protected override void Correlate(ICorrelationBuilder c) => c.On<VisitStarted>(e => e.Visit).On<VisitChanged>(e => e.Visit);
 
