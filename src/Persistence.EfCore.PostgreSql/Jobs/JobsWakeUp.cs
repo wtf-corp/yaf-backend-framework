@@ -16,9 +16,17 @@ namespace YAF.Persistence.EfCore.PostgreSql.Jobs;
 internal static partial class JobsWakeUp
 {
     // Registers the listener, and the notifier as the IJobSignal when the direct connection string is set. The descriptors are read when the
-    // container is built, so a migrator worker added after this call is seen.
+    // container is built, so a migrator worker added after this call is seen. Only the first context that implements IJobsDbContext registers
+    // them: UseJobs names the unit-of-work context, the first one registered, so the jobs are in its database and a later context's
+    // connection would notify, and listen on, another database.
     internal static void Add(IServiceCollection services, IConfiguration configuration, string connectionName, Func<bool> migrator)
     {
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(Registered)))
+        {
+            return;
+        }
+
+        services.AddSingleton(new Registered());
         var direct = configuration.GetConnectionString($"{connectionName}-direct");
         services.AddHostedService(provider => new Listener(provider, connectionName, direct, migrator()));
 
@@ -29,6 +37,9 @@ internal static partial class JobsWakeUp
                 provider.GetKeyedService<IJobSignal>(JobServiceKeys.LocalSignal), direct)));
         }
     }
+
+    // Added by the first context's registration; it holds nothing.
+    private sealed class Registered;
 
     // Listens for NOTIFY yaf_jobs, with heartbeat yaf.jobs-listener, the poll interval Jobs:PollInterval and log events JobsWakeUpMode and
     // JobsListenerFailed. A notification wakes the runners through their local signal, never IJobSignal, so it sends no notification in turn.

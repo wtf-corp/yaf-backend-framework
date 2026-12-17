@@ -37,7 +37,8 @@ internal abstract class ChannelListener : BackgroundService
     // The command LISTEN <channel> on the connection.
     protected abstract NpgsqlCommand Listen(NpgsqlConnection connection);
 
-    // Wakes the work of this host only; resolved once the listener listens.
+    // Wakes the work of this host only; resolved once at start, when the listener serves and the direct connection is set, before the
+    // listener opens its first connection.
     protected abstract Action LocalSignal(IServiceProvider services);
 
     protected abstract TimeSpan PollInterval(IServiceProvider services);
