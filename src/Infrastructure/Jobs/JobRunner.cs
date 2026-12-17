@@ -21,7 +21,8 @@ namespace YAF.Infrastructure.Jobs;
 // and runs the claimed jobs side by side through RunningJobs and JobExecution, each in a scope of its own whose context is built from the row,
 // so a handler never sees the runner's elevation (T24). A batch that claimed rows is followed by another claim at once, once a slot is free;
 // an empty one waits for the poll interval or the local signal, whichever comes first. It beats yaf.job-runner.<queue> (07 §4) on each cycle,
-// so a runner whose slots stay taken by handlers turns liveness unhealthy. A cycle whose store fails is logged by the exception's type only,
+// and once per poll interval while it waits for a free slot, since a runner whose slots its own handlers hold, each bounded by its timeout,
+// is not stuck (plan 0034, T14); a loop that reaches neither stops beating. A cycle whose store fails is logged by the exception's type only,
 // since its message may hold a value of a row (12 §2 rule 3), and the next cycle claims again. At stop a runner claims no more, waits for its
 // running handlers until the host's shutdown timeout ends, then cancels them and releases the claims it still holds (T24). Each outcome is
 // settled through JobFailures, and a job claimed with its attempts at its limit is parked unrun (T25); the claim, the settling and the release
@@ -186,7 +187,7 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                 bool more;
                 do
                 {
-                    await running.WhenFreeAsync(stoppingToken).ConfigureAwait(false);
+                    await cycle.WhenFreeAsync(time, stoppingToken).ConfigureAwait(false);
                     more = await cycle.RunAsync(handlers, stoppingToken).ConfigureAwait(false);
                     Ready(queue).TrySetResult(cycle);
                 }
@@ -275,6 +276,23 @@ internal sealed partial class JobRunner(IServiceProvider services, bool migrator
                                ILogger logger)
     {
         public Task WhenAllEndedAsync(CancellationToken ct) => running.WhenAllEndedAsync(ct);
+
+        // Waits until a slot is free and beats once per poll interval meanwhile. The next tick is set before the beat, so that it is set once
+        // the beat is seen.
+        public async Task WhenFreeAsync(TimeProvider time, CancellationToken ct)
+        {
+            var free = running.WhenFreeAsync(ct);
+            while (!free.IsCompleted)
+            {
+                using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var next = Task.Delay(options.PollInterval, time, tick.Token);
+                heartbeat.Beat();
+                await Task.WhenAny(free, next).ConfigureAwait(false);
+                await tick.CancelAsync().ConfigureAwait(false);
+            }
+
+            await free.ConfigureAwait(false);
+        }
 
         // True when rows may be left, so that another claim follows at once.
         public async Task<bool> RunAsync(CancellationToken handlers, CancellationToken ct)

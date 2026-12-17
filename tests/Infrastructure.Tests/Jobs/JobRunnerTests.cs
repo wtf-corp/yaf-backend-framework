@@ -113,8 +113,7 @@ public sealed class JobRunnerTests : IDisposable
         _clock.Now.Should().Be(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero));
     }
 
-    // Idle runners beat on each poll, so four intervals after registration none is stalled; a runner whose four slots (MaxConcurrency) are
-    // stuck in handlers for three intervals turns liveness unhealthy (07 §4, §5 item 5).
+    // Idle runners beat on each poll, so four intervals after registration none is stalled (07 §4, §5 item 5).
     [Fact]
     public async Task Runner_BeatsItsHeartbeat()
     {
@@ -125,20 +124,45 @@ public sealed class JobRunnerTests : IDisposable
         await AdvanceOnePollAsync();
         await AdvanceOnePollAsync();
         await AdvanceOnePollAsync();
-        var stalledWhileIdle = heartbeats.AnyStalled();
-        for (var slot = 0; slot < 4; slot++)
+
+        heartbeats.AnyStalled().Should().BeFalse();
+        heartbeats.Invoking(registry => registry.Register("yaf.job-runner.default", s_poll)).Should().Throw<InvalidOperationException>();
+    }
+
+    // A runner whose one slot a handler holds waits for its own handler, which is bounded by its timeout: it is not stuck, so it beats once per
+    // poll interval while it waits (07 §4; plan 0034, T14). The heartbeat of default is registered here with a third of the interval, so that
+    // it counts as stalled after one poll without a beat; the runner must have beaten after each of ten polls.
+    [Fact]
+    public async Task RunnerWhoseSlotsStayTaken_StaysLive()
+    {
+        Add("default", "wait");
+        var heartbeats = new TightHeartbeat(new HeartbeatRegistry(_clock.TimeProvider), "yaf.job-runner.default");
+
+        await StartAsync(configure: options => options.Queues["default"].MaxConcurrency = 1, heartbeats: heartbeats);
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+        var beatenAfter = new List<bool>();
+        for (var poll = 0; poll < 10; poll++)
         {
-            Add("default", "wait");
+            _clock.Advance(s_poll);
+            beatenAfter.Add(await BeatenAsync(heartbeats.Watched!));
         }
 
-        _host.Services.GetRequiredService<IJobSignal>().Notify();
-        await _watch.UntilAsync(watch => watch.Runs.Count == 4, Ct);
+        beatenAfter.Should().AllSatisfy(beaten => beaten.Should().BeTrue());
+        _watch.Runs.Should().ContainSingle();
+    }
 
-        _clock.Advance(s_poll * 3);
+    // 07 §1.1: each queue of Jobs:Queues has a runner, also one configured beside default, cron and maintenance (#1714 F4).
+    [Fact]
+    public async Task FurtherQueueOfJobsQueues_GetsARunner()
+    {
+        var row = Add("reports");
 
-        stalledWhileIdle.Should().BeFalse();
-        heartbeats.AnyStalled().Should().BeTrue();
-        heartbeats.Invoking(registry => registry.Register("yaf.job-runner.default", s_poll)).Should().Throw<InvalidOperationException>();
+        await StartAsync(configure: options => options.Queues["reports"] = new JobQueueOptions());
+        await _watch.UntilAsync(watch => watch.Runs.Count == 1, Ct);
+
+        _watch.Runs.Single().Job.JobId.Should().Be(row.Id);
+        _watch.Claims.Where(claim => claim.Queue == "reports")
+            .Should().NotBeEmpty().And.OnlyContain(claim => claim.Holder.StartsWith("job-runner:reports:", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -197,6 +221,18 @@ public sealed class JobRunnerTests : IDisposable
         await _watch.UntilAsync(watch => claims.All(queue => watch.ClaimsOf(queue.Key) > queue.Value), Ct).ConfigureAwait(false);
     }
 
+    // Waits, on the wall clock and at most ten seconds, until the heartbeat is no longer stalled, so until the runner has beaten at the clock's
+    // present time; false when it has not.
+    private static async Task<bool> BeatenAsync(Heartbeat heartbeat)
+    {
+        for (var attempt = 0; attempt < 1000 && heartbeat.IsStalled(); attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), Ct).ConfigureAwait(false);
+        }
+
+        return !heartbeat.IsStalled();
+    }
+
     // A due row of the probe job in the tenant above, as the scheduler writes it.
     private StoredJob Add(string queue, string action = "ok")
     {
@@ -206,15 +242,17 @@ public sealed class JobRunnerTests : IDisposable
         return row;
     }
 
-    // A host with AddYafApplication, AddYafJobs with the probe job, the test's clock, recorder and heartbeat registry, and the in-memory
-    // store seen through the watch unless withStore is false.
-    private async Task StartAsync(bool migrator = false, bool withStore = true)
+    // A host with AddYafApplication, AddYafJobs with the probe job, the test's clock, recorder and heartbeat registry (or the one given), the
+    // options as configure changes them, and the in-memory store seen through the watch unless withStore is false.
+    private async Task StartAsync(bool migrator = false, bool withStore = true, Action<JobsOptions>? configure = null,
+                                  IHeartbeatRegistry? heartbeats = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Logging.AddFakeLogging();
         builder.Services.AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(_watch)
             .AddSingleton(new HeartbeatRegistry(_clock.TimeProvider))
-            .AddSingleton<IHeartbeatRegistry>(provider => provider.GetRequiredService<HeartbeatRegistry>())
+            .AddSingleton<IHeartbeatRegistry>(provider => heartbeats ?? provider.GetRequiredService<HeartbeatRegistry>())
+            .Configure<JobsOptions>(options => configure?.Invoke(options))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton(JobHandlerRegistration.Create<Probe, RunnerProbe<Probe>>())
             .AddScoped(provider => new RunnerProbe<Probe>(_watch, provider.GetRequiredService<IExecutionContextAccessor>(),
@@ -307,6 +345,24 @@ public sealed class JobRunnerTests : IDisposable
                     waiter.Reached.SetResult();
                 }
             }
+        }
+    }
+
+    // Registers the heartbeat of the watched name with a third of its interval, so that it is stalled after one interval without a beat, and
+    // keeps it; the others as asked.
+    private sealed class TightHeartbeat(HeartbeatRegistry inner, string watched) : IHeartbeatRegistry
+    {
+        public Heartbeat? Watched { get; private set; }
+
+        public Heartbeat Register(string name, TimeSpan interval)
+        {
+            if (name != watched)
+            {
+                return inner.Register(name, interval);
+            }
+
+            Watched = inner.Register(name, interval / 3);
+            return Watched;
         }
     }
 
