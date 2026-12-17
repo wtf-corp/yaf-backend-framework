@@ -2,13 +2,17 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Emit;
 using Infrastructure.Tests.Jobs.Fixtures;
+using Infrastructure.Tests.Messaging.ConsumerFixtures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using YAF.Application;
 using YAF.Application.Registration;
 using YAF.Application.Scheduling;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
 using YAF.Domain.Events;
@@ -249,6 +253,58 @@ public sealed class CronTriggerTests : IDisposable
         _store.Jobs.Single().Name.Should().Be(Marker);
     }
 
+    // The message of a store's exception may hold a value (12 §2 rule 3), so the record holds the exception's type and the job's name, each a
+    // property of its own; the job is tried again on each tick, and the jobs after it are read.
+    [Fact]
+    public async Task FailingTick_IsLoggedByTypeAndTriedAgainOnTheNextTick()
+    {
+        _store.FailReadsOf(EveryMinute);
+        _clock.SetNow(s_nine.AddSeconds(10));
+
+        await StartAsync([], Job(EveryMinute, "* * * * *"), Job(Marker, "0 0 1 1 *"));
+        await AdvanceOneTickAsync(reads: 2);
+
+        var failures = _hosts.Single().Services.GetFakeLogCollector().GetSnapshot()
+            .Where(record => record.Id.Id == TelemetryCatalog.CronTriggerFailed).ToList();
+        failures.Should().HaveCount(2).And.OnlyContain(record => record.Level == LogLevel.Error && record.Exception == null
+            && record.GetStructuredStateValue("ExceptionType") == typeof(InvalidOperationException).ToString()
+            && record.GetStructuredStateValue("JobName") == EveryMinute
+            && record.GetStructuredStateValue("Then") == "it is tried again on the next tick"
+            && !record.Message.Contains("The store failed", StringComparison.Ordinal));
+    }
+
+    // A migrator host runs no trigger: no read, no job row, no heartbeat and no elevation.
+    [Fact]
+    public async Task MigratorHostWithCronJobs_RunsNoTrigger()
+    {
+        Recorded(EveryMinute, s_nine);
+        _clock.SetNow(s_nine.AddSeconds(70));
+
+        await StartAsync([], jobs => JobsRegistration.Cron(jobs.Services).Add(Job(EveryMinute, "* * * * *")), migrator: true);
+        await TriggerOf(_hosts.Single()).ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        (_store.Reads, _store.Jobs.Count).Should().Be((0, 0));
+        _heartbeats!.Registered.Should().NotContainKey("yaf.cron-trigger");
+        _events.Should().NotContain(e => e.Reason == "cron-trigger");
+    }
+
+    // The registry refuses two cron jobs of one name when it is resolved; a migrator host does not resolve it, so its trigger ends without
+    // a fault.
+    [Fact]
+    public async Task MigratorHostWithTwoCronJobsOfOneName_RunsNoTriggerAndDoesNotFault()
+    {
+        await StartAsync([], jobs =>
+        {
+            JobsRegistration.Cron(jobs.Services).Add(Job(EveryMinute, "* * * * *"));
+            jobs.Services.AddSingleton(CronJobRegistration.Create<OtherCronJob>(EveryMinute, "* * * * *"));
+        }, migrator: true);
+        var trigger = TriggerOf(_hosts.Single());
+        await trigger.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        trigger.ExecuteTask.IsCompletedSuccessfully.Should().BeTrue();
+        _store.Reads.Should().Be(0);
+    }
+
     // The cron jobs of an assembly reach the trigger through AddHandlersFrom and its generated registry, here a stand-in that lists one. The
     // cron job the host registered itself is kept (created here, it is seen as used: CA1812).
     [Fact]
@@ -301,6 +357,8 @@ public sealed class CronTriggerTests : IDisposable
             .Contain(nameof(ICronOccurrenceStore)).And.Contain("UseJobs");
     }
 
+    private static CronTrigger TriggerOf(IHost host) => host.Services.GetServices<IHostedService>().OfType<CronTrigger>().Single();
+
     private static CronJobRegistration Job(string name, string defaultSchedule) => CronJobRegistration.Create<ListedCronJob>(name, defaultSchedule);
 
     private void Recorded(string jobName, DateTimeOffset scheduledFor) => _store.Record(jobName, scheduledFor, "triggered", scheduledFor);
@@ -315,15 +373,18 @@ public sealed class CronTriggerTests : IDisposable
     }
 
     // A host with AddYafApplication and AddYafJobs with the cron jobs, the test's clock, security events, signal and occurrence store, and a
-    // heartbeat registry of its own. The purge AddYafJobs registers is disabled, so that the reads counted are those of the test's cron jobs.
+    // heartbeat registry of its own, logging to a collector, and a migrator when asked. The purge AddYafJobs registers is disabled, so that the
+    // reads counted are those of the test's cron jobs.
     private Task StartAsync(KeyValuePair<string, string?>[] settings, params CronJobRegistration[] cronJobs) =>
         StartAsync(settings, jobs => Array.ForEach(cronJobs, JobsRegistration.Cron(jobs.Services).Add));
 
-    private async Task StartAsync(KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool withOccurrenceStore = true)
+    private async Task StartAsync(KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool withOccurrenceStore = true,
+        bool migrator = false)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection([KeyValuePair.Create($"Cron:Jobs:{JobsPurge.Name}:Enabled", (string?)"false"), .. settings]);
         _heartbeats = new HeartbeatRecorder(new HeartbeatRegistry(_clock.TimeProvider));
+        builder.Logging.AddFakeLogging();
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new EventRecorder(_events))
             .AddSingleton<IHeartbeatRegistry>(_heartbeats)
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
@@ -336,6 +397,11 @@ public sealed class CronTriggerTests : IDisposable
         }
 
         builder.AddYafJobs(configure);
+        if (migrator)
+        {
+            builder.Services.Add(ServiceDescriptor.Singleton(typeof(IHostedService), MigratorWorker.StandIn()));
+        }
+
         var host = builder.Build();
         _hosts.Add(host);
         _configuration = (IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>();
