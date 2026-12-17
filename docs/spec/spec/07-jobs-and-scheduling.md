@@ -107,6 +107,13 @@ internal sealed class CloseFinishedSessions(...) : ICronJob
 
 > **Amended 2026-12-15**, by the owner's answers of 2026-12-15 to Q3 and Q6 (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviations 3 and 7; ADR-0047): the worker takes its session advisory lock only on `ConnectionStrings:<name>-direct`, whether or not a pooler is in front of the main connection, and holds a lease row in `yaf_leases` otherwise; a startup log line says which. The audit chain sealer moves under `ISingletonWorker` with plan 0033, with the samples' tables; until then it stays the loop M6 built, on every instance.
 
+> **Amended 2026-12-17**, by the owner's answer of 2026-12-17 to Q1, option (a) (`specs/0033-m8-sample-flow/plan.md`, decision log; deviation 3). The audit chain sealer is the singleton worker `yaf.audit-sealer` (`05-persistence.md` §7), no longer a loop on every instance:
+>
+> - A run of a singleton worker may last as long as the worker holds the lock. The sealer's one run opens one scope and one standing cross-tenant elevation, and seals every `Audit:SealInterval` until its token is cancelled, which happens when the lock is lost or the host stops. `elevation.started` is so recorded once per run, not at every interval.
+> - Only the holder measures the unsealed rows: the gauges `yaf.audit.unsealed` and `yaf.audit.seal.lag` and the readiness check `yaf.audit.<context>` report the backlog on the holder, and none on the other instances.
+> - Its heartbeat is the worker host's, `yaf.singleton.yaf.audit-sealer`; the heartbeat `yaf.audit-sealer` is gone.
+> - The audit registration registers the lease lock itself for an audited context that implements `ILeasesDbContext`. An audited host with neither that nor `ConnectionStrings:<name>-direct` fails its start, naming the context and both remedies. A migrator host seals nothing and is not checked.
+
 Every hosted loop in the framework reports a **heartbeat** (`IHeartbeatRegistry`); the liveness check fails when a loop has not ticked for three intervals, so a stuck loop restarts the instance.
 
 ## 5. Acceptance criteria

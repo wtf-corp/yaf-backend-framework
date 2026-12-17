@@ -118,6 +118,13 @@ Each `Api` project has `Requests/*.http` files that exercise every endpoint with
 
 > **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, Q4, confirmed in the owner's approving review of the plan; deviation 7). In M7 `Registrations` runs on minimal APIs; M9 moves it to controllers, with the parity suite. It has `Attendee` (each attendee its own data subject), a command `RegisterAttendee` (permission `attendees.manage`) that creates one, which M8's `SubmitRegistration` may replace or reuse, `GetAttendee` without `[AuditRead]` until M12, and `ListAttendees`; and the consumer `KeepSessionSummary` of `SessionPublishedV1`, which keeps the `SessionSummary` projection. Catalog publishes `SessionPublishedV1` from M7. The rest of `Registrations` comes with M8, M9 and M12 (`18-build-plan.md` §2).
 
+> **Amended 2026-12-17**, by the owner's answers of 2026-12-17 to Q3 and Q4, option (a) of each (`specs/0033-m8-sample-flow/plan.md`, decision log; deviations 1 and 4). M8 builds the rows above as follows:
+>
+> - `SendSessionReminder` is Catalog's job `catalog.send-session-reminder`, scheduled by `PublishSession`. Its handler reminds through an application port, `ISessionReminders`, with the job's id as idempotency key (`07-jobs-and-scheduling.md` §1.1). The sample's implementation of the port writes a log line with ids only: a shortcut, marked `// SAMPLE-ONLY:` with an entry in the sample's ADRs, as §4 allows, since the sample has no channel to remind through before M9 (Q3; deviation 4).
+> - `CancelRegistrationsForSession` is Registrations' job: the consumer of `SessionCancelledV2` schedules it, and it schedules one job per open registration of the session.
+> - Catalog has no process manager and so no `yaf_process_state`; it has `yaf_jobs`, `yaf_cron_occurrences` and `yaf_leases` (Q4; deviation 1).
+> - What of §1.1 and of this map M8 leaves to later milestones: `Idempotency-Key` on `SubmitRegistration`, controllers for `Registrations`, the server-sent notification of a cancelled registration, `GetMyRegistrations` and the user's own `CancelRegistration` with resource-level authorization go to M9; retention of `Registration` to M10 and its erasure to M12; the `.http` files and the test of the README's map to M13; `Conference`, the schedule beyond what `Session` has, slides and the waitlist to the milestones of those concepts.
+
 Anything a pattern needs that the sample would otherwise not exercise is added to the sample, never left "for the reader".
 
 ## 4. Rules for the sample

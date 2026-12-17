@@ -251,6 +251,8 @@ Driven by classification on the **memento interface** members:
 > - `yaf_audit_seals` also has `occurred_at`, copied from the audited row, as its partition column, with the key `(audit_id, occurred_at)`. A seal so lands in the month of its audit row, and a month of `yaf_audit` is dropped together with the same month of `yaf_audit_seals`.
 > - Auditing applies to a context that implements `IAuditDbContext` (§2). There every aggregate and its children are audited unless marked `[NotAudited("reason")]`; a context without it audits nothing. The template and the sample implement it.
 
+> **Amended 2026-12-17**, by the owner's answer of 2026-12-17 to Q1, option (a) (`specs/0033-m8-sample-flow/plan.md`, decision log; deviation 3). The singleton sealer above is the singleton worker `yaf.audit-sealer` of `07-jobs-and-scheduling.md` §4: it seals on the one instance that holds the lock, in one run for as long as it holds it, with one scope and one standing elevation. That the backlog is measured on one instance only is new: only the holder measures the unsealed rows, so `yaf.audit.unsealed`, `yaf.audit.seal.lag` and the readiness check `yaf.audit.<context>` report the backlog on the holder and none elsewhere. The security event `audit.seal_lag` also comes from the holder.
+
 ## 8. Business events and security events
 
 Two append-only stores written through the unit of work (or immediately, for security events raised outside one):
@@ -286,6 +288,8 @@ Both are partitioned and purged as described in §7.
 > - `IDistributedLock`, the lease rows of `yaf_leases` and the lease fallback come with `ISingletonWorker` in M8 (`07-jobs-and-scheduling.md` §4): no loop of M7 needs a session lock. M7 builds the relay's part of "Connection pooling".
 
 > **Amended 2026-12-15**, by the owner's answers of 2026-12-15 to Q3 and Q6 (`specs/0032-jobs-cron-processes/plan.md`, decision log; deviations 3 and 7; ADR-0047, which supersedes ADR-0013 in part): as the relay does, the job runners listen for `NOTIFY yaf_jobs`, and a singleton worker takes its session advisory lock, only on `ConnectionStrings:<name>-direct`, whether or not a pooler is in front of the main connection. Without it the runners poll and the lock is a lease row in `yaf_leases`; a startup log line says which mode is active. The audit sealer moves under `ISingletonWorker` with plan 0033 (`07-jobs-and-scheduling.md` §4).
+
+> **Amended 2026-12-17**, by the owner's answer of 2026-12-17 to Q1, option (a) (`specs/0033-m8-sample-flow/plan.md`, decision log; deviation 3). The audit sealer is the singleton worker `yaf.audit-sealer` and takes its lock as any singleton worker does. An audited host needs `ConnectionStrings:<name>-direct`, for the session advisory lock, or an audited context that implements `ILeasesDbContext`, for which the audit registration registers the lease lock itself; with neither it fails its start, naming the context and both remedies. A migrator host seals nothing and is not checked.
 
 ## 11. Acceptance criteria
 
