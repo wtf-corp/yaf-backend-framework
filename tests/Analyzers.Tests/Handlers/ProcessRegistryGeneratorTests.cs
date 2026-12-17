@@ -219,6 +219,52 @@ public sealed class ProcessRegistryGeneratorTests
         registry.Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>().WithMessage("*Probe.Hidden.OrderProcess*");
     }
 
+    // #1782 F2: a message the registry cannot name, and one both started on and handled, fail Register naming the process manager and the
+    // message instead of failing the build inside the generated code.
+    [Fact]
+    public async Task MessageTypeTheRegistryCannotName_IsRefusedNamingTheProcessManager()
+    {
+        const string process = """
+            internal sealed class TickProcess : ProcessManager<TickProcess.State>, IStartedBy<OrderPlaced>, IHandles<TickProcess.Tick>
+            {
+                protected override void Correlate(ICorrelationBuilder c) => c.On<OrderPlaced>(e => e.OrderId).On<Tick>(e => e.OrderId);
+                public ValueTask<Result> HandleAsync(OrderPlaced message, IProcessContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                ValueTask<Result> IHandles<Tick>.HandleAsync(Tick message, IProcessContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                private sealed record Tick(string OrderId) : YAF.Domain.Events.DomainEvent;
+                public sealed class State : ProcessState;
+            }
+            """;
+
+        using var result = await RunAsync(Usings + "namespace Probe;\n" + Messages + process);
+
+        result.Diagnostics.Should().BeEmpty();
+        var registry = Registry(result);
+        registry.ProcessManagers.Should().BeEmpty();
+        registry.Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>()
+            .WithMessage("*Probe.TickProcess.Tick of Probe.TickProcess*");
+    }
+
+    [Fact]
+    public async Task MessageBothStartedAndHandled_IsRefusedNamingTheProcessManager()
+    {
+        const string process = """
+            public sealed class TwiceProcess : ProcessManager<TwiceProcess.State>, IStartedBy<OrderPlaced>, IHandles<OrderPlaced>
+            {
+                protected override void Correlate(ICorrelationBuilder c) => c.On<OrderPlaced>(e => e.OrderId);
+                public ValueTask<Result> HandleAsync(OrderPlaced message, IProcessContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+                public sealed class State : ProcessState;
+            }
+            """;
+
+        using var result = await RunAsync(Usings + "namespace Probe;\n" + Messages + process);
+
+        result.Diagnostics.Should().BeEmpty();
+        var registry = Registry(result);
+        registry.ProcessManagers.Should().BeEmpty();
+        registry.Invoking(r => r.Register(new ServiceCollection())).Should().Throw<InvalidOperationException>()
+            .WithMessage("*Probe.OrderPlaced of Probe.TwiceProcess*");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) => GeneratorHarness.RunAsync(source, [new HandlerRegistryGenerator()]);
 
     private static Type Type(HarnessResult result, string name) => result.Assembly!.GetType(name, throwOnError: true)!;

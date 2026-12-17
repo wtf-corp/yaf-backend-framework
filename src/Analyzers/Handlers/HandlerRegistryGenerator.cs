@@ -20,7 +20,8 @@ namespace YAF.Analyzers.Handlers;
 /// registry cannot name (private, or inside a generic type), a generic or abstract type, and a handler or validator of a request, result,
 /// item or event type the registry cannot name are left out, except a validator of a request or stream query the registry handles, a
 /// domain or integration event handler of an event the registry can name, a job handler of a job it can name, a cron job, a process
-/// manager with a message or timeout, and a handler,
+/// manager with a message or timeout, a process manager with a message or timeout the registry cannot name or with a message it both
+/// starts on and handles, and a handler,
 /// validator or cron job that is a struct (which <c>AddScoped</c> refuses):
 /// then <c>Register</c> throws <see cref="InvalidOperationException"/> naming it, so that no request runs unvalidated and no handler is
 /// left out silently; it fails at startup rather than in the build, like the validators (04 §5 guarantee 1). Being
@@ -80,7 +81,7 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         var entries = ImmutableArray.CreateBuilder<Entry>();
         if (ProcessManagerEmitter.StateOf(type) is { } state)
         {
-            entries.AddRange(ProcessManagerEmitter.Entries(type, name, state.ToDisplayString(s_typeFormat), ExplicitConsumerName(type), s_typeFormat));
+            entries.AddRange(ProcessManagerEmitter.Entries(type, name, state.ToDisplayString(s_typeFormat), ExplicitConsumerName(type), s_typeFormat, compilation));
         }
 
         foreach (var contract in type.AllInterfaces)
@@ -170,11 +171,15 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
     private static void Emit(SourceProductionContext output, ImmutableArray<Entry> found)
     {
         var entries = found.Distinct()
-            .Where(entry => entry.Kind is not (Kind.Unnamed or Kind.UnnamedEventHandler or Kind.StructHandler or Kind.UnnamedCronJob)).ToList();
+            .Where(entry => entry.Kind is not (Kind.Unnamed or Kind.UnnamedEventHandler or Kind.StructHandler or Kind.UnnamedCronJob
+                or Kind.UnnamedProcessMessage or Kind.ProcessMessageTwice)).ToList();
         var unnamedEventHandlers = Names(found, Kind.UnnamedEventHandler);
         var structHandlers = Names(found, Kind.StructHandler);
         var unnamedCronJobs = Names(found, Kind.UnnamedCronJob);
-        if (entries.Count == 0 && unnamedEventHandlers.Count == 0 && structHandlers.Count == 0 && unnamedCronJobs.Count == 0)
+        var unnamedProcessMessages = Names(found, Kind.UnnamedProcessMessage);
+        var processMessagesTwice = Names(found, Kind.ProcessMessageTwice);
+        if (entries.Count == 0 && unnamedEventHandlers.Count == 0 && structHandlers.Count == 0 && unnamedCronJobs.Count == 0
+            && unnamedProcessMessages.Count == 0 && processMessagesTwice.Count == 0)
         {
             return;
         }
@@ -216,13 +221,17 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         var handled = entries.Where(entry => entry.Kind is Kind.Request or Kind.Stream).Select(entry => entry.Target).ToList();
         var unnamed = found.Where(entry => entry.Kind == Kind.Unnamed && handled.Contains(entry.Target)).Select(entry => entry.Type).Distinct().ToList();
 
-        // So does an event handler it cannot name, and a handler or validator that is a struct, which AddScoped cannot register.
+        // So does an event handler it cannot name, a handler or validator that is a struct, which AddScoped cannot register, and a process
+        // manager with a message it cannot name or with a message it both starts on and handles, which it neither lists nor adapts.
         var refusals = new[]
             {
                 Refusal("name these validators of requests it handles, which would run unvalidated", unnamed, "internal, outside any generic type"),
                 Refusal("name these event handlers, job handlers, cron jobs or process managers, which would never run", unnamedEventHandlers, "internal, outside any generic type"),
                 Refusal("register these handlers or validators, which are structs", structHandlers, "a class"),
                 Refusal("name these cron jobs, which have no [CronJob] with a name", unnamedCronJobs, "carry [CronJob(name)]"),
+                Refusal("name these messages of process managers, which would never run", unnamedProcessMessages, "internal, outside any generic type"),
+                Refusal("list these messages of process managers both as a start and as a continuation", processMessagesTwice,
+                    "an IStartedBy message only, which also reaches a running process"),
             }
             .Where(refusal => refusal is not null).ToList();
         if (refusals.Count > 0)
@@ -360,6 +369,11 @@ internal sealed class HandlerRegistryGenerator : IIncrementalGenerator
         ProcessStart,
         ProcessMessage,
         ProcessTimeout,
+
+        // A message or timeout of a process manager the registry cannot name, and a message the process manager both starts on and
+        // handles: Type is "<message> of <process manager>" for the message.
+        UnnamedProcessMessage,
+        ProcessMessageTwice,
     }
 
     internal sealed record Entry(Kind Kind, string Type, string Target, string? Result, int Depth);
