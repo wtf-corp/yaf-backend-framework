@@ -111,6 +111,33 @@ public sealed class CronTriggerTests : IDisposable
             .Should().Equal(s_nine.AddHours(-1), s_nine);
     }
 
+    // Another instance records missed occurrences after this one read the last: of EveryMinute's two the first, of Marker's both. Log 5020
+    // gives the number this instance wrote, and none for Marker (#1936).
+    [Fact]
+    public async Task SkippedLog_GivesTheNumberWritten()
+    {
+        Recorded(EveryMinute, s_nine.AddMinutes(-45));
+        Recorded(Marker, s_nine.AddMinutes(-45));
+        _clock.SetNow(s_nine.AddSeconds(70));
+
+        await StartAsync([], jobs =>
+        {
+            JobsRegistration.Cron(jobs.Services).Add(Job(EveryMinute, "*/15 * * * *"));
+            JobsRegistration.Cron(jobs.Services).Add(Job(Marker, "*/15 * * * *"));
+        }, beforeSkip: (jobName, scheduledFor) =>
+        {
+            foreach (var instant in jobName == Marker ? scheduledFor : scheduledFor.Take(scheduledFor.Count / 2))
+            {
+                _store.Record(jobName, instant, "skipped", _clock.Now);
+            }
+        });
+        await _store.UntilAsync(store => store.Jobs.Count == 2, Ct);
+
+        _hosts.Single().Services.GetFakeLogCollector().GetSnapshot().Where(record => record.Id.Id == TelemetryCatalog.CronOccurrencesSkipped)
+            .Select(record => (record.GetStructuredStateValue("JobName"), record.GetStructuredStateValue("Count")))
+            .Should().Equal((EveryMinute, "1"));
+    }
+
     [Fact]
     public async Task JobWithoutARecordedOccurrence_StartsAtItsNext()
     {
@@ -373,13 +400,14 @@ public sealed class CronTriggerTests : IDisposable
     }
 
     // A host with AddYafApplication and AddYafJobs with the cron jobs, the test's clock, security events, signal and occurrence store, and a
-    // heartbeat registry of its own, logging to a collector, and a migrator when asked. The purge AddYafJobs registers is disabled, so that the
+    // heartbeat registry of its own, logging to a collector, and a migrator when asked; beforeSkip runs before the store records occurrences as
+    // skipped. The purge AddYafJobs registers is disabled, so that the
     // reads counted are those of the test's cron jobs.
     private Task StartAsync(KeyValuePair<string, string?>[] settings, params CronJobRegistration[] cronJobs) =>
         StartAsync(settings, jobs => Array.ForEach(cronJobs, JobsRegistration.Cron(jobs.Services).Add));
 
     private async Task StartAsync(KeyValuePair<string, string?>[] settings, Action<YafJobsBuilder> configure, bool withOccurrenceStore = true,
-        bool migrator = false)
+        bool migrator = false, Action<string, IReadOnlyCollection<DateTimeOffset>>? beforeSkip = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection([KeyValuePair.Create($"Cron:Jobs:{JobsPurge.Name}:Enabled", (string?)"false"), .. settings]);
@@ -393,7 +421,7 @@ public sealed class CronTriggerTests : IDisposable
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         if (withOccurrenceStore)
         {
-            builder.Services.AddSingleton<ICronOccurrenceStore>(_store);
+            builder.Services.AddSingleton<ICronOccurrenceStore>(beforeSkip is null ? _store : new SkipInterceptingStore(_store, beforeSkip));
         }
 
         builder.AddYafJobs(configure);
@@ -422,6 +450,23 @@ public sealed class CronTriggerTests : IDisposable
     private sealed class EventRecorder(ConcurrentQueue<SecurityEvent> events) : ISecurityEventRecorder
     {
         public void Record(SecurityEvent securityEvent) => events.Enqueue(securityEvent);
+    }
+
+    private sealed class SkipInterceptingStore(InMemoryCronOccurrenceStore inner, Action<string, IReadOnlyCollection<DateTimeOffset>> beforeSkip)
+        : ICronOccurrenceStore
+    {
+        public ValueTask<DateTimeOffset?> LastAsync(string jobName, CancellationToken ct) => inner.LastAsync(jobName, ct);
+
+        public ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct) =>
+            inner.TryTriggerAsync(jobName, scheduledFor, job, ct);
+
+        public ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
+        {
+            beforeSkip(jobName, scheduledFor);
+            return inner.RecordSkippedAsync(jobName, scheduledFor, ct);
+        }
+
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
     }
 
     // Records, for each Notify, how many job rows the store held at that moment.

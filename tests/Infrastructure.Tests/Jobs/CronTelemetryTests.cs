@@ -6,6 +6,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using YAF.Application;
 using YAF.Application.Registration;
 using YAF.Application.Scheduling;
@@ -176,6 +178,24 @@ public sealed class CronTelemetryTests : IDisposable
         triggered.GetMeasurementSnapshot().Concat(otherTriggered.GetMeasurementSnapshot()).Should().BeEmpty();
     }
 
+    // 150 hours later 602 occurrences are missed. The store writes the first 500 and fails on the call after: those written are counted and
+    // logged (#1935 F1, #1936).
+    [Fact]
+    public async Task SkippedBatchesBeforeAFailure_AreCounted()
+    {
+        _clock.Advance(TimeSpan.FromHours(150));
+        Build(store: new FailingAfterOneBatchStore(_store));
+        using var skipped = Collect(TelemetryCatalog.CronSkippedMetric);
+        var logs = _host!.Services.GetFakeLogCollector();
+
+        await _host.StartAsync(Ct);
+        await UntilAsync(() => logs.GetSnapshot().Any(record => record.Id.Id == TelemetryCatalog.CronTriggerFailed));
+
+        skipped.GetMeasurementSnapshot().Sum(m => m.Value).Should().Be(500);
+        logs.GetSnapshot().Should().ContainSingle(record => record.Id.Id == TelemetryCatalog.CronOccurrencesSkipped)
+            .Which.GetStructuredStateValue("Count").Should().Be("500");
+    }
+
     // The test hook of T37 triggers through the same tick; its second call at one instant first loses that instant to the first call.
     [Fact]
     public async Task TriggerOfTheTestHook_IsTracedAndCounted()
@@ -224,20 +244,23 @@ public sealed class CronTelemetryTests : IDisposable
         }
     }
 
-    private void Build(Action<DateTimeOffset>? beforeTrigger = null, Func<Task>? beforeSkip = null, KeyValuePair<string, string?>[]? settings = null)
-        => _host = NewHost(beforeTrigger, beforeSkip, settings);
+    private void Build(Action<DateTimeOffset>? beforeTrigger = null, Func<Task>? beforeSkip = null, KeyValuePair<string, string?>[]? settings = null,
+        ICronOccurrenceStore? store = null)
+        => _host = NewHost(beforeTrigger, beforeSkip, settings, store);
 
-    // A host whose only enabled cron job is the traced one; beforeTrigger runs before the store records an occurrence as triggered, beforeSkip
-    // before it records occurrences as skipped.
-    private IHost NewHost(Action<DateTimeOffset>? beforeTrigger, Func<Task>? beforeSkip, KeyValuePair<string, string?>[]? settings)
+    // A host whose only enabled cron job is the traced one, logging to a collector; beforeTrigger runs before the store records an occurrence as
+    // triggered, beforeSkip before it records occurrences as skipped. A store given replaces both.
+    private IHost NewHost(Action<DateTimeOffset>? beforeTrigger, Func<Task>? beforeSkip, KeyValuePair<string, string?>[]? settings,
+        ICronOccurrenceStore? store = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
         builder.Configuration.AddInMemoryCollection([new($"Cron:Jobs:{JobsPurge.Name}:Enabled", "false"), .. settings ?? []]);
+        builder.Logging.AddFakeLogging();
         builder.Services.AddLogging().AddMetrics().AddSingleton(_clock.TimeProvider)
             .AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider))
             .AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork())
             .AddSingleton<IJobStore>(new InMemoryJobStore(_clock.TimeProvider))
-            .AddSingleton<ICronOccurrenceStore>(new InterceptedStore(_store, beforeTrigger, beforeSkip))
+            .AddSingleton(store ?? new InterceptedStore(_store, beforeTrigger, beforeSkip))
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         builder.AddYafJobs(jobs => JobsRegistration.Cron(jobs.Services).Add(CronJobRegistration.Create<TracedCronJob>(Traced, Quarterly)));
         return builder.Build();
@@ -262,6 +285,32 @@ public sealed class CronTelemetryTests : IDisposable
             }
 
             return await inner.RecordSkippedAsync(jobName, scheduledFor, ct).ConfigureAwait(false);
+        }
+
+        public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
+    }
+
+    // Writes the first 500 occurrences it is given, as the first transaction of the persistence package's store does, and throws on the call
+    // after, or within the first call when it was given more.
+    private sealed class FailingAfterOneBatchStore(InMemoryCronOccurrenceStore inner) : ICronOccurrenceStore
+    {
+        private int _calls;
+
+        public ValueTask<DateTimeOffset?> LastAsync(string jobName, CancellationToken ct) => inner.LastAsync(jobName, ct);
+
+        public ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct) =>
+            inner.TryTriggerAsync(jobName, scheduledFor, job, ct);
+
+        public async ValueTask<int> RecordSkippedAsync(string jobName, IReadOnlyCollection<DateTimeOffset> scheduledFor, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(scheduledFor);
+            if (Interlocked.Increment(ref _calls) > 1)
+            {
+                throw new InvalidOperationException("The store failed.");
+            }
+
+            var written = await inner.RecordSkippedAsync(jobName, [.. scheduledFor.Take(500)], ct).ConfigureAwait(false);
+            return scheduledFor.Count > 500 ? throw new InvalidOperationException("The store failed.") : written;
         }
 
         public ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeAsync(before, ct);
