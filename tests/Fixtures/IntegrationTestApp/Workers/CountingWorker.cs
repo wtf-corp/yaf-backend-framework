@@ -2,8 +2,8 @@ using YAF.Infrastructure.Workers;
 
 namespace IntegrationTestApp.Workers;
 
-// The singleton worker of the test app (07 §5 item 4; plan 0032, T63): it counts its runs on this host and does nothing else, so it is harmless
-// in the tests that are not about it.
+// The singleton worker of the test app (07 §5 item 4; plan 0032, T63): it counts its runs on this host and does nothing else. Only the hosts of
+// SingletonWorkerAcceptanceTests register it (#1838).
 internal sealed class CountingWorker : ISingletonWorker
 {
     public const string WorkerName = "testapp.counting";
