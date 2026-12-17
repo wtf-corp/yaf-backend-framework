@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Query;
 using YAF.Application.Jobs;
 using YAF.Core.Ids;
 using YAF.Core.Results;
@@ -27,7 +26,7 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
     public async ValueTask<IReadOnlyList<JobInfo>> ListAsync(JobStatus? status, int limit, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        var rows = Rows().AsNoTracking();
+        var rows = JobRows.Reachable(db).AsNoTracking();
         if (status is { } wanted)
         {
             var state = State(wanted);
@@ -49,7 +48,7 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
     public async ValueTask<Result> RequeueAsync(JobId jobId, CancellationToken ct)
     {
         var id = jobId.Value;
-        var row = await Rows().AsNoTracking().Where(r => r.Id == id).Select(r => new { r.Status }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var row = await JobRows.Reachable(db).AsNoTracking().Where(r => r.Id == id).Select(r => new { r.Status }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (row is null)
         {
             return JobErrors.NotFound.ToError();
@@ -62,17 +61,17 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
 
         // The row returns to pending only while no open row of its tenant and name holds its key, which the unique index would refuse.
         var now = timeProvider.GetUtcNow();
-        var open = Rows().Where(other => other.Status == "pending" || other.Status == "running");
+        var open = JobRows.Reachable(db).Where(other => other.Status == "pending" || other.Status == "running");
         int changed;
         try
         {
             changed = await WriteAsync(
-                token => Rows()
+                token => JobRows.Reachable(db)
                     .Where(r => r.Id == id && r.Status == "parked")
                     .Where(r => r.DeduplicationKey == null
                         || !open.Any(other => other.Tenant == r.Tenant && other.Name == r.Name && other.DeduplicationKey == r.DeduplicationKey))
                     .ExecuteUpdateAsync(
-                        setters => Unclaim(setters.SetProperty(r => r.Status, "pending").SetProperty(r => r.Attempts, 0).SetProperty(r => r.NotBefore, now)
+                        setters => JobRows.Unclaim(setters.SetProperty(r => r.Status, "pending").SetProperty(r => r.Attempts, 0).SetProperty(r => r.NotBefore, now)
                             .SetProperty(r => r.CompletedAt, (DateTimeOffset?)null)),
                         token),
                 ct).ConfigureAwait(false);
@@ -89,7 +88,7 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
             return Result.Success();
         }
 
-        var parked = await Rows().AnyAsync(r => r.Id == id && r.Status == "parked", ct).ConfigureAwait(false);
+        var parked = await JobRows.Reachable(db).AnyAsync(r => r.Id == id && r.Status == "parked", ct).ConfigureAwait(false);
         return (parked ? JobErrors.DuplicateOpen : JobErrors.NotParked).ToError();
     }
 
@@ -100,10 +99,10 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
         var lastError = reason.Length > ReasonMaxLength ? reason[..CutAt(reason)] : reason;
         DateTimeOffset? now = timeProvider.GetUtcNow();
         var changed = await WriteAsync(
-            token => Rows()
+            token => JobRows.Reachable(db)
                 .Where(r => r.Id == id && (r.Status == "pending" || r.Status == "parked"))
                 .ExecuteUpdateAsync(
-                    setters => Unclaim(setters.SetProperty(r => r.Status, "failed").SetProperty(r => r.LastError, lastError)
+                    setters => JobRows.Unclaim(setters.SetProperty(r => r.Status, "failed").SetProperty(r => r.LastError, lastError)
                         .SetProperty(r => r.CompletedAt, now)),
                     token),
             ct).ConfigureAwait(false);
@@ -112,30 +111,12 @@ internal sealed class EfJobAdmin(YafDbContext db, TimeProvider timeProvider) : I
             return Result.Success();
         }
 
-        var found = await Rows().AnyAsync(r => r.Id == id, ct).ConfigureAwait(false);
+        var found = await JobRows.Reachable(db).AnyAsync(r => r.Id == id, ct).ConfigureAwait(false);
         return (found ? JobErrors.NotOpen : JobErrors.NotFound).ToError();
     }
 
-    // The rows of yaf_jobs the scope may reach: every row inside an elevation, outside one the rows of the context's tenants
-    // (tenant_id = ANY(...)), never a row without a tenant. As EfJobStore reads them.
-    private IQueryable<JobRow> Rows()
-    {
-        if (db.IsCrossTenant)
-        {
-            return db.Set<JobRow>();
-        }
-
-        var tenants = Tenants();
-        return db.Set<JobRow>().Where(row => row.Tenant != null && tenants.Contains(row.Tenant.Value));
-    }
-
-    private Guid[] Tenants() => db.CurrentTenantId is { } current ? [current, .. db.AdditionalTenantIds] : db.AdditionalTenantIds;
-
     // Where a reason longer than last_error is cut: at its length, or one before when that would split a surrogate pair.
     private static int CutAt(string reason) => char.IsHighSurrogate(reason[ReasonMaxLength - 1]) ? ReasonMaxLength - 1 : ReasonMaxLength;
-
-    private static void Unclaim(UpdateSettersBuilder<JobRow> setters)
-        => setters.SetProperty(r => r.ClaimedBy, (string?)null).SetProperty(r => r.ClaimedUntil, (DateTimeOffset?)null);
 
     private static string State(JobStatus status) => status switch
     {
