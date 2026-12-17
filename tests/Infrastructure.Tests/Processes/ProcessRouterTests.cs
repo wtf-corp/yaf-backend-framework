@@ -1,3 +1,4 @@
+﻿using System.Text.Json.Serialization;
 using Infrastructure.Tests.Jobs.Fixtures;
 using Infrastructure.Tests.Messaging.ConsumerFixtures;
 using Infrastructure.Tests.Processes.Fixtures;
@@ -188,6 +189,29 @@ public sealed class ProcessRouterTests : IDisposable
         await start.Should().NotThrowAsync();
     }
 
+    // The serializer writes no such member, so each message would find it empty. One with [JsonInclude], or with [JsonIgnore] as a public
+    // member stores it, is not refused; nor is what the compiler generates, such as the contract of a record.
+    [Fact]
+    public async Task StateWithANonPublicMemberWithoutJsonInclude_FailsTheStart()
+    {
+        var start = () => StartAsync(Listed<HiddenState>("tests.hidden"));
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain("HiddenState._opened,").And.Contain("HiddenState.Note,").And.Contain("HiddenState.Rooms.Door:")
+            .And.Contain("[JsonInclude]").And.Contain("public").And.NotContainAny("Kept", "_count", "EqualityContract", "Number");
+    }
+
+    // They would share one row per correlation key, and each would read and overwrite the other's state.
+    [Fact]
+    public async Task TwoProcessManagersWithOneConsumerName_FailTheStart()
+    {
+        var start = () => StartAsync(Listed<OrderProcess.State>("tests.shared"), Listed<RestorableState>("tests.shared"), Listed<NamedTicketProcess.State>("tests.own"));
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain("tests.shared").And.Contain("ListedProcess`1[Infrastructure.Tests.Processes.Fixtures.OrderProcess+State]")
+            .And.Contain("ListedProcess`1[Infrastructure.Tests.Processes.Fixtures.RestorableState]").And.Contain("[Consumer(name)]").And.NotContain("tests.own");
+    }
+
     [Fact]
     public async Task HostWithAddYafJobsAProcessManagerAndNoStateStore_FailsTheStartNamingUseProcessState()
     {
@@ -282,5 +306,31 @@ public sealed class ProcessRouterTests : IDisposable
 
         builder.AddYafJobs(_ => { }).AddYafJobs(_ => { });
         return builder;
+    }
+
+    // Members the serializer does not write: a private field, an internal property and one below them. Kept and Count are written; _count is
+    // stored through Count, which [JsonIgnore] says.
+    internal sealed class HiddenState : ProcessState
+    {
+        [JsonIgnore]
+        private int _count;
+
+        private int _opened = 1;
+
+        public List<Room> Rooms { get; set; } = [new()];
+
+        [JsonInclude]
+        internal int Kept { get; set; }
+
+        internal string Note { get; set; } = "";
+
+        public int Count { get => _count + _opened; set => _count = value; }
+
+        internal sealed record Room
+        {
+            public int Number { get; set; }
+
+            internal string Door { get; set; } = "";
+        }
     }
 }
