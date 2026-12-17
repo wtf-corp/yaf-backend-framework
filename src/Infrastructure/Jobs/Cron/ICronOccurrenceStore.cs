@@ -24,7 +24,8 @@ public interface ICronOccurrenceStore
     ValueTask<bool> TryTriggerAsync(string jobName, DateTimeOffset scheduledFor, StoredJob job, CancellationToken ct);
 
     /// <summary>Records occurrences as skipped, without a job; one already recorded stays as it is, also one another instance records
-    /// while this call writes.</summary>
+    /// while this call writes. They are written oldest first, in transactions of at most 500 occurrences, each of its own; a failure leaves
+    /// only the batches before it recorded.</summary>
     /// <param name="jobName">The cron job's name.</param>
     /// <param name="scheduledFor">The occurrences.</param>
     /// <param name="ct">Cancels the write.</param>

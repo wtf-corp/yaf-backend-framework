@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -140,6 +142,38 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
     }
 
     [Fact]
+    public async Task ThousandAndOneSkippedOccurrences_AreAllRecordedInBatchesOfFiveHundred()
+    {
+        var instants = Enumerable.Range(0, 1001).Select(minute => s_at.AddMinutes(minute)).ToArray();
+        var inserts = new InsertsPerTransaction();
+
+        var recorded = await ElevatedAsync(
+            scope => scope.Get<ICronOccurrenceStore>().RecordSkippedAsync(Job, instants, _ct).AsTask(),
+            services => services.ConfigureDbContext<CourseContext>(options => options.AddInterceptors(inserts)));
+
+        recorded.Should().Be(1001);
+        inserts.Counts.Should().Equal(500, 500, 1);
+        (await OccurrencesAsync()).Select(row => row.ScheduledFor).Should().Equal(instants);
+    }
+
+    [Fact]
+    public async Task FailureInTheSecondBatch_LeavesTheFirstRecordedAndTheRestToTheNextCall()
+    {
+        var instants = Enumerable.Range(0, 1001).Select(minute => s_at.AddMinutes(minute)).ToArray();
+        var failing = new InsertsPerTransaction { FailIn = 2 };
+
+        var first = async () => await ElevatedAsync(
+            scope => scope.Get<ICronOccurrenceStore>().RecordSkippedAsync(Job, [.. instants.Reverse()], _ct).AsTask(),
+            services => services.ConfigureDbContext<CourseContext>(options => options.AddInterceptors(failing))).ConfigureAwait(true);
+
+        await first.Should().ThrowAsync<DbUpdateException>();
+        (await OccurrencesAsync()).Select(row => row.ScheduledFor).Should().Equal(instants[..500]);
+        var second = await ElevatedAsync(scope => scope.Get<ICronOccurrenceStore>().RecordSkippedAsync(Job, instants, _ct).AsTask());
+        second.Should().Be(501);
+        (await OccurrencesAsync()).Select(row => row.ScheduledFor).Should().Equal(instants);
+    }
+
+    [Fact]
     public async Task Last_IsTheLatestRecordedInstantOfTheJob()
     {
         var before = await ElevatedAsync(scope => scope.Get<ICronOccurrenceStore>().LastAsync(Job, _ct).AsTask());
@@ -276,9 +310,10 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
         => ElevatedAsync(scope => scope.Context.Set<JobRow>().AsNoTracking().OrderBy(row => row.Id).ToListAsync(_ct));
 
     // Runs the work in a scope of a system principal without a tenant under an elevation, as the cron trigger does.
-    private async Task<T> ElevatedAsync<T>(Func<Scope, Task<T>> work)
+    private async Task<T> ElevatedAsync<T>(Func<Scope, Task<T>> work, Action<IServiceCollection>? configure = null)
     {
-        using var scope = await OpenAsync(FakeExecutionContext.ForSystem("cron-trigger", TenantId.New()).WithoutTenant()).ConfigureAwait(true);
+        using var scope = await OpenAsync(FakeExecutionContext.ForSystem("cron-trigger", TenantId.New()).WithoutTenant(), configure)
+            .ConfigureAwait(true);
         var elevation = await scope.Get<ITenantElevation>().CrossTenantAsync("cron-trigger", _ct).ConfigureAwait(true);
         await using (elevation.ConfigureAwait(true))
         {
@@ -290,7 +325,7 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
         => _database ??= await MigratedDatabase.CreateAsync(postgres, $"cron_{Guid.CreateVersion7():N}", _ct).ConfigureAwait(true);
 
     // A scope of a host with the course context, AddYafJobs and UseJobs, on the test's database, which the first call creates.
-    private async Task<Scope> OpenAsync(FakeExecutionContext context)
+    private async Task<Scope> OpenAsync(FakeExecutionContext context, Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection(
@@ -302,7 +337,53 @@ public sealed class CronOccurrenceStoreTests(YafPostgreSqlFixture postgres) : IC
         TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
         builder.AddYafJobs(jobs => jobs.UseJobs<CourseContext>());
+        configure?.Invoke(builder.Services);
         return new Scope(builder.Services.BuildServiceProvider());
+    }
+
+    // Counts the inserts into yaf_cron_occurrences of each transaction that has any, in the order the transactions start, and fails the
+    // inserts of the transaction numbered FailIn.
+    private sealed class InsertsPerTransaction : DbCommandInterceptor, IDbTransactionInterceptor
+    {
+        private const string Insert = "INSERT INTO yaf_cron_occurrences";
+        private readonly List<int> _started = [];
+
+        public int? FailIn { get; init; }
+
+        public IEnumerable<int> Counts => _started.Where(count => count > 0);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            var inserts = command.CommandText.Split(Insert).Length - 1;
+            if (inserts > 0 && command.Transaction is not null)
+            {
+                if (_started.Count == FailIn)
+                {
+                    throw new InvalidOperationException($"The test fails the inserts of transaction {FailIn}.");
+                }
+
+                _started[^1] += inserts;
+            }
+
+            return ValueTask.FromResult(result);
+        }
+
+        public DbTransaction TransactionStarted(DbConnection connection, TransactionEndEventData eventData, DbTransaction result)
+        {
+            _started.Add(0);
+            return result;
+        }
+
+        public ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            _started.Add(0);
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class Scope : IDisposable

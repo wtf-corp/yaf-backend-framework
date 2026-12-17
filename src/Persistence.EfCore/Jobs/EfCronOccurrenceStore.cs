@@ -24,6 +24,9 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
     // SQLSTATE of a unique violation (PostgreSQL unique_violation).
     private const string UniqueViolation = "23505";
 
+    // The most skipped occurrences one transaction writes (the owner's decision of 2026-12-17 on #1719).
+    private const int SkippedBatchSize = 500;
+
     public async ValueTask<DateTimeOffset?> LastAsync(string jobName, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(jobName);
@@ -81,27 +84,17 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
     {
         ArgumentException.ThrowIfNullOrEmpty(jobName);
         ArgumentNullException.ThrowIfNull(scheduledFor);
-        var instants = scheduledFor.Select(instant => instant.ToUniversalTime()).Distinct().ToArray();
         var now = timeProvider.GetUtcNow();
 
-        // A unique violation means another instance, which read the same last occurrence, recorded some of the same ones and committed: they
-        // stay its, and the rest are read again and written. Each round finds at least one more recorded, so the loop ends.
-        while (true)
+        // Oldest first, each batch in a transaction of its own: LastAsync reads the latest recorded occurrence, so a batch that fails leaves
+        // none recorded after an occurrence it left out.
+        var recorded = 0;
+        foreach (var batch in scheduledFor.Select(instant => instant.ToUniversalTime()).Distinct().Order().Chunk(SkippedBatchSize))
         {
-            var recorded = await db.Set<CronOccurrenceRow>().AsNoTracking()
-                .Where(row => row.JobName == jobName && instants.Contains(row.ScheduledFor))
-                .Select(row => row.ScheduledFor)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-            CronOccurrenceRow[] rows = [.. instants.Except(recorded).Select(instant => new CronOccurrenceRow
-            {
-                JobName = jobName, ScheduledFor = instant, Status = "skipped", CreatedAt = now,
-            })];
-            if (rows.Length == 0 || await WriteAsync(rows, then: null, ct).ConfigureAwait(false))
-            {
-                return rows.Length;
-            }
+            recorded += await RecordSkippedBatchAsync(jobName, batch, now, ct).ConfigureAwait(false);
         }
+
+        return recorded;
     }
 
     public async ValueTask<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
@@ -120,6 +113,29 @@ internal sealed class EfCronOccurrenceStore(YafDbContext db, IJobStatements stat
                 return purged;
             },
             ct).ConfigureAwait(false);
+    }
+
+    // Records one batch of skipped occurrences in one transaction and returns how many it wrote. A unique violation means another instance,
+    // which read the same last occurrence, recorded some of the same ones and committed: they stay its, and the rest are read again and
+    // written. Each round finds at least one more recorded, so the loop ends.
+    private async Task<int> RecordSkippedBatchAsync(string jobName, DateTimeOffset[] instants, DateTimeOffset now, CancellationToken ct)
+    {
+        while (true)
+        {
+            var recorded = await db.Set<CronOccurrenceRow>().AsNoTracking()
+                .Where(row => row.JobName == jobName && instants.Contains(row.ScheduledFor))
+                .Select(row => row.ScheduledFor)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            CronOccurrenceRow[] rows = [.. instants.Except(recorded).Select(instant => new CronOccurrenceRow
+            {
+                JobName = jobName, ScheduledFor = instant, Status = "skipped", CreatedAt = now,
+            })];
+            if (rows.Length == 0 || await WriteAsync(rows, then: null, ct).ConfigureAwait(false))
+            {
+                return rows.Length;
+            }
+        }
     }
 
     // Inserts the occurrences and runs the further write in one transaction of the store's own. Returns false, with the transaction rolled
