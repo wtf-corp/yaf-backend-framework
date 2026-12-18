@@ -35,4 +35,8 @@ registrations.register_attendee_validator.family_name_too_long | Validation | An
 registrations.register_attendee_validator.given_name_too_long | Validation | An attendee's given name has at most {MaxLength} characters.
 registrations.registration.not_found | NotFound | The registration was not found.
 registrations.registration.transition_not_allowed | Conflict | A registration in status {From} cannot take the trigger {Trigger}.
+registrations.registration.unknown_attendee | Validation | No attendee with this id is known.
+registrations.registration.unknown_session | Validation | No published session with this id is known.
 registrations.session_summary.not_found | NotFound | The session was not found.
+registrations.submit_registration_validator.attendee_required | Validation | A registration needs the id of its attendee.
+registrations.submit_registration_validator.session_required | Validation | A registration needs the id of its session.
