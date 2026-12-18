@@ -133,6 +133,14 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
         return Check(new SeatLimitNotExceeded(_seats.Count, Capacity)).Then(() => _seats.Add(Seat.Create(SeatId.New(), registrationId)));
     }
 
+    /// <summary>
+    /// Releases the seat of a registration, so that another registration can take it. A registration without a seat has nothing to release,
+    /// and the call changes nothing, so that a request delivered twice releases once. It raises no event.
+    /// </summary>
+    /// <param name="registrationId">The id of the registration whose seat is released.</param>
+    /// <returns><see langword="true"/> when the registration had a seat; otherwise <see langword="false"/>.</returns>
+    public bool ReleaseSeat(RegistrationId registrationId) => _seats.RemoveAll(seat => seat.RegistrationId == registrationId) > 0;
+
     /// <inheritdoc />
     protected override Result CheckInvariants() => CheckAll(new TitleRequired(Title), new CapacityPositive(Capacity));
 }
