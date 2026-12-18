@@ -4,17 +4,20 @@ using System.Text.Json;
 using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using YAF.Application.Context;
 using YAF.Application.Jobs;
 using YAF.Application.Scheduling;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Domain.ValueObjects;
+using YAF.Infrastructure.Jobs;
 using YAF.Samples.Conference.Catalog.Application.Authorization;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Testing;
+using YAF.Testing.Integration;
 using YAF.Testing.Integration.Auth;
 
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Jobs;
@@ -24,7 +27,7 @@ namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Jobs;
 // the quiet hours of appsettings.json (22:00 to 07:00). The job runs in the session's tenant as the system principal with the publisher as
 // initiator, and reminds through the sample's port, which writes a log line with the job's id as idempotency key. The jobs are read with
 // IJobAdmin in the test's tenant, since the job type is the application's own. The tests that run the job move the collection's clock by an
-// hour, or to the end of the quiet hours. Each test acts as a new organiser in a tenant of its own.
+// hour, or to the end of the quiet hours, and leave readiness healthy. Each test acts as a new organiser in a tenant of its own.
 [Trait("Category", "Docker")]
 [Collection<CatalogApiHost>]
 public sealed class SessionReminderTests
@@ -87,8 +90,7 @@ public sealed class SessionReminderTests
         var session = await StoreAsync(due.AddDays(1)).ConfigureAwait(true);
         using var published = await PublishAsync(session).ConfigureAwait(true);
 
-        _app.Clock.SetNow(due);
-        await _app.Jobs.RunDueAsync(_ct).ConfigureAwait(true);
+        await RunDueAtAsync(due).ConfigureAwait(true);
 
         var redactor = _app.Services.GetRequiredService<IRedactorProvider>().GetRedactor(YafTaxonomy.Personal);
         var scope = ReminderScope(RemindedOf(session).Should().ContainSingle().Subject);
@@ -107,8 +109,7 @@ public sealed class SessionReminderTests
         using var cancelled = await _app.CreateClient().As(_organiser, _tenant)
             .PostAsync(new Uri($"/api/v1/sessions/{session}/cancel", UriKind.Relative), null, _ct).ConfigureAwait(true);
 
-        _app.Clock.SetNow(due);
-        await _app.Jobs.RunDueAsync(_ct).ConfigureAwait(true);
+        await RunDueAtAsync(due).ConfigureAwait(true);
 
         cancelled.StatusCode.Should().Be(HttpStatusCode.NoContent);
         RemindedOf(session).Should().BeEmpty();
@@ -122,8 +123,7 @@ public sealed class SessionReminderTests
         var session = await StoreAsync(due.AddDays(1)).ConfigureAwait(true);
         using var published = await PublishAsync(session).ConfigureAwait(true);
 
-        _app.Clock.SetNow(due);
-        await _app.Jobs.RunDueAsync(_ct).ConfigureAwait(true);
+        await RunDueAtAsync(due).ConfigureAwait(true);
 
         var job = (await RemindersAsync().ConfigureAwait(true)).Should().ContainSingle().Subject;
         RemindedOf(session).Should().ContainSingle()
@@ -133,6 +133,26 @@ public sealed class SessionReminderTests
     // A time for a reminder outside the quiet hours and at least an hour from now, so that the job is not due before the test moves the clock:
     // the host's runners take a due job by themselves.
     private DateTimeOffset DueInAnHourOrLater() => _app.Services.GetRequiredService<QuietHours>().NotBefore(_app.Clock.Now.AddHours(1));
+
+    // Moves the collection's clock to the reminder and runs what is due. The runners measure their queues once per poll interval of the clock,
+    // and readiness reports the last measurement, which a jump of the clock leaves behind with the cron occurrences it made due. So the clock
+    // then moves on by poll intervals until readiness is healthy again: the tests after this one find the host as this one found it.
+    private async Task RunDueAtAsync(DateTimeOffset due)
+    {
+        _app.Clock.SetNow(due);
+        await _app.Jobs.RunDueAsync(_ct).ConfigureAwait(true);
+        var poll = _app.Services.GetRequiredService<IOptions<JobsOptions>>().Value.PollInterval;
+        await Eventually.Async(
+            async () =>
+            {
+                _app.Clock.Advance(poll);
+                await _app.Jobs.RunDueAsync(_ct).ConfigureAwait(true);
+                using var client = _app.CreateClient();
+                (await client.GetStringAsync(new Uri("/health/ready", UriKind.Relative), _ct).ConfigureAwait(true)).Should().Be("Healthy");
+            },
+            TimeSpan.FromSeconds(30),
+            _ct).ConfigureAwait(true);
+    }
 
     // The log records of the sample's port that reminded of the session.
     private List<FakeLogRecord> RemindedOf(SessionId session) =>
