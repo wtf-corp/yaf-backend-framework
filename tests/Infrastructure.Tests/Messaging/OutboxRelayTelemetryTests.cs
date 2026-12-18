@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Compliance.Classification;
+using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -7,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using YAF.Application;
 using YAF.Application.Security;
 using YAF.Application.Telemetry;
+using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Messaging;
@@ -30,11 +33,13 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
 
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000a1"));
     private static readonly UserId s_user = UserId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000b1"));
+    private static readonly string s_correlation = CorrelationId.From(Guid.Parse("0193b2c4-0000-7000-8000-0000000000c1")).ToString();
 
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero));
     private readonly TelemetryStore _store;
     private readonly RefusingTransport _transport = new();
     private readonly SpanCapture _spans = new();
+    private IRedactorProvider? _redactors;
     private IHost? _host;
 
     public OutboxRelayTelemetryTests() => _store = new TelemetryStore(_clock.TimeProvider);
@@ -92,6 +97,46 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
             ["messaging.message.id"] = row.Id.ToString(),
         });
         span.Status.Should().Be(ActivityStatusCode.Unset);
+    }
+
+    // 12 §1: the correlation id the envelope carries is an attribute of the span.
+    [Fact]
+    public async Task Span_CarriesTheCorrelationIdOfTheEnvelope()
+    {
+        var row = Row(1, Booked, correlation: s_correlation);
+        _store.Add(row);
+
+        await StartAsync().ConfigureAwait(true);
+        await _store.UntilAsync(store => store.Measures >= 1, Ct).ConfigureAwait(true);
+
+        _spans.Of(row).Should().ContainSingle().Which.GetTagItem("yaf.correlation_id").Should().Be(s_correlation);
+    }
+
+    // 12 §1, §3: the correlation id is Internal and is set through YafActivity, so a host's redactor for Internal applies to it.
+    [Fact]
+    public async Task Span_CorrelationIdPassesTheRedactionPolicy()
+    {
+        _redactors = new PrefixingInternalRedactorProvider();
+        var row = Row(1, Booked, correlation: s_correlation);
+        _store.Add(row);
+
+        await StartAsync().ConfigureAwait(true);
+        await _store.UntilAsync(store => store.Measures >= 1, Ct).ConfigureAwait(true);
+
+        _spans.Of(row).Should().ContainSingle().Which.GetTagItem("yaf.correlation_id").Should().Be(Redacted(s_correlation));
+    }
+
+    // As an envelope without a valid traceparent gets no link, one without a valid yafcorrelation gets no correlation id; it is published.
+    [Fact]
+    public async Task EnvelopeWithoutAValidCorrelationId_IsPublishedWithoutTheTag()
+    {
+        var row = Row(1, Booked, correlation: "not-a-correlation-id");
+        _store.Add(row);
+
+        await StartAsync().ConfigureAwait(true);
+        await _store.UntilAsync(store => store.Published.Count == 1 && store.Measures >= 1, Ct).ConfigureAwait(true);
+
+        _spans.Of(row).Should().ContainSingle().Which.TagObjects.Select(tag => tag.Key).Should().NotContain("yaf.correlation_id");
     }
 
     // Each failed attempt is counted, the last one also as parked; the published row is counted once.
@@ -187,6 +232,8 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private static string Redacted(string value) => $"redacted:{value}";
+
     private static List<(string Type, long Value)> Counted(MetricCollector<long> collector) =>
         [.. collector.GetMeasurementSnapshot().Select(m => ((string)m.Tags["type"]!, m.Value))];
 
@@ -217,11 +264,13 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
     private MetricCollector<T> Collect<T>(string instrument)
         where T : struct => new(_host!.Services.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>(), TelemetryCatalog.InfrastructureSource, instrument);
 
-    // An envelope as the publisher writes it: the writing trace's traceparent, the tenant, the initiating user and the data.
-    private OutboxMessage Row(int n, string type, TimeSpan createdAgo = default, TimeSpan dueIn = default)
+    // An envelope as the publisher writes it: the writing trace's traceparent, the tenant, the initiating user and the data; with correlation,
+    // also yafcorrelation with that text.
+    private OutboxMessage Row(int n, string type, TimeSpan createdAgo = default, TimeSpan dueIn = default, string? correlation = null)
     {
         var id = MessageId.From(Guid.Parse($"0193b2c4-2020-7000-8000-00000000000{n}"));
-        var envelope = $$$"""{"id":"{{{id}}}","type":"{{{type}}}","traceparent":"{{{WritingTrace}}}","yaftenant":"{{{s_tenant}}}","yafinitiator":"user:{{{s_user}}}","data":{"room":"{{{Payload}}}"}}""";
+        var yafcorrelation = correlation is null ? string.Empty : $"\"yafcorrelation\":\"{correlation}\",";
+        var envelope = $$$"""{"id":"{{{id}}}","type":"{{{type}}}","traceparent":"{{{WritingTrace}}}","yaftenant":"{{{s_tenant}}}",{{{yafcorrelation}}}"yafinitiator":"user:{{{s_user}}}","data":{"room":"{{{Payload}}}"}}""";
         _spans.Watch(id);
         return new OutboxMessage(id, s_tenant, type, envelope, _clock.Now - createdAgo) { NotBefore = _clock.Now + dueIn };
     }
@@ -248,6 +297,11 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
             KeyValuePair.Create("Outbox:MaxAttempts", (string?)"2"),
         ]);
         builder.Services.AddSingleton(_clock.TimeProvider).AddSingleton<ISecurityEventRecorder>(new Recorder());
+        if (_redactors is not null)
+        {
+            builder.Services.AddSingleton(_redactors);
+        }
+
         builder.Services.AddYafApplication(_ => { });
         builder.Services.AddMetrics();
         builder.Services.AddSingleton<IHeartbeatRegistry>(new HeartbeatRegistry(_clock.TimeProvider));
@@ -417,6 +471,27 @@ public sealed class OutboxRelayTelemetryTests : IDisposable
         public ValueTask<TopologyReport> EnsureTopologyAsync(TopologyMode mode, CancellationToken ct) => ValueTask.FromResult(new TopologyReport([]));
 
         public ValueTask<HealthCheckResult> CheckHealthAsync(CancellationToken ct) => ValueTask.FromResult(HealthCheckResult.Healthy());
+    }
+
+    // Prefixes Internal values with "redacted:"; leaves every other value as it is.
+    private sealed class PrefixingInternalRedactorProvider : IRedactorProvider
+    {
+        private static readonly DataClassificationSet s_internal = new(YafTaxonomy.Internal);
+
+        public Redactor GetRedactor(DataClassificationSet classifications) =>
+            s_internal.Equals(classifications) ? new PrefixingRedactor() : NullRedactor.Instance;
+    }
+
+    private sealed class PrefixingRedactor : Redactor
+    {
+        public override int GetRedactedLength(ReadOnlySpan<char> input) => Redacted(input.ToString()).Length;
+
+        public override int Redact(ReadOnlySpan<char> source, Span<char> destination)
+        {
+            var redacted = Redacted(source.ToString());
+            redacted.AsSpan().CopyTo(destination);
+            return redacted.Length;
+        }
     }
 
     private sealed class Recorder : ISecurityEventRecorder

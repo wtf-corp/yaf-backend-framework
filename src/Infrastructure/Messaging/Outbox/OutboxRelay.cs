@@ -26,7 +26,7 @@ namespace YAF.Infrastructure.Messaging.Outbox;
 // A row whose payload does not open or whose publish fails is a failed attempt, claimed again after its backoff (step 3; the one layer of
 // retries, 12 §7) and parked with outbox.parked at Outbox:MaxAttempts (step 4). Logs hold an exception's type only, since its message may hold a value of a
 // row. It does not run in a migrator host nor in a host without an outbox store. A cycle whose store fails is logged and the next claims again.
-// Each publish is a span send {topic} linked to the trace that wrote the row; the rows published, failed and parked are counted by type, and
+// Each publish is a span send {topic} linked to the trace that wrote the row, with the row's correlation id through YafActivity; the rows published, failed and parked are counted by type, and
 // the backlog is measured for the gauges once the cycles of a wake-up are done, and at the latest each poll interval (12 §4, §5; 06 §3.1,
 // metrics). When the host stops it claims no more and releases the claims it holds, so that another relay takes the rows at once rather
 // than when their claims expire (06 §7); an exception while it stops is logged by its type, as OutboxRelayFailed, and does not reach the
@@ -96,6 +96,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
             },
             new MessagingTelemetry(scope.GetRequiredService<IMeterFactory>(), time, messaging.Service!),
             scope.GetRequiredService<OutboxBacklogMonitor>(),
+            scope.GetRequiredService<YafActivity>(),
             $"{messaging.App}.{messaging.Service}.events",
             logger);
         Log.Started(logger, options.PollInterval);
@@ -134,8 +135,8 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
 
     private sealed class Cycle(
         IOutboxStore store, IMessageTransport transport, PayloadProtection protection, ISecurityEventRecorder recorder, TimeProvider time,
-        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, MessagingTelemetry telemetry, OutboxBacklogMonitor monitor, string topic,
-        ILogger logger)
+        int maxAttempts, Heartbeat heartbeat, OutboxClaim claim, MessagingTelemetry telemetry, OutboxBacklogMonitor monitor, YafActivity yafActivity,
+        string topic, ILogger logger)
     {
         // Claims, publishes and marks one batch; true when the batch was full or published or parked a row, so that another claim follows at once.
         public async Task<bool> RunAsync(CancellationToken ct)
@@ -149,7 +150,7 @@ internal sealed partial class OutboxRelay(IServiceProvider services, bool migrat
                 {
                     byte[]? body = null;
                     Exception? failure = null;
-                    using (var activity = MessagingTelemetry.StartSend(row, topic, transport.Name))
+                    using (var activity = MessagingTelemetry.StartSend(row, topic, transport.Name, yafActivity))
                     {
                         try
                         {

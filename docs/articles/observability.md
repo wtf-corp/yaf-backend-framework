@@ -108,7 +108,7 @@ A message is handled after the operation that published it has ended, so its spa
 
 | Span | Kind | When | Attributes |
 |---|---|---|---|
-| `send {topic}` | `Producer` | The relay publishes one outbox row | `messaging.system`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id` |
+| `send {topic}` | `Producer` | The relay publishes one outbox row | `messaging.system`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id`, `yaf.correlation_id` |
 | `process {queue}` | `Consumer` | The consumer handles one delivered message | `messaging.system`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.subscription.name`, `messaging.message.id`, `yaf.messaging.delivery_count` |
 
 A span that fails has the status `Error` and `error.type`: the type of the exception, or the error code of a `Failure` or `Unavailable` result. The exception's message is left out, since it may quote the event. The attribute names follow version 1.37.0 of OpenTelemetry's messaging conventions, which are not stable yet.
