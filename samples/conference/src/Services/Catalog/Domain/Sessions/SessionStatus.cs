@@ -8,4 +8,7 @@ public enum SessionStatus
 
     /// <summary>Published by the organiser; it is on the programme.</summary>
     Published,
+
+    /// <summary>Cancelled by the organiser after it was published; it takes no more registrations.</summary>
+    Cancelled,
 }

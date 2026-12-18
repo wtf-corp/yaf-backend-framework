@@ -79,6 +79,20 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
         return Result.Success();
     }
 
+    /// <summary>Cancels a published session and raises <see cref="SessionCancelled"/>. The seats it holds stay until they are released.</summary>
+    /// <returns>Success, or the error <see cref="Errors.NotCancellable"/> when the session is a draft or is already cancelled.</returns>
+    public Result Cancel()
+    {
+        if (Status != SessionStatus.Published)
+        {
+            return Errors.NotCancellable;
+        }
+
+        Status = SessionStatus.Cancelled;
+        Raise(new SessionCancelled(Id));
+        return Result.Success();
+    }
+
     /// <summary>Adds a speaker after the ones the session has. It raises no event.</summary>
     /// <param name="id">The new speaker's id, from <see cref="SpeakerId.New"/>.</param>
     /// <param name="email">The speaker's email address; no other speaker of the session may have it.</param>
