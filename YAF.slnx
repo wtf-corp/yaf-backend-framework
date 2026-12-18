@@ -2,6 +2,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/conference/src/AppHost/Conference.AppHost.csproj" />
     <Project Path="samples/conference/src/Contracts/Conference.Contracts.Catalog/Conference.Contracts.Catalog.csproj" />
+    <Project Path="samples/conference/src/Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
     <Project Path="samples/conference/src/Services/Catalog/Api/Catalog.Api.csproj" />
     <Project Path="samples/conference/src/Services/Catalog/Application/Catalog.Application.csproj" />
     <Project Path="samples/conference/src/Services/Catalog/Domain/Catalog.Domain.csproj" />
