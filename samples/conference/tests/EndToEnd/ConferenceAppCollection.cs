@@ -13,7 +13,8 @@ namespace YAF.Samples.Conference.EndToEnd.Tests;
 // The sample under its AppHost, started once for the collection (15 §2; plan 0028, T28): PostgreSQL, RabbitMQ, both migrators and both APIs
 // on the RabbitMQ transport, as `dotnet run` starts them. Until M13's development issuer, the AppHost gives both APIs the key of the
 // issuer dotnet-user-jwts and the grants under DevelopmentPrivileges from its configuration (Q10 (a)); here that is a key generated for
-// the run and two organisers, each with the grants of Catalog and Registrations in a tenant of their own. The class is the collection's
+// the run and two organisers, each with the grants of Catalog and Registrations in a tenant of their own, and in a third tenant an organiser
+// and a registrar of the registration flow. The class is the collection's
 // definition and its fixture in one, as CatalogApiHost is; its name may not end in Collection (CA1711). The declared section of
 // .editorconfig exempts it from CA1515 (plan 0028, T28).
 [CollectionDefinition]
@@ -24,6 +25,12 @@ public sealed class ConferenceApp : ICollectionFixture<ConferenceApp>, IAsyncLif
 
     /// <summary>The subject of the organiser who publishes a session for the public programme.</summary>
     public const string ProgrammeOrganiser = "programme-organiser";
+
+    /// <summary>The subject of the organiser who publishes the sessions of the registration flow.</summary>
+    public const string FlowOrganiser = "flow-organiser";
+
+    /// <summary>The subject of the registrar who registers attendees for those sessions, submits their registrations and reads them.</summary>
+    public const string Registrar = "registrar";
 
     /// <summary>Catalog: the audience of its tokens; its API is the AppHost's resource <c>catalog-api</c>.</summary>
     public const string Catalog = "catalog";
@@ -40,6 +47,9 @@ public sealed class ConferenceApp : ICollectionFixture<ConferenceApp>, IAsyncLif
 
     private static readonly JsonWebTokenHandler s_tokens = new();
 
+    // An organiser's grants: Catalog's sessions, which it manages and publishes, and Registrations' summaries of them, which it reads.
+    private static readonly string[] s_organiser = ["sessions.manage", "sessions.publish", "sessions.view"];
+
     private readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
     private DistributedApplication? _app;
 
@@ -48,6 +58,9 @@ public sealed class ConferenceApp : ICollectionFixture<ConferenceApp>, IAsyncLif
 
     /// <summary>The tenant in which <see cref="ProgrammeOrganiser"/> holds the grants.</summary>
     public TenantId ProgrammeTenant { get; } = TenantId.New();
+
+    /// <summary>The tenant in which <see cref="FlowOrganiser"/> and <see cref="Registrar"/> hold the grants.</summary>
+    public TenantId FlowTenant { get; } = TenantId.New();
 
     private DistributedApplication App => _app ?? throw new InvalidOperationException("The AppHost has not started.");
 
@@ -109,21 +122,23 @@ public sealed class ConferenceApp : ICollectionFixture<ConferenceApp>, IAsyncLif
         });
     }
 
-    // The AppHost's configuration, given as its command line: the key and both audiences of the issuer, and the grants of both organisers.
+    // The AppHost's configuration, given as its command line: the key and both audiences of the issuer, and the grants of every subject.
     private string[] Arguments() =>
     [
         $"{Bearer}:SigningKeys:0:Issuer={Issuer}",
         $"{Bearer}:SigningKeys:0:Value={Convert.ToBase64String(_key)}",
         $"{Bearer}:ValidAudiences:0={Catalog}",
         $"{Bearer}:ValidAudiences:1={Registrations}",
-        .. Grants(SummaryOrganiser, SummaryTenant),
-        .. Grants(ProgrammeOrganiser, ProgrammeTenant),
+        .. Grants(SummaryOrganiser, SummaryTenant, s_organiser),
+        .. Grants(ProgrammeOrganiser, ProgrammeTenant, s_organiser),
+        .. Grants(FlowOrganiser, FlowTenant, s_organiser),
+        .. Grants(Registrar, FlowTenant, ["attendees.manage", "registrations.submit", "registrations.view", "sessions.view"]),
     ];
 
-    private static string[] Grants(string subject, TenantId tenant)
+    private static string[] Grants(string subject, TenantId tenant, string[] permissions)
     {
         var grants = $"DevelopmentPrivileges:{UserIdOf(subject).Value}:{tenant.Value}";
-        return [$"{grants}:0=sessions.manage", $"{grants}:1=sessions.publish", $"{grants}:2=sessions.view"];
+        return [.. permissions.Select((permission, index) => $"{grants}:{index}={permission}")];
     }
 
     // The user id the APIs derive from the token's issuer and subject, by the layout 09 §3 fixes and the article Authentication describes
