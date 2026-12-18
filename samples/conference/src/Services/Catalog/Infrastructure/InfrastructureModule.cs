@@ -11,10 +11,12 @@ using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
 using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
+using YAF.Samples.Conference.Catalog.Application.Sessions.SendSessionReminder;
 using YAF.Samples.Conference.Catalog.Infrastructure.Authorization;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.ReadModels;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.Repositories;
+using YAF.Samples.Conference.Catalog.Infrastructure.Reminders;
 using YAF.Samples.Conference.Contracts.Catalog;
 
 namespace YAF.Samples.Conference.Catalog.Infrastructure;
@@ -37,7 +39,8 @@ public static class InfrastructureModule
     /// </para>
     /// <para>
     /// It adds background work with its jobs and cron occurrences in <see cref="CatalogDbContext"/> and the job handlers of the application
-    /// layer: the API runs a job runner for each queue and the cron trigger, the migrator runs neither.
+    /// layer: the API runs a job runner for each queue and the cron trigger, the migrator runs neither. The session reminders write a log
+    /// line, the sample's stand-in for a channel, unless the host registered an <see cref="ISessionReminders"/> first.
     /// </para>
     /// <para>
     /// In the Development environment only, it registers <see cref="DevelopmentPrivilegeSource"/>, which grants what the section
@@ -68,6 +71,7 @@ public static class InfrastructureModule
         builder.AddYafJobs(jobs => jobs
             .UseJobs<CatalogDbContext>()
             .AddHandlersFrom<CreateSessionCommand>());
+        builder.Services.TryAddSingleton<ISessionReminders, LoggingSessionReminders>();
 
         // A Development-only stand-in (ADR-0015): the Catalog service keeps no grants of its own.
         if (builder.Environment.IsDevelopment())
