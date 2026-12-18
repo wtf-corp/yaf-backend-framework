@@ -16,6 +16,8 @@
     <ProjectReference Include="../Domain/Catalog.Domain.csproj" />
     <!-- Catalog publishes its contracts (16 §1.1). -->
     <ProjectReference Include="../../../Contracts/Conference.Contracts.Catalog/Conference.Contracts.Catalog.csproj" />
+    <!-- Catalog answers Registrations' seat requests (16 §1.1). -->
+    <ProjectReference Include="../../../Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
   </ItemGroup>
 
   <!-- The tests build the internal handler and validator themselves (04 §2: handlers are internal sealed). -->
