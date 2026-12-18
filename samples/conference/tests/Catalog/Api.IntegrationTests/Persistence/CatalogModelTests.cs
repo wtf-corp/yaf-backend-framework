@@ -45,6 +45,20 @@ public sealed class CatalogModelTests
             .And.NotContain(s_protectedOrUnmapped);
     }
 
+    // A registration holds at most one seat of a session, which the store enforces too (plan 0033, "Idempotence").
+    [Fact]
+    public void Seats_MapsEveryMementoMemberWithOneSeatPerRegistration()
+    {
+        using var context = new CatalogDbContextFactory().CreateDbContext([]);
+
+        var seats = context.Model.FindEntityType(typeof(SeatData))!;
+
+        seats.GetTableName().Should().Be("seats");
+        seats.GetProperties().Select(member => member.Name).Should().Contain(MembersOf<Seat.IMemento>());
+        seats.GetIndexes().Should().ContainSingle(index => index.IsUnique)
+            .Which.Properties.Select(member => member.Name).Should().Equal("SessionId", nameof(SeatData.RegistrationId));
+    }
+
     // The context keeps the outbox that AddCatalogInfrastructure names in UseOutbox (06 §3, §6).
     [Fact]
     public void Model_HasTheOutbox()

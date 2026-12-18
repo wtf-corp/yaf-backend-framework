@@ -10,6 +10,8 @@ catalog.create_session_validator.unknown_format | Validation | The format is not
 catalog.session.already_published | Conflict | The session is already published.
 catalog.session.capacity_out_of_range | Validation | A session needs room for at least one attendee.
 catalog.session.not_found | NotFound | The session was not found.
+catalog.session.not_open | Conflict | The session is not open for registration.
+catalog.session.seat_limit_exceeded | Conflict | The session has no seat left.
 catalog.session.speaker_duplicate | Conflict | The session already has a speaker with this email address.
 catalog.session.speaker_limit_exceeded | Conflict | The session has as many speakers as its format takes.
 catalog.session.title_required | Validation | A session needs a title.

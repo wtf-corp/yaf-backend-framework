@@ -28,6 +28,14 @@ public sealed partial class Session
         /// </summary>
         public static readonly ErrorDescriptor SpeakerLimitExceeded = Error.Conflict("The session has as many speakers as its format takes.");
 
+        /// <summary>The session is not published, so no seat can be reserved in it: code <c>catalog.session.not_open</c>.</summary>
+        public static readonly ErrorDescriptor NotOpen = Error.Conflict("The session is not open for registration.");
+
+        /// <summary>
+        /// Every seat of the session is taken (<see cref="Session.Capacity"/>): code <c>catalog.session.seat_limit_exceeded</c>.
+        /// </summary>
+        public static readonly ErrorDescriptor SeatLimitExceeded = Error.Conflict("The session has no seat left.");
+
         private Errors()
         {
         }

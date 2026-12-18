@@ -17,7 +17,7 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218120424_CatalogBackgroundWork";
+    public override string LastMigrationId => "20261218131732_CatalogSeats";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -712,6 +712,48 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("yaf_leases");
             });
 
+        modelBuilder.Entity("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SeatData", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<DateTimeOffset>("ModifiedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modified_at");
+
+                b.Property<Guid>("ModifiedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("modified_by");
+
+                b.Property<Guid>("RegistrationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("registration_id");
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SessionId", "RegistrationId")
+                    .IsUnique();
+
+                b.ToTable("seats");
+            });
+
         modelBuilder.Entity("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SessionData", b =>
             {
                 b.Property<Guid>("Id")
@@ -858,6 +900,15 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("speakers");
             });
 
+        modelBuilder.Entity("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SeatData", b =>
+            {
+                b.HasOne("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SessionData", null)
+                    .WithMany("SeatRows")
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SpeakerData", b =>
             {
                 b.HasOne("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SessionData", null)
@@ -869,6 +920,8 @@ partial class CatalogDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel.SessionData", b =>
             {
+                b.Navigation("SeatRows");
+
                 b.Navigation("SpeakerRows");
             });
 #pragma warning restore 612, 618

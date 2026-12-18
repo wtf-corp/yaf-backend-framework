@@ -38,6 +38,13 @@ public sealed partial class Session
         /// <summary>Creates an empty stored state for a speaker the session does not have yet.</summary>
         /// <returns>The new speaker's stored state.</returns>
         Speaker.IMemento NewSpeaker();
+
+        /// <summary>Gets the reserved seats' stored states, in the order the seats were reserved.</summary>
+        IList<Seat.IMemento> Seats { get; }
+
+        /// <summary>Creates an empty stored state for a seat the session does not have yet.</summary>
+        /// <returns>The new seat's stored state.</returns>
+        Seat.IMemento NewSeat();
     }
 
     /// <inheritdoc />
@@ -51,6 +58,7 @@ public sealed partial class Session
         memento.Price = Price;
         memento.Schedule = Schedule;
         MementoCollections.Sync(memento.Speakers, _speakers, memento.NewSpeaker);
+        MementoCollections.Sync(memento.Seats, _seats, memento.NewSeat);
     }
 
     /// <inheritdoc />
@@ -64,5 +72,6 @@ public sealed partial class Session
         Price = memento.Price;
         Schedule = memento.Schedule;
         _speakers.AddRange(memento.Speakers.Select(Speaker.Restore));
+        _seats.AddRange(memento.Seats.Select(Seat.Restore));
     }
 }

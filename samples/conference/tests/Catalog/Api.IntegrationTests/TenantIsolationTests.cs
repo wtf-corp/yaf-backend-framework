@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -8,10 +9,13 @@ using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Core.Ids;
+using YAF.Domain.ValueObjects;
 using YAF.Samples.Conference.Catalog.Application.Authorization;
+using YAF.Samples.Conference.Catalog.Application.Sessions;
 using YAF.Samples.Conference.Catalog.Application.Sessions.CreateSession;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
+using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel;
 using YAF.Testing;
 using YAF.Testing.Integration.Auth;
 using YAF.Testing.Integration.Security;
@@ -68,6 +72,31 @@ public sealed class TenantIsolationTests(CatalogApiHost app)
                 (await command.ExecuteScalarAsync(_ct).ConfigureAwait(true)).Should().Be(1L);
             }
         }
+    }
+
+    // A seat is a child row of its session and carries the session's tenant (05 §4; 16 §3).
+    [Fact]
+    [Control("S4")]
+    public async Task Seat_OfAnotherTenant_IsInvisibleAsync()
+    {
+        var session = Session.Create(SessionId.New(), "Event storming", 12, SessionFormat.Workshop, NoCharge()).ShouldSucceed();
+        session.Publish().ShouldSucceed();
+        session.ReserveSeat(RegistrationId.New()).ShouldSucceed();
+        var seat = session.Seats[0].Id.Value;
+        await app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
+        {
+            await services.GetRequiredService<ISessionRepository>().AddAsync(session, _ct).ConfigureAwait(true);
+            await services.GetRequiredService<CatalogDbContext>().SaveChangesAsync(_ct).ConfigureAwait(true);
+        }).ConfigureAwait(true);
+        var (ownSees, otherSees) = (false, true);
+
+        await app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
+            ownSees = await SeesAsync(services, seat).ConfigureAwait(true)).ConfigureAwait(true);
+        await app.SeedAsync(app.NewTenant(), Principal.User(UserId.New()), async services =>
+            otherSees = await SeesAsync(services, seat).ConfigureAwait(true)).ConfigureAwait(true);
+
+        ownSees.Should().BeTrue();
+        otherSees.Should().BeFalse();
     }
 
     [Fact]
@@ -135,6 +164,11 @@ public sealed class TenantIsolationTests(CatalogApiHost app)
         app.SecurityEvents.Should().ContainSingle(e => e.Actor != null && e.Actor.UserId == _organiser
             && e.Type == SecurityEventTypes.AuthzPrivilegedUsed && e.Reason == "sessions:publish");
     }
+
+    private static Money NoCharge() => new(0m, Currency.FromCode("EUR").ShouldSucceed());
+
+    private Task<bool> SeesAsync(IServiceProvider services, Guid seat) =>
+        services.GetRequiredService<CatalogDbContext>().Set<SeatData>().AnyAsync(row => row.Id == seat, _ct);
 
     private static CreateSessionCommand NewSession() => new("Event storming", 12, "workshop", 120m, "EUR");
 
