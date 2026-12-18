@@ -16,6 +16,8 @@
     <ProjectReference Include="../Domain/Registrations.Domain.csproj" />
     <!-- Registrations keeps a summary of the sessions Catalog publishes, keyed by the contract's session id (16 §1.1). -->
     <ProjectReference Include="../../../Contracts/Conference.Contracts.Catalog/Conference.Contracts.Catalog.csproj" />
+    <!-- RegistrationProcess publishes the seat requests of Registrations' own contracts (16 §1.1). -->
+    <ProjectReference Include="../../../Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
   </ItemGroup>
 
   <!-- The tests build the internal handler and validator themselves (04 §2: handlers are internal sealed). -->
