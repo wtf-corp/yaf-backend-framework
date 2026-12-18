@@ -5,9 +5,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
+using Persistence.EfCore.PostgreSql.Tests.Tenancy;
 using YAF.Application;
 using YAF.Application.Telemetry;
 using YAF.Infrastructure.Workers;
+using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Persistence.EfCore.PostgreSql.Workers;
@@ -74,7 +76,7 @@ public sealed class LockModeTests
     [Fact]
     public async Task LeaseModeWithAWorkerAndNoLeaseLock_FailsTheStartNamingAddYafLeaseLock()
     {
-        using var host = Build(direct: null, services => services
+        using var host = Build<TransactionScopeHost.NoteContext>(direct: null, services => services
             .AddSingleton<ISingletonWorker>(new IdleWorker()).AddYafSingletonWorker<IdleWorker>());
 
         var start = () => host.StartAsync(Ct);
@@ -85,7 +87,7 @@ public sealed class LockModeTests
     [Fact]
     public async Task HostWithoutASingletonWorker_LogsNoLockMode()
     {
-        using var host = Build(direct: null);
+        using var host = Build<TransactionScopeHost.NoteContext>(direct: null);
 
         await host.StartAsync(Ct);
 
@@ -117,6 +119,11 @@ public sealed class LockModeTests
 
     // A host of the test model, with the other registrations before or after AddYafPostgres.
     private static IHost Build(string? direct, Action<IServiceCollection>? configure = null, bool configureFirst = false)
+        => Build<CourseContext>(direct, configure, configureFirst);
+
+    // The test model is audited, and its audit registration adds the lease lock (07 §4), so a host without a lock has a context of notes.
+    private static IHost Build<TContext>(string? direct, Action<IServiceCollection>? configure = null, bool configureFirst = false)
+        where TContext : YafDbContext
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection([
@@ -132,7 +139,7 @@ public sealed class LockModeTests
             configure?.Invoke(builder.Services);
         }
 
-        builder.AddYafPostgres<CourseContext>("courses");
+        builder.AddYafPostgres<TContext>("courses");
         if (!configureFirst)
         {
             configure?.Invoke(builder.Services);

@@ -12,6 +12,7 @@ using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Infrastructure.Health;
 using YAF.Persistence.EfCore.Migrator;
+using YAF.Persistence.EfCore.Workers;
 
 namespace YAF.Persistence.EfCore.Audit;
 
@@ -23,7 +24,8 @@ namespace YAF.Persistence.EfCore.Audit;
 /// <see cref="IAuditAnchor"/>, which an anchor the app registers replaces, the cron job <see cref="AuditChainVerificationJob"/>, which a host
 /// without <c>AddYafJobs</c> does not run, the
 /// <see cref="AuditSealerService"/>, a hosted singleton that takes no scoped service, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
-/// <c>yaf.audit.&lt;context&gt;</c> on it. These services are the host's, not bound per context, so a context that implements
+/// <c>yaf.audit.&lt;context&gt;</c> on it. It registers the lease lock (<c>AddYafLeaseLock</c>) for a context that implements
+/// <see cref="ILeasesDbContext"/>, and the <see cref="AuditSealerLockCheck"/>, which fails the start of a host with no lock. These services are the host's, not bound per context, so a context that implements
 /// <see cref="IAuditDbContext"/> after another context was registered is refused with an <see cref="InvalidOperationException"/> naming
 /// both: the first context registered, the unit-of-work context, holds the framework tables (<c>05</c> §5).
 /// </summary>
@@ -79,6 +81,16 @@ internal static class AuditRegistration
                 ActivatorUtilities.CreateInstance<AuditSealerService>(provider, services.Any(IsMigratorWorker), typeof(TContext)));
             services.AddHostedService(provider => provider.GetRequiredService<AuditSealerService>());
             services.AddSingleton<UnsealedAuditMonitor>();
+
+            // The sealer's lock (07 §4): the lease lock of a context with the table of leases, which the advisory lock of AddYafPostgres and a lock
+            // of the app replace; a host with none fails its start.
+            if (typeof(ILeasesDbContext).IsAssignableFrom(typeof(TContext)))
+            {
+                services.AddYafLeaseLock<TContext>();
+            }
+
+            services.AddSingleton<IStartupCheck>(provider => new AuditSealerLockCheck(
+                provider.GetRequiredService<IServiceProviderIsService>(), typeof(TContext), services.Any(IsMigratorWorker)));
             services.AddHealthChecks().AddCheck<AuditHealthCheck>(
                 $"yaf.audit.{typeof(TContext).Name}", failureStatus: null, tags: [YafHealthTags.Ready], timeout: TimeSpan.FromSeconds(2));
         }
