@@ -4,9 +4,9 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
 using YAF.Core.Ids;
-using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Samples.Conference.Registrations.Application.Authorization;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 using YAF.Testing.Integration.Auth;
 

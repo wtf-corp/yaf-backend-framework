@@ -10,7 +10,6 @@ using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Testing;
 using YAF.Testing.Integration.Auth;
-using ContractSessionId = YAF.Samples.Conference.Contracts.Catalog.SessionId;
 using SessionId = YAF.Samples.Conference.Catalog.Domain.Sessions.SessionId;
 
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Sessions;
@@ -45,7 +44,7 @@ public sealed class SessionPublishedTests
         await _app.Messaging.WaitForIdleAsync(_ct).ConfigureAwait(true);
 
         published.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        PublishedFor(session).Should().Equal(new SessionPublishedV1(ContractSessionId.From(session.Value), "Published", null, 30));
+        PublishedFor(session).Should().Equal(new SessionPublishedV1(session.Value, "Published", null, 30));
         (await QueryAsync<string>($"SELECT envelope->>'yafinitiator' AS \"Value\" FROM yaf_outbox WHERE partition_key = {session.ToString()}")
             .ConfigureAwait(true)).Should().Equal($"user:{_organiser}");
     }
@@ -84,7 +83,7 @@ public sealed class SessionPublishedTests
     }
 
     private IReadOnlyList<SessionPublishedV1> PublishedFor(SessionId session) =>
-        [.. _app.Messaging.Published<SessionPublishedV1>().Where(e => e.SessionId.Value == session.Value)];
+        [.. _app.Messaging.Published<SessionPublishedV1>().Where(e => e.SessionId == session.Value)];
 
     private async Task<SessionId> CreateSessionAsync(HttpClient client)
     {

@@ -1,4 +1,4 @@
-using YAF.Samples.Conference.Contracts.Catalog;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 
 namespace YAF.Samples.Conference.Registrations.Application.Sessions;
 
@@ -9,7 +9,7 @@ namespace YAF.Samples.Conference.Registrations.Application.Sessions;
 public interface ISessionSummaryReadModel
 {
     /// <summary>Reads the summary of one session.</summary>
-    /// <param name="id">The session's id, as Catalog's contracts carry it.</param>
+    /// <param name="id">The session's id.</param>
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The summary, or <see langword="null"/> when no summary of the session is visible to the caller.</returns>
     ValueTask<SessionSummary?> GetAsync(SessionId id, CancellationToken ct);

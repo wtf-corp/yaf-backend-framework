@@ -10,7 +10,7 @@ namespace YAF.Samples.Conference.Contracts.Catalog;
 /// <param name="Capacity">How many attendees fit.</param>
 [IntegrationEvent("conference.catalog.session-published", version: 1)]
 public sealed record SessionPublishedV1(
-    SessionId SessionId,
+    Guid SessionId,
     [property: PublicData] string Title,
     DateTimeOffset? StartsAt,
     int Capacity) : IIntegrationEvent;

@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using YAF.Application;
 using YAF.Http.MinimalApis;
-using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
 using YAF.Samples.Conference.Registrations.Application.Sessions.GetSessionSummary;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 
 namespace YAF.Samples.Conference.Registrations.Api.Sessions;
 

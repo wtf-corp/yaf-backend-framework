@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 
 namespace YAF.Samples.Conference.Registrations.Infrastructure.ReadModels;

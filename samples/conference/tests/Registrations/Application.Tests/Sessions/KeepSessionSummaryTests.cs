@@ -6,6 +6,7 @@ using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
 using YAF.Samples.Conference.Registrations.Application.Sessions.IntegrationEvents;
 using YAF.Samples.Conference.Registrations.Application.Sessions.RefreshSessionSummary;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 using YAF.Testing;
 
 namespace YAF.Samples.Conference.Registrations.Application.Tests.Sessions;
@@ -17,7 +18,7 @@ public sealed class KeepSessionSummaryTests
     private static readonly MessageContext s_context =
         new(MessageId.New(), "conference.catalog.session-published.v1", "registrations.session-summary", 1, s_start, null);
 
-    private readonly SessionPublishedV1 _published = new(SessionId.New(), "Domain modelling", s_start, 30);
+    private readonly SessionPublishedV1 _published = new(Guid.NewGuid(), "Domain modelling", s_start, 30);
 
     [Fact]
     public async Task Handle_DispatchesRefreshSessionSummaryWithTheEventsValuesAsync()
@@ -28,7 +29,7 @@ public sealed class KeepSessionSummaryTests
 
         result.ShouldSucceed();
         dispatcher.Sent.Should().Equal(
-            new RefreshSessionSummaryCommand(new SessionSummary(_published.SessionId, "Domain modelling", s_start, 30)));
+            new RefreshSessionSummaryCommand(new SessionSummary(SessionId.From(_published.SessionId), "Domain modelling", s_start, 30)));
     }
 
     // Records what is sent and answers each request with the given outcome.
