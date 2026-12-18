@@ -68,7 +68,8 @@ Loops
 
 Registration
 
-20. **REQUIRED** `builder.AddYafJobs(jobs => jobs.UseJobs<TContext>().AddHandlersFrom<TMarker>())` registers the runners, the cron trigger and the handlers, cron jobs and process managers of the marker's assembly; a host with a process manager adds `.UseProcessState<TContext>()`.
+20. **REQUIRED** `builder.AddYafJobs(jobs => jobs.UseJobs<TContext>().AddHandlersFrom<TMarker>())` registers the runners, the cron trigger, the process router and the job handlers and cron jobs of the marker's assembly, not its process managers.
+21. **REQUIRED** A host with a process manager also adds `.UseProcessState<TContext>()` to `AddYafJobs`, lists the process manager's assembly in `AddYafApplication`'s `AddHandlersFrom<TMarker>()`, which registers its generated adapter for domain events, and, when it handles integration events, in `AddYafMessaging`'s `AddHandlersFrom<TMarker>()`, which registers the adapter as their consumer. Without the router or the state store the host fails its start.
 
 ## How to
 
@@ -105,13 +106,14 @@ internal sealed class CloseFinishedSessions(ISessionReadModel sessions, ITenantE
 
     public async ValueTask<Result> ExecuteAsync(CronContext ctx, CancellationToken ct)
     {
+        var now = time.GetUtcNow();
         var tenants = new List<TenantId>();
         await using (await elevation.CrossTenantAsync("cron: find the tenants with finished sessions", ct))
         {
             IReadOnlyList<TenantId> page;
             do
             {
-                page = await sessions.ListTenantsWithFinishedSessionsAsync(time.GetUtcNow(), tenants.Count, 100, ct);
+                page = await sessions.ListTenantsWithFinishedSessionsAsync(now, tenants.Count, 100, ct);
                 tenants.AddRange(page);
             }
             while (page.Count == 100);
