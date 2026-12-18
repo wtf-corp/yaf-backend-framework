@@ -1,5 +1,6 @@
 using YAF.Application.Authorization;
 using YAF.Application.BusinessEvents;
+using YAF.Core.Classification;
 using YAF.Samples.Conference.Registrations.Application.Registrations.Settle;
 using YAF.Samples.Conference.Registrations.Application.Tests.Attendees;
 using YAF.Samples.Conference.Registrations.Domain.Attendees;
@@ -81,6 +82,16 @@ public sealed class SettleRegistrationHandlerTests
         Type[] commands = [typeof(ConfirmRegistrationCommand), typeof(RejectRegistrationCommand), typeof(CancelRegistrationCommand)];
 
         commands.Should().AllSatisfy(command => command.IsDefined(typeof(SystemOnlyAttribute), inherit: false).Should().BeTrue());
+    }
+
+    // A reason is an error code, public as the memento's and SeatReservationRejectedV1's are, so a process manager may send it (04 §9).
+    [Fact]
+    public void Reasons_ArePublicData()
+    {
+        Type[] commands = [typeof(RejectRegistrationCommand), typeof(CancelRegistrationCommand)];
+
+        commands.Should().AllSatisfy(command =>
+            command.GetProperty("Reason")!.IsDefined(typeof(PublicDataAttribute), inherit: false).Should().BeTrue());
     }
 
     private async Task<Registration> StoreAsync()
