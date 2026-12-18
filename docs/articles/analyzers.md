@@ -47,9 +47,9 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 
 **Raw Guid id parameter.** Warning. Message: "The parameter '{0}' of '{1}' is a raw Guid; use a typed id".
 
-**What it reports.** A parameter of type `Guid` or `Guid?` whose name is `id` or ends with `Id`, on a method, constructor or indexer that is public or protected, in a type that is visible outside its assembly. A raw `Guid` lets the id of one aggregate be passed where another's is expected. Generated code and the static `From(Guid)` of a type that implements <xref:YAF.Core.Ids.ITypedId%601> for itself are not reported.
+**What it reports.** A parameter of type `Guid` or `Guid?` whose name is `id` or ends with `Id`, on a method, constructor or indexer that is public or protected, in a type that is visible outside its assembly. A raw `Guid` lets the id of one aggregate be passed where another's is expected. Generated code and the static `From(Guid)` of a type that implements <xref:YAF.Core.Ids.ITypedId%601> for itself are not reported. Neither is a member of an integration event contract, a type that implements <xref:YAF.Core.Messaging.IIntegrationEvent> itself or through a base type, or of a type nested in one: a contract carries plain ids, and its consumer turns each into its own domain's typed id before anything reaches the domain.
 
-**Example.** A public method `Register(Guid sessionId)` is reported. `Register(SessionId sessionId)`, where `SessionId` is a typed id, is not.
+**Example.** A public method `Register(Guid sessionId)` is reported. `Register(SessionId sessionId)`, where `SessionId` is a typed id, is not. A contract `public sealed record SessionPublishedV1(Guid SessionId, string Title) : IIntegrationEvent` is not reported either; the same record without the interface is.
 
 **How to fix it.** Declare a typed id for the aggregate with <xref:YAF.Core.Ids.TypedIdAttribute> and use it as the parameter type. Each aggregate type has its own id type; do not reuse one across aggregates.
 

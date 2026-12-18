@@ -7,12 +7,15 @@ namespace YAF.Analyzers.Ids;
 /// <summary>
 /// Reports <c>YAF2009</c> on each parameter of type <see cref="Guid"/> or <c>Guid?</c> named <c>id</c> or <c>*Id</c> of a method,
 /// constructor or indexer that is public or protected in a public type (02 §3; plan 0006, Q4). Only in a compilation that references
-/// YAF.Core. Generated code and the <c>From(Guid)</c> of a typed id are not reported.
+/// YAF.Core. Generated code and the <c>From(Guid)</c> of a typed id are not reported, nor is a member of an integration event
+/// contract (a type that implements <c>IIntegrationEvent</c>) or of a type nested in one: a contract carries plain ids, which its
+/// consumer turns into its own typed ids (02 §3 as amended 2026-12-18).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class RawGuidIdAnalyzer : DiagnosticAnalyzer
 {
     private const string TypedIdTypeName = "YAF.Core.Ids.ITypedId`1";
+    private const string IntegrationEventTypeName = "YAF.Core.Messaging.IIntegrationEvent";
 
     public static readonly DiagnosticDescriptor RawGuidId = new(
         "YAF2009",
@@ -21,7 +24,7 @@ internal sealed class RawGuidIdAnalyzer : DiagnosticAnalyzer
         "YAF.Ids",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "A raw Guid lets the id of one aggregate be passed where another's is expected. Declare a typed id with [TypedId].");
+        description: "A raw Guid lets the id of one aggregate be passed where another's is expected. Declare a typed id with [TypedId]. An integration event contract, and a type nested in one, carries plain ids and is not reported.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [RawGuidId];
 
@@ -33,16 +36,19 @@ internal sealed class RawGuidIdAnalyzer : DiagnosticAnalyzer
         {
             var guid = start.Compilation.GetTypeByMetadataName("System.Guid");
             var typedId = start.Compilation.GetTypeByMetadataName(TypedIdTypeName);
-            if (guid is null || typedId is null)
+            var integrationEvent = start.Compilation.GetTypeByMetadataName(IntegrationEventTypeName);
+            if (guid is null || typedId is null || integrationEvent is null)
             {
                 return;
             }
 
-            start.RegisterSymbolAction(symbol => Analyze(symbol, guid, typedId), SymbolKind.Method, SymbolKind.Property);
+            start.RegisterSymbolAction(
+                symbol => Analyze(symbol, guid, typedId, integrationEvent), SymbolKind.Method, SymbolKind.Property);
         });
     }
 
-    private static void Analyze(SymbolAnalysisContext context, INamedTypeSymbol guid, INamedTypeSymbol typedId)
+    private static void Analyze(
+        SymbolAnalysisContext context, INamedTypeSymbol guid, INamedTypeSymbol typedId, INamedTypeSymbol integrationEvent)
     {
         var member = context.Symbol;
         var parameters = member switch
@@ -53,7 +59,7 @@ internal sealed class RawGuidIdAnalyzer : DiagnosticAnalyzer
             _ => ImmutableArray<IParameterSymbol>.Empty,
         };
 
-        if (parameters.IsEmpty || member.IsImplicitlyDeclared || !IsVisible(member))
+        if (parameters.IsEmpty || member.IsImplicitlyDeclared || !IsVisible(member, integrationEvent))
         {
             return;
         }
@@ -81,11 +87,18 @@ internal sealed class RawGuidIdAnalyzer : DiagnosticAnalyzer
             SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, typedId)
             && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], method.ContainingType));
 
-    // Public or protected, in a type that is visible outside its assembly.
-    private static bool IsVisible(ISymbol member)
+    // Public or protected, in a type that is visible outside its assembly and is neither an integration event contract nor nested
+    // in one.
+    private static bool IsVisible(ISymbol member, INamedTypeSymbol integrationEvent)
     {
         for (var symbol = member; symbol is not null and not INamespaceSymbol; symbol = symbol.ContainingType)
         {
+            if (symbol is INamedTypeSymbol type
+                && type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, integrationEvent)))
+            {
+                return false;
+            }
+
             if (symbol.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
             {
                 return false;

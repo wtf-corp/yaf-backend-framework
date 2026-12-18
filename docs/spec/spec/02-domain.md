@@ -41,6 +41,8 @@ Rules:
   > **Amended 2026-11-24**, by the owner's decision of 2026-11-24 (`specs/0006-core/plan.md`, decision log Q4): an analyzer cannot see a layer, so the scope is every public type of a project that references `YAF.Core`, which matches "ids through typed ids".
 
   > **Amended 2026-11-25**, by the owner's decisions of 2026-11-25 (`specs/0008-m1-maintenance/plan.md`, decision log): the analyzer is renamed from `YAF1001` to `YAF2009`, following `01` §2.1: the rule is specified in `02`, and `YAF2001`–`YAF2008` are taken.
+
+  > **Amended 2026-12-18**, by the owner's decision of 2026-12-18 (`specs/0033-m8-sample-flow/plan.md`, decision log and "Ids in contracts"; issue #1945): typed ids are a domain concept; data entering or leaving a service carries plain ids, and it is turned into typed ids where a DTO crosses from the adapter into the application. So an integration event contract, a type that implements `IIntegrationEvent` (`06` §2), carries its ids as `Guid`s, and `YAF2009` does not report a member of such a type or of a type nested in one; its consumer turns each id into its own domain's typed id before anything reaches the domain. An HTTP adapter may carry plain ids only in its `internal` DTOs or in ids declared as properties, which `YAF2009` does not report. Commands, queries, their responses, the application and the domain keep typed ids; on the wire a typed id is the bare guid string (the generated converters above). Every other public type keeps the rule.
 - Child entities get their id from the aggregate that creates them.
 
 ## 4. Entities and aggregate roots
