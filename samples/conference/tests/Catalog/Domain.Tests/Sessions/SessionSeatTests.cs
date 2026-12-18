@@ -60,6 +60,35 @@ public sealed class SessionSeatTests
     }
 
     [Fact]
+    public void ReleaseSeat_RemovesTheSeatOfTheRegistration()
+    {
+        var session = Published(capacity: 30);
+        var registration = RegistrationId.New();
+        var other = RegistrationId.New();
+        session.ReserveSeat(registration).ShouldSucceed();
+        session.ReserveSeat(other).ShouldSucceed();
+
+        var released = session.ReleaseSeat(registration);
+
+        released.Should().BeTrue();
+        session.Seats.Should().ContainSingle().Which.RegistrationId.Should().Be(other);
+        AggregateAssert.InvariantsHold(session);
+    }
+
+    // A release of a seat that is not there succeeds and changes nothing (plan 0033, "Idempotence").
+    [Fact]
+    public void ReleaseSeat_ForARegistrationWithoutASeat_ChangesNothing()
+    {
+        var session = Published(capacity: 30);
+        session.ReserveSeat(RegistrationId.New()).ShouldSucceed();
+
+        var released = session.ReleaseSeat(RegistrationId.New());
+
+        released.Should().BeFalse();
+        session.Seats.Should().ContainSingle();
+    }
+
+    [Fact]
     public void Memento_RoundTripsWithSeats()
     {
         var session = Published(capacity: 30);
