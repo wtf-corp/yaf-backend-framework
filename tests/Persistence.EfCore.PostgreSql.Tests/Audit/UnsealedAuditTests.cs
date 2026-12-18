@@ -16,6 +16,7 @@ using YAF.Application.Security;
 using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Health;
+using YAF.Infrastructure.Workers;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Testing;
@@ -26,8 +27,9 @@ namespace Persistence.EfCore.PostgreSql.Tests.Audit;
 
 // Rows committed and not yet sealed are reported (05 §7, Unsealed window; 12 §5, §6, §9 item 2; 09 §8; plan 0023, T45): the gauges
 // yaf.audit.unsealed and yaf.audit.seal.lag, readiness degraded and audit.seal_lag recorded once while the oldest is past the threshold, and
-// the sealer loop's heartbeat. A snapshot's xmin is held back by a transaction open anywhere on the server, so the class has a container of
-// its own; writer and sealer share one test clock, so a row's age is the clock's.
+// the heartbeat of the worker host that runs the sealer; only the holder of the sealer's lock measures (07 §4, amendment of 2026-12-17; plan
+// 0033, T28). A snapshot's xmin is held back by a transaction open anywhere on the server, so the class has a container of its own; writer
+// and sealer share one test clock, so a row's age is the clock's.
 [Trait("Category", "Docker")]
 public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
 {
@@ -107,40 +109,41 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
     }
 
     [Fact]
-    public async Task Service_BeatsItsHeartbeat()
+    public async Task Holder_BeatsTheHeartbeatOfTheWorkerHost()
     {
         var connection = await NewDatabaseAsync();
         using var writer = Writer(connection);
         using var services = ServiceHost(connection);
-        var service = services.GetServices<IHostedService>().OfType<AuditSealerService>().Single();
+        var host = WorkerHost(services);
         await SaveCourseAsync(writer, "Before the start");
-        await service.StartAsync(_ct);
+        await host.StartAsync(_ct);
         await Eventually.Async(async () => (await SealsAsync(writer).ConfigureAwait(true)).Should().Be(1), TimeSpan.FromSeconds(30), _ct);
 
-        // Three intervals without a beat stall the heartbeat; the loop's next tick beats it before it seals the row written meanwhile.
+        // Three intervals without a beat stall the heartbeat; the worker host beats it while the run seals the row written meanwhile.
         await SaveCourseAsync(writer, "After the start");
         ((FakeTimeProvider)_clock.TimeProvider).Advance(TimeSpan.FromSeconds(15));
         await Eventually.Async(async () => (await SealsAsync(writer).ConfigureAwait(true)).Should().Be(2), TimeSpan.FromSeconds(30), _ct);
         var live = await services.GetRequiredService<HealthCheckService>()
             .CheckHealthAsync(registration => registration.Tags.Contains(YafHealthTags.Live), _ct);
-        await service.StopAsync(_ct);
+        await host.StopAsync(_ct);
 
         live.Status.Should().Be(HealthStatus.Healthy);
-        services.GetRequiredService<IHeartbeatRegistry>().Invoking(registry => registry.Register("yaf.audit-sealer", TimeSpan.FromSeconds(5)))
-            .Should().Throw<InvalidOperationException>();
+        var registry = services.GetRequiredService<IHeartbeatRegistry>();
+        registry.Invoking(r => r.Register("yaf.singleton.yaf.audit-sealer", TimeSpan.FromSeconds(5))).Should().Throw<InvalidOperationException>();
+        registry.Invoking(r => r.Register("yaf.audit-sealer", TimeSpan.FromSeconds(5))).Should().NotThrow();
     }
 
     [Fact]
-    public async Task Service_RunLongerThanThreeIntervals_BeatsAfterEachBatch()
+    public async Task Holder_RunLongerThanThreeIntervals_StaysLive()
     {
         var connection = await NewDatabaseAsync();
         using var writer = Writer(connection);
         var liveness = new ConcurrentQueue<HealthStatus>();
         using var services = ServiceHost(connection, builder => SlowBatches.Register(builder, (FakeTimeProvider)_clock.TimeProvider, liveness));
-        var service = services.GetServices<IHostedService>().OfType<AuditSealerService>().Single();
+        var host = WorkerHost(services);
         await SaveCoursesAsync(writer, 500);
 
-        await service.StartAsync(_ct);
+        await host.StartAsync(_ct);
         await Eventually.Async(
             () =>
             {
@@ -149,9 +152,80 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
             },
             TimeSpan.FromSeconds(30),
             _ct);
-        await service.StopAsync(_ct);
+        await host.StopAsync(_ct);
 
         liveness.Should().Equal(HealthStatus.Healthy, HealthStatus.Healthy);
+    }
+
+    // Only the holder measures the unsealed rows (07 §4, amendment of 2026-12-17): an instance that is refused the lock reports no backlog.
+    [Fact]
+    public async Task NotTheHolder_ReportsNoBacklog()
+    {
+        var connection = await NewDatabaseAsync();
+        using var writer = Writer(connection);
+        var refusing = new RefusingLock();
+        using var services = ServiceHost(connection, builder =>
+        {
+            builder.AddSingleton<IDistributedLock>(refusing);
+            builder.AddScoped<IAuditSealer>(_ => new SealsNothing());
+        });
+        var host = WorkerHost(services);
+        await SaveCourseAsync(writer, "Late");
+        _clock.Advance(TimeSpan.FromSeconds(61));
+
+        // A second refusal comes after the worker host's pause of five seconds, well after a wrongly started run would have measured.
+        await host.StartAsync(_ct);
+        await Eventually.Async(
+            () =>
+            {
+                ((FakeTimeProvider)_clock.TimeProvider).Advance(TimeSpan.FromSeconds(5));
+                refusing.Attempts.Should().BeGreaterThanOrEqualTo(2);
+                return Task.CompletedTask;
+            },
+            TimeSpan.FromSeconds(30),
+            _ct);
+        var entry = await AuditHealthAsync(services);
+        await host.StopAsync(_ct);
+
+        entry.Status.Should().Be(HealthStatus.Healthy);
+    }
+
+    // A holder that loses the lock stops reporting the backlog it last measured, since the new holder reports it. Its sealer seals nothing,
+    // so that it measures a backlog.
+    [Fact]
+    public async Task HolderThatLosesTheLock_ReportsNoBacklogAnyMore()
+    {
+        var connection = await NewDatabaseAsync();
+        using var writer = Writer(connection);
+        using var lost = new CancellationTokenSource();
+        using var services = ServiceHost(connection, builder =>
+        {
+            builder.AddSingleton<IDistributedLock>(new GrantingLock(lost.Token));
+            builder.AddScoped<IAuditSealer>(_ => new SealsNothing());
+        });
+        var host = WorkerHost(services);
+        await SaveCourseAsync(writer, "Late");
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        await host.StartAsync(_ct);
+        await Eventually.Async(
+            async () => (await AuditHealthAsync(services).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Degraded), TimeSpan.FromSeconds(30), _ct);
+
+        await lost.CancelAsync();
+
+        await Eventually.Async(
+            async () => (await AuditHealthAsync(services).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Healthy), TimeSpan.FromSeconds(30), _ct);
+        await host.StopAsync(_ct);
+    }
+
+    // The host of the singleton workers, internal to YAF.Infrastructure; it runs the sealer while it holds the lock yaf.audit-sealer.
+    private static BackgroundService WorkerHost(IServiceProvider services)
+        => services.GetServices<IHostedService>().OfType<BackgroundService>().Single(hosted => hosted.GetType().Name == "SingletonWorkerHost");
+
+    private async Task<HealthReportEntry> AuditHealthAsync(IServiceProvider services)
+    {
+        var report = await services.GetRequiredService<HealthCheckService>()
+            .CheckHealthAsync(registration => registration.Name == AuditCheck, _ct).ConfigureAwait(true);
+        return report.Entries[AuditCheck];
     }
 
     private async Task<string> NewDatabaseAsync() => (await IsolationHost.CreateAsync(postgres, _ct).ConfigureAwait(true)).ConnectionString;
@@ -262,6 +336,36 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         var report = await scope.ServiceProvider.GetRequiredService<HealthCheckService>()
             .CheckHealthAsync(registration => registration.Name == AuditCheck, _ct).ConfigureAwait(true);
         return report.Entries[AuditCheck];
+    }
+
+    // A lock that another instance holds: it refuses every attempt and counts them.
+    private sealed class RefusingLock : IDistributedLock
+    {
+        private int _attempts;
+
+        public int Attempts => Volatile.Read(ref _attempts);
+
+        public ValueTask<IDistributedLockHandle?> TryAcquireAsync(string name, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _attempts);
+            return ValueTask.FromResult<IDistributedLockHandle?>(null);
+        }
+    }
+
+    private sealed class SealsNothing : IAuditSealer
+    {
+        public Task<int> SealAsync(CancellationToken ct) => Task.FromResult(0);
+    }
+
+    // A lock that is given at once and lost when the test cancels the token.
+    private sealed class GrantingLock(CancellationToken lost) : IDistributedLock, IDistributedLockHandle
+    {
+        public CancellationToken Lost => lost;
+
+        public ValueTask<IDistributedLockHandle?> TryAcquireAsync(string name, CancellationToken ct)
+            => ValueTask.FromResult<IDistributedLockHandle?>(this);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     // Makes each of the first two batches of the sealer's first run last three seal intervals on the test clock, the time after which a

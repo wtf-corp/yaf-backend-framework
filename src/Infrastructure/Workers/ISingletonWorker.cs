@@ -22,7 +22,10 @@ public interface ISingletonWorker
     /// on one instance therefore never overlap, and a long run delays the next one. It is not a schedule and not the length of the lock.</summary>
     TimeSpan Interval { get; }
 
-    /// <summary>Does one run of the work and returns; it does not loop or wait for the next run itself.</summary>
+    /// <summary>Does one run of the work. A run usually does the work once and returns, and the next one starts after <see cref="Interval"/>.
+    /// A run may also last as long as the instance holds the lock, doing the work on a timer of its own until <paramref name="ct"/> is
+    /// cancelled, when it keeps something open for its whole run that it should not open each time, such as a scope or an elevation; it then
+    /// returns once the token is cancelled.</summary>
     /// <param name="ct">Cancelled when the instance stops or has lost the lock. Stop promptly and start nothing new: another instance may
     /// already be running the worker.</param>
     /// <returns>A task that ends with the run. An exception fails this run only and is no reason to give up the worker.</returns>

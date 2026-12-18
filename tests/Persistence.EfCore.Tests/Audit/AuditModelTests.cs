@@ -1,9 +1,11 @@
+using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using YAF.Application;
 using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
@@ -182,6 +184,8 @@ public sealed class AuditModelTests
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(configuration).Build());
         services.AddSingleton<IExecutionContextAccessor>(_accessor);
         services.AddSingleton(_clock.TimeProvider);
+        services.AddSingleton<IMeterFactory>(_ => new MeterFactory());
+        services.AddYafApplication(_ => { });
         services.AddYafDbContext<WithAuditContext>(options => options.UseNpgsql(UnusedConnection));
         return services.BuildServiceProvider();
     }
@@ -194,6 +198,21 @@ public sealed class AuditModelTests
         {
             await validator.ValidateAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         }
+    }
+
+    // The project has no Microsoft.Extensions.Diagnostics, so no AddMetrics: the host's recorders get their meters from this factory.
+    private sealed class MeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> _meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options);
+            _meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose() => _meters.ForEach(meter => meter.Dispose());
     }
 
     // It keeps the leases too, so that its host has the sealer's lock (07 §4).

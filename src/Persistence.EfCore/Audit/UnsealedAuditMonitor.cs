@@ -14,8 +14,9 @@ namespace YAF.Persistence.EfCore.Audit;
 /// passes the threshold, <c>audit.seal_lag</c> is recorded once.
 /// </summary>
 /// <remarks>
-/// A singleton that takes no scoped service: the <see cref="AuditSealerService"/> measures after each run, in its scope and its standing
-/// cross-tenant elevation, and passes the context and the recorder of that scope. Until the first measurement it reports no backlog.
+/// A singleton that takes no scoped service: the <see cref="AuditSealerWorker{TContext}"/> measures after each pass, in its scope and its
+/// standing cross-tenant elevation, and passes the context and the recorder of that scope. Until the first measurement, and after the run of
+/// the worker has ended, it reports no backlog: only the holder of the sealer's lock reports one (<c>07</c> §4, amendment of 2026-12-17).
 /// </remarks>
 internal sealed class UnsealedAuditMonitor
 {
@@ -71,6 +72,14 @@ internal sealed class UnsealedAuditMonitor
                 Resource = context.GetType().Name,
             });
         }
+    }
+
+    /// <summary>Forgets the last measurement, so that an instance that no longer holds the sealer's lock reports no backlog.</summary>
+    public void Reset()
+    {
+        Interlocked.Exchange(ref _oldestTicks, 0);
+        Interlocked.Exchange(ref _unsealed, 0);
+        Interlocked.Exchange(ref _lagging, 0);
     }
 
     // The age of the oldest unsealed row at the time of reading; zero when none was found.

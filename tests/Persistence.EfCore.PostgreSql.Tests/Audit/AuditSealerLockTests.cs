@@ -67,6 +67,19 @@ public sealed class AuditSealerLockTests
         host.GetRequiredService<IDistributedLock>().Should().BeOfType<AppLock>();
     }
 
+    // Deny by default (the owner's decision of 2026-12-18 on #1968): without the execution context services the sealer cannot take its lease
+    // lock nor open its scope, so the start fails instead of the sealer logging that it does not seal.
+    [Fact]
+    public async Task AuditedHostWithoutAddYafApplication_FailsItsStartNamingTheContextAndTheRemedy()
+    {
+        await using var host = Build<CourseContext>(direct: null, application: false);
+
+        var start = () => ValidateAsync(host);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should()
+            .Contain("audit-sealer-lock").And.Contain(typeof(CourseContext).FullName).And.Contain("AddYafApplication");
+    }
+
     [Fact]
     public async Task MigratorHost_IsNotChecked()
     {
@@ -86,8 +99,9 @@ public sealed class AuditSealerLockTests
         }
     }
 
-    // A host of an audited context, with the app's registrations before or after AddYafPostgres.
-    private static ServiceProvider Build<TContext>(string? direct, Action<IServiceCollection>? configure = null, bool configureFirst = false)
+    // A host of an audited context, with the app's registrations before or after AddYafPostgres, and with AddYafApplication unless told not.
+    private static ServiceProvider Build<TContext>(
+        string? direct, Action<IServiceCollection>? configure = null, bool configureFirst = false, bool application = true)
         where TContext : YafDbContext
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
@@ -96,7 +110,11 @@ public sealed class AuditSealerLockTests
             KeyValuePair.Create("ConnectionStrings:courses-direct", direct),
         ]);
         builder.Services.AddSingleton(new TestClock().TimeProvider);
-        builder.Services.AddYafApplication(_ => { });
+        if (application)
+        {
+            builder.Services.AddYafApplication(_ => { });
+        }
+
         TestKeys.AddTo(builder);
         if (configureFirst)
         {
