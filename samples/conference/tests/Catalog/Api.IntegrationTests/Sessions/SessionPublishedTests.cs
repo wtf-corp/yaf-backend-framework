@@ -50,6 +50,23 @@ public sealed class SessionPublishedTests
             .ConfigureAwait(true)).Should().Equal($"user:{_organiser}");
     }
 
+    // The wire of the contract's session id: a JSON string, the session's guid in format D, as the generated converter of a typed id and
+    // System.Text.Json's own of a Guid both write it. It holds before and after SessionPublishedV1 carried a Guid (plan 0033, T39).
+    [Fact]
+    public async Task Publish_WritesTheSessionIdAsAPlainGuidStringAsync()
+    {
+        using var client = _app.CreateClient().As(_organiser, _tenant);
+        var session = await CreateSessionAsync(client).ConfigureAwait(true);
+
+        using var published = await PublishAsync(client, session).ConfigureAwait(true);
+        await _app.Messaging.WaitForIdleAsync(_ct).ConfigureAwait(true);
+
+        published.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await QueryAsync<string>(
+                $"SELECT (envelope->'data'->'sessionId')::text AS \"Value\" FROM yaf_outbox WHERE partition_key = {session.ToString()}")
+            .ConfigureAwait(true)).Should().Equal($"\"{session.Value:D}\"");
+    }
+
     [Fact]
     public async Task PublishSession_ThatFails_PublishesNothingAsync()
     {
