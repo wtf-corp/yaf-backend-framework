@@ -21,14 +21,13 @@ namespace YAF.Persistence.EfCore.Audit;
 /// the heartbeat <c>yaf.singleton.yaf.audit-sealer</c> while the run goes on.
 /// </summary>
 /// <remarks>
-/// The worker host runs no worker in a migrator. In a host without the execution context services of <c>AddYafApplication</c> a run returns at
-/// once, and the first logs (event 2007) that it does not seal. A pass that fails is logged with event 2007 by the exception's type, never its
+/// The worker host runs no worker in a migrator. A host without the execution context services of <c>AddYafApplication</c> does not start: the
+/// <see cref="AuditSealerLockCheck"/> fails it, so a run always has them. A pass that fails is logged with event 2007 by the exception's type, never its
 /// message, and the next pass starts at the next interval; the rows stay unsealed until then. An exception while the run is cancelled is logged
 /// the same way and does not reach the worker host.
 /// </remarks>
 internal sealed partial class AuditSealerWorker<TContext>(
     IServiceScopeFactory scopes,
-    IServiceProviderIsService services,
     IOptions<AuditOptions> options,
     TimeProvider timeProvider,
     ILogger<AuditSealerWorker<TContext>> logger) : ISingletonWorker
@@ -36,26 +35,14 @@ internal sealed partial class AuditSealerWorker<TContext>(
 {
     private const string Origin = "audit-sealer";
 
-    private int _saidItDoesNotSeal;
-
     public string Name => "yaf.audit-sealer";
 
-    // The pause before the next run on this instance once a run has ended: when the lock is lost, when the run fails to open its scope or
-    // elevation, and at once in a host without the execution context services.
+    // The pause before the next run on this instance once a run has ended: when the lock is lost or the run fails to open its scope or
+    // elevation.
     public TimeSpan Interval => options.Value.SealInterval;
 
     public async ValueTask RunAsync(CancellationToken ct)
     {
-        if (!services.IsService(typeof(IExecutionContextScopeFactory)))
-        {
-            if (Interlocked.Exchange(ref _saidItDoesNotSeal, 1) == 0)
-            {
-                Log.SealerFailed(logger, LogLevel.Warning, "the host has no execution context services; call AddYafApplication");
-            }
-
-            return;
-        }
-
         try
         {
             var scope = scopes.CreateAsyncScope();

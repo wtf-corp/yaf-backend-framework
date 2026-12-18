@@ -26,7 +26,7 @@ namespace YAF.Persistence.EfCore.Audit;
 /// without <c>AddYafJobs</c> does not run, the
 /// singleton worker <see cref="AuditSealerWorker{TContext}"/>, which the worker host runs on the instance that holds its lock, the <see cref="UnsealedAuditMonitor"/> it measures into and the readiness check
 /// <c>yaf.audit.&lt;context&gt;</c> on it. It registers the lease lock (<c>AddYafLeaseLock</c>) for a context that implements
-/// <see cref="ILeasesDbContext"/>, and the <see cref="AuditSealerLockCheck"/>, which fails the start of a host with no lock. These services are the host's, not bound per context, so a context that implements
+/// <see cref="ILeasesDbContext"/>, and the <see cref="AuditSealerLockCheck"/>, which fails the start of a host with no lock or without the execution context services of <c>AddYafApplication</c>. These services are the host's, not bound per context, so a context that implements
 /// <see cref="IAuditDbContext"/> after another context was registered is refused with an <see cref="InvalidOperationException"/> naming
 /// both: the first context registered, the unit-of-work context, holds the framework tables (<c>05</c> §5).
 /// </summary>

@@ -186,22 +186,6 @@ public sealed class AuditSealerTests(YafPostgreSqlFixture postgres) : IClassFixt
         services.GetRequiredService<FakeLogCollector>().GetSnapshot().Should().NotContain(record => record.Id.Id == TelemetryCatalog.SealerFailed);
     }
 
-    // Each run of the worker on a host without the execution context services of AddYafApplication returns at once; only the first says so.
-    [Fact]
-    public async Task HostWithoutExecutionContextServices_LogsOnceThatItDoesNotSeal()
-    {
-        using var services = ServiceHost("Host=localhost;Database=none", builder =>
-            builder.Services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), _first)));
-        var worker = Worker(services);
-
-        await worker.RunAsync(_ct);
-        await worker.RunAsync(_ct);
-        await worker.RunAsync(_ct);
-
-        services.GetRequiredService<FakeLogCollector>().GetSnapshot().Where(record => record.Id.Id == TelemetryCatalog.SealerFailed)
-            .Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
-    }
-
     // A pass that fails is logged by the exception's type, never its message, and the run goes on: the next interval seals (12 §2 rule 3).
     [Fact]
     public async Task FailedRun_IsLoggedByTypeAndTheNextIntervalSeals()
@@ -260,9 +244,6 @@ public sealed class AuditSealerTests(YafPostgreSqlFixture postgres) : IClassFixt
     // The host of the singleton workers, internal to YAF.Infrastructure; it runs the sealer while it holds the lock yaf.audit-sealer.
     private static BackgroundService WorkerHost(IServiceProvider services)
         => services.GetServices<IHostedService>().OfType<BackgroundService>().Single(hosted => hosted.GetType().Name == "SingletonWorkerHost");
-
-    private static ISingletonWorker Worker(IServiceProvider services)
-        => services.GetServices<ISingletonWorker>().Single(worker => worker.Name == "yaf.audit-sealer");
 
     private static IReadOnlyList<FakeLogRecord> Failed(IServiceProvider services)
         => [.. services.GetRequiredService<FakeLogCollector>().GetSnapshot().Where(record => record.Id.Id == TelemetryCatalog.SealerFailed)];
