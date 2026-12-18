@@ -7,7 +7,9 @@ using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Samples.Conference.Registrations.Application.Attendees.RegisterAttendee;
 using YAF.Samples.Conference.Registrations.Application.Authorization;
+using YAF.Samples.Conference.Registrations.Application.Registrations;
 using YAF.Samples.Conference.Registrations.Domain.Attendees;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 using YAF.Testing;
 using YAF.Testing.Integration.Auth;
@@ -15,8 +17,8 @@ using YAF.Testing.Integration.Security;
 
 namespace YAF.Samples.Conference.Registrations.Api.IntegrationTests.Isolation;
 
-// The tenant isolation of Registrations (16 §3; 05 §11; 09 §5): every tenant-owned table is under row-level security, and an attendee of
-// one tenant does not exist for another. Each test acts in tenants of its own on the collection's host.
+// The tenant isolation of Registrations (16 §3; 05 §11; 09 §5): every tenant-owned table is under row-level security, and an attendee or a
+// registration of one tenant does not exist for another. Each test acts in tenants of its own on the collection's host.
 [Trait("Category", "Docker")]
 [Collection<RegistrationsApiHost>]
 public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
@@ -34,6 +36,7 @@ public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
     // The check above covers the tables the model has; this one names the projection's and the inbox's, so that a model without one fails too.
     [Theory]
     [InlineData("session_summaries")]
+    [InlineData("registrations")]
     [InlineData("yaf_inbox")]
     [InlineData("yaf_inbox_dead")]
     [Control("S4")]
@@ -72,5 +75,29 @@ public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
         using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(_ct).ConfigureAwait(true), cancellationToken: _ct)
             .ConfigureAwait(true);
         problem.RootElement.GetProperty("code").GetString().Should().Be(Attendee.Errors.NotFound.Code);
+    }
+
+    // A registration of another tenant is not found through the repository, and SQL as the runtime role does not see its row either.
+    [Fact]
+    [Control("S4")]
+    public async Task RegistrationOfAnotherTenant_IsInvisibleAlsoToSqlAsync()
+    {
+        var other = app.NewTenant();
+        var registration = Registration.Submit(RegistrationId.New(), AttendeeId.New(), SessionId.New()).ShouldSucceed();
+        await app.SeedAsync(other, Principal.User(_organiser), async services =>
+        {
+            await services.GetRequiredService<IRegistrationRepository>().AddAsync(registration, _ct).ConfigureAwait(true);
+            await services.GetRequiredService<RegistrationsDbContext>().SaveChangesAsync(_ct).ConfigureAwait(true);
+        }).ConfigureAwait(true);
+        (Registration? Found, int Rows) seen = (null, -1);
+
+        await app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
+            seen = (
+                await services.GetRequiredService<IRegistrationRepository>().FindAsync(registration.Id, _ct).ConfigureAwait(true),
+                await services.GetRequiredService<RegistrationsDbContext>().Database.SqlQuery<int>(
+                    $"""SELECT count(*)::int AS "Value" FROM registrations WHERE id = {registration.Id.Value}""")
+                    .SingleAsync(_ct).ConfigureAwait(true))).ConfigureAwait(true);
+
+        seen.Should().Be(((Registration?)null, 0));
     }
 }
