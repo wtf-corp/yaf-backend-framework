@@ -12,7 +12,7 @@ The types live in `YAF.Application` (`YAF.Application.Processes`: <xref:YAF.Appl
 
 A process manager needs the jobs of the service, as its timeouts and commands are jobs, a table for its state, and its messages delivered:
 
-1. The unit-of-work context implements <xref:YAF.Persistence.EfCore.Jobs.IJobsDbContext> and <xref:YAF.Persistence.EfCore.Processes.IProcessDbContext>. The service's next migration creates `yaf_jobs` and `yaf_process_state`, with the unique index `ix_yaf_process_state_key` on tenant, process type and correlation key. The rows belong to tenants: add `EnableYafRowLevelSecurity("yaf_process_state")` after `CreateTable`, which is not generated. On PostgreSQL the migrator refuses to finish without it.
+1. The unit-of-work context implements <xref:YAF.Persistence.EfCore.Jobs.IJobsDbContext> and <xref:YAF.Persistence.EfCore.Processes.IProcessDbContext>. The service's next migration creates `yaf_jobs`, `yaf_cron_occurrences` and `yaf_process_state`, the last with the unique index `ix_yaf_process_state_key` on tenant, process type and correlation key. The rows of `yaf_jobs` and `yaf_process_state` belong to tenants: add `EnableYafRowLevelSecurity("yaf_jobs")` and `EnableYafRowLevelSecurity("yaf_process_state")` after `CreateTable`, as `RegistrationsBackgroundWork` does. Neither call is generated. On PostgreSQL the migrator refuses to finish without the one for `yaf_process_state`; nothing checks the one for `yaf_jobs`. `yaf_cron_occurrences` has no policy.
 2. `AddYafApplication` with `AddHandlersFrom<TMarker>()` for the assembly of the process manager. It lists the process managers of that assembly and registers their adapters as handlers of their domain events.
 3. `AddYafMessaging` with `AddHandlersFrom<TMarker>()` for the same assembly, when a process manager handles integration events. It registers the adapters as consumers of those events, under the process manager's consumer name.
 4. `AddYafJobs` with `UseJobs<TContext>()` and `UseProcessState<TContext>()`. `AddYafJobs` registers the process router and the jobs of timeouts and commands; `UseProcessState` the store of the state. It takes the unit-of-work context only, registered before `AddYafJobs`, as the state is written in that unit of work's transaction. The `AddHandlersFrom<TMarker>()` of `AddYafJobs` registers the service's job handlers and cron jobs, not its process managers.
@@ -98,7 +98,7 @@ The host does not start when:
 - two process managers have one consumer name, as they would read and overwrite each other's state; a process manager and an integration event handler with one consumer name are refused when the handlers are registered, as they would share the inbox key;
 - a consumer name has more than 184 characters;
 - a process manager handles a message that is neither a domain event nor an integration event, which no adapter delivers;
-- the state or a timeout type has a member refused as in [The state](#the-state);
+- the state has a member refused as in [The state](#the-state), or a timeout type has one, except a member that is not public, which a timeout does not store;
 - a host with a process manager has no process router: call `AddYafJobs`;
 - a host with a process manager has no state store: call `UseProcessState<TContext>()`;
 - `UseProcessState` names a context whose provider registered no row locks.
