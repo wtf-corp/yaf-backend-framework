@@ -21,7 +21,7 @@ public sealed class ConsumerTelemetryTests(RegistrationsApiHost app)
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = app.NewTenant();
     private readonly UserId _organiser = UserId.New();
-    private readonly SessionPublishedV1 _published = new(SessionId.New(), "Event storming", null, 30);
+    private readonly SessionPublishedV1 _published = new(Guid.NewGuid(), "Event storming", null, 30);
 
     // The producer's trace is the test's own activity, current while the event is delivered. The spans are collected from the source, which
     // the process shares, and told apart by the message id, which the inbox row of the test's tenant gives.

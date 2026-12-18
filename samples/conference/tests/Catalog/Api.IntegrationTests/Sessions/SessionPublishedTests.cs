@@ -10,7 +10,6 @@ using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Testing;
 using YAF.Testing.Integration.Auth;
-using ContractSessionId = YAF.Samples.Conference.Contracts.Catalog.SessionId;
 using SessionId = YAF.Samples.Conference.Catalog.Domain.Sessions.SessionId;
 
 namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Sessions;
@@ -45,9 +44,26 @@ public sealed class SessionPublishedTests
         await _app.Messaging.WaitForIdleAsync(_ct).ConfigureAwait(true);
 
         published.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        PublishedFor(session).Should().Equal(new SessionPublishedV1(ContractSessionId.From(session.Value), "Published", null, 30));
+        PublishedFor(session).Should().Equal(new SessionPublishedV1(session.Value, "Published", null, 30));
         (await QueryAsync<string>($"SELECT envelope->>'yafinitiator' AS \"Value\" FROM yaf_outbox WHERE partition_key = {session.ToString()}")
             .ConfigureAwait(true)).Should().Equal($"user:{_organiser}");
+    }
+
+    // The wire of the contract's session id: a JSON string, the session's guid in format D, as the generated converter of a typed id and
+    // System.Text.Json's own of a Guid both write it. It holds before and after SessionPublishedV1 carried a Guid (plan 0033, T39).
+    [Fact]
+    public async Task Publish_WritesTheSessionIdAsAPlainGuidStringAsync()
+    {
+        using var client = _app.CreateClient().As(_organiser, _tenant);
+        var session = await CreateSessionAsync(client).ConfigureAwait(true);
+
+        using var published = await PublishAsync(client, session).ConfigureAwait(true);
+        await _app.Messaging.WaitForIdleAsync(_ct).ConfigureAwait(true);
+
+        published.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await QueryAsync<string>(
+                $"SELECT (envelope->'data'->'sessionId')::text AS \"Value\" FROM yaf_outbox WHERE partition_key = {session.ToString()}")
+            .ConfigureAwait(true)).Should().Equal($"\"{session.Value:D}\"");
     }
 
     [Fact]
@@ -67,7 +83,7 @@ public sealed class SessionPublishedTests
     }
 
     private IReadOnlyList<SessionPublishedV1> PublishedFor(SessionId session) =>
-        [.. _app.Messaging.Published<SessionPublishedV1>().Where(e => e.SessionId.Value == session.Value)];
+        [.. _app.Messaging.Published<SessionPublishedV1>().Where(e => e.SessionId == session.Value)];
 
     private async Task<SessionId> CreateSessionAsync(HttpClient client)
     {

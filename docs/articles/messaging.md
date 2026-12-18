@@ -44,6 +44,8 @@ A contract is a record that implements <xref:YAF.Core.Messaging.IIntegrationEven
 
 [!code-csharp[](../../samples/conference/src/Contracts/Conference.Contracts.Catalog/SessionPublishedV1.cs)]
 
+**Ids** in a contract are `Guid`s: typed ids belong to the domains, and a contracts project declares none. The consumer turns each id into its own context's typed id with `From` before anything reaches its domain, as Registrations' `KeepSessionSummary` does with `SessionId.From(e.SessionId)`. What a service publishes carries its typed ids' `Value`s.
+
 **The name on the wire** is the attribute's name and version, `conference.catalog.session-published.v1`. The class name is never sent, so the class can be renamed or moved. Start the name with the producer's `Messaging:App` and `Messaging:Service`: the producer sends to the topic `<App>.<Service>.events`, and a consumer subscribes to the topic made of the first two segments of the name. If they differ, the event is never delivered. A host with an outbox logs the warning `PublishedEventOffTopic` (5013) at start for each event type it registers and does not handle itself whose name is under another service, naming the wire name and both topics. The start does not fail.
 
 **The JSON** is written with the source-generated context of the contracts project. Add each new event to it, or the first publish throws:

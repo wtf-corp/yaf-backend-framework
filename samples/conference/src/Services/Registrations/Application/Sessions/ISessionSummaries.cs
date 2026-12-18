@@ -1,5 +1,3 @@
-using YAF.Samples.Conference.Contracts.Catalog;
-
 namespace YAF.Samples.Conference.Registrations.Application.Sessions;
 
 /// <summary>

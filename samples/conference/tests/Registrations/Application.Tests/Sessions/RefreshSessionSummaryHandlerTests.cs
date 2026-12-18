@@ -1,6 +1,6 @@
-using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
 using YAF.Samples.Conference.Registrations.Application.Sessions.RefreshSessionSummary;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 using YAF.Testing;
 
 namespace YAF.Samples.Conference.Registrations.Application.Tests.Sessions;

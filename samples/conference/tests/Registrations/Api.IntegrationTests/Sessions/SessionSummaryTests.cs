@@ -21,7 +21,7 @@ public sealed class SessionSummaryTests(RegistrationsApiHost app)
 
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = app.NewTenant();
-    private readonly SessionPublishedV1 _published = new(SessionId.New(), "Domain modelling", s_start, 30);
+    private readonly SessionPublishedV1 _published = new(Guid.NewGuid(), "Domain modelling", s_start, 30);
 
     [Fact]
     public async Task SessionPublishedV1_Delivered_CreatesTheSummaryInItsTenantAsync()
@@ -30,7 +30,7 @@ public sealed class SessionSummaryTests(RegistrationsApiHost app)
 
         (await SummariesAsync(_tenant).ConfigureAwait(true)).Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
-            SessionId = _published.SessionId.Value,
+            SessionId = _published.SessionId,
             _published.Title,
             _published.StartsAt,
             _published.Capacity,
@@ -63,7 +63,7 @@ public sealed class SessionSummaryTests(RegistrationsApiHost app)
         await DeliverAsync(_published with { Title = "Domain modelling, hands on", StartsAt = null, Capacity = 24 }).ConfigureAwait(true);
 
         (await SummariesAsync(_tenant).ConfigureAwait(true)).Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new { SessionId = _published.SessionId.Value, Title = "Domain modelling, hands on", StartsAt = (DateTimeOffset?)null, Capacity = 24 });
+            new { SessionId = _published.SessionId, Title = "Domain modelling, hands on", StartsAt = (DateTimeOffset?)null, Capacity = 24 });
     }
 
     // The column holds 200 characters, so the save fails each time the message is delivered, until the transport dead-letters it.

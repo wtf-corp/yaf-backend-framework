@@ -4,7 +4,6 @@ using YAF.Core.Results;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Domain.Sessions.Events;
 using YAF.Samples.Conference.Contracts.Catalog;
-using ContractSessionId = YAF.Samples.Conference.Contracts.Catalog.SessionId;
 
 namespace YAF.Samples.Conference.Catalog.Application.Sessions.EventHandlers;
 
@@ -25,9 +24,9 @@ internal sealed class PublishSessionPublished(IIntegrationEventPublisher publish
             return Session.Errors.NotFound;
         }
 
-        // The contract has its own session id, since a contract holds no domain type (06 §2); this is the one place they meet.
+        // A contract holds no domain type (06 §2): it carries the session's id as a guid, the typed id's value.
         publisher.Publish(
-            new SessionPublishedV1(ContractSessionId.From(session.Id.Value), session.Title, session.Schedule?.Start, session.Capacity),
+            new SessionPublishedV1(session.Id.Value, session.Title, session.Schedule?.Start, session.Capacity),
             new PublishOptions(PartitionKey: session.Id.ToString()));
         return Result.Success();
     }

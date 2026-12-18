@@ -4,8 +4,6 @@ using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Domain.Sessions.Events;
 using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Testing;
-using ContractSessionId = YAF.Samples.Conference.Contracts.Catalog.SessionId;
-using SessionId = YAF.Samples.Conference.Catalog.Domain.Sessions.SessionId;
 
 namespace YAF.Samples.Conference.Catalog.Application.Tests.Sessions.EventHandlers;
 
@@ -30,7 +28,7 @@ public sealed class PublishSessionPublishedTests
 
         result.ShouldSucceed();
         var published = _publisher.Published().Should().ContainSingle().Subject;
-        published.Event.Should().Be(new SessionPublishedV1(ContractSessionId.From(session.Id.Value), "Domain modelling", s_start, 30));
+        published.Event.Should().Be(new SessionPublishedV1(session.Id.Value, "Domain modelling", s_start, 30));
         published.Options!.PartitionKey.Should().Be(session.Id.ToString());
     }
 }

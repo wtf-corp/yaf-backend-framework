@@ -24,14 +24,14 @@ public sealed class RegistrationsAsyncIdentity(RegistrationsApiHost host) : Asyn
 
     protected override Permission PermissionRequestPermission => Capabilities.Attendees["view"];
 
-    protected override IIntegrationEvent CreateEvent() => new SessionPublishedV1(SessionId.New(), "Event storming", null, 30);
+    protected override IIntegrationEvent CreateEvent() => new SessionPublishedV1(Guid.NewGuid(), "Event storming", null, 30);
 
     // The summary is a projection, not an aggregate, so its stamps are read into the type the suite reads them from.
     protected override IQueryable<AggregateData> EffectOf(RegistrationsDbContext db, IIntegrationEvent integrationEvent)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(integrationEvent);
-        var id = ((SessionPublishedV1)integrationEvent).SessionId.Value;
+        var id = ((SessionPublishedV1)integrationEvent).SessionId;
         return db.SessionSummaries.Where(summary => summary.SessionId == id)
             .Select(summary => new Stamps { CreatedBy = summary.CreatedBy, ModifiedBy = summary.ModifiedBy });
     }
