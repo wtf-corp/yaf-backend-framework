@@ -13,16 +13,13 @@ namespace YAF.Persistence.EfCore.Audit;
 /// </summary>
 /// <remarks>
 /// Scoped, as the context it seals through. It runs only inside a cross-tenant elevation, since it links the rows of every tenant: the
-/// <see cref="AuditSealerService"/> opens one standing elevation for the system principal; a caller of <see cref="IAuditSealer"/> opens its own.
+/// <see cref="AuditSealerWorker{TContext}"/> opens one standing elevation for the system principal; a caller of <see cref="IAuditSealer"/> opens its own.
 /// </remarks>
 internal sealed class AuditChainSealer(YafDbContext context, IAuditRowSource source) : IAuditSealer
 {
     private const int BatchSize = 500;
 
-    public Task<int> SealAsync(CancellationToken ct) => SealAsync(afterBatch: null, ct);
-
-    // As SealAsync, calling afterBatch after each batch, so that the AuditSealerService beats its heartbeat while it drains a backlog.
-    public async Task<int> SealAsync(Action? afterBatch, CancellationToken ct)
+    public async Task<int> SealAsync(CancellationToken ct)
     {
         if (!context.IsCrossTenant)
         {
@@ -35,7 +32,6 @@ internal sealed class AuditChainSealer(YafDbContext context, IAuditRowSource sou
         {
             count = await SealBatchAsync(ct).ConfigureAwait(false);
             total += count;
-            afterBatch?.Invoke();
         }
         while (count == BatchSize);
 
