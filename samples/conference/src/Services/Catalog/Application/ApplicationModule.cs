@@ -10,7 +10,7 @@ public static class ApplicationModule
 {
     /// <summary>
     /// Adds the application layer with the handlers and validators of this assembly, from its generated registry, its capability catalogue
-    /// and the default pipeline.
+    /// and the default pipeline, and the quiet hours that the session reminders keep, from the section <c>QuietHours</c>.
     /// </summary>
     /// <param name="builder">The host's builder.</param>
     /// <returns><paramref name="builder"/>.</returns>
@@ -23,7 +23,8 @@ public static class ApplicationModule
         builder.Services.AddYafApplication(app => app
             .AddHandlersFrom<CreateSessionCommand>()
             .AddCapabilities<Capabilities>()
-            .UsePipeline(pipeline => pipeline.UseDefaults()));
+            .UsePipeline(pipeline => pipeline.UseDefaults())
+            .AddQuietHours());
         return builder;
     }
     #endregion
