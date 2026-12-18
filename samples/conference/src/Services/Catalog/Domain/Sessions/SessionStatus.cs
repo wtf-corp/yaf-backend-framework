@@ -11,4 +11,7 @@ public enum SessionStatus
 
     /// <summary>Cancelled by the organiser after it was published; it takes no more registrations.</summary>
     Cancelled,
+
+    /// <summary>Closed by the service after its schedule ended; it takes no more registrations.</summary>
+    Closed,
 }

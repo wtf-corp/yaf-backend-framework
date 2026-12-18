@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using YAF.Core.Ids;
 using YAF.Persistence.EfCore.Protection;
+using YAF.Persistence.EfCore.Specifications;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
 using YAF.Samples.Conference.Catalog.Application.Sessions.GetSession;
 using YAF.Samples.Conference.Catalog.Application.Sessions.ListSpeakers;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
+using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel;
 
 namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence.ReadModels;
 
@@ -57,6 +60,21 @@ internal sealed class SessionReadModel(CatalogDbContext db) : ISessionReadModel
             .ToUnprotectedListAsync(ct)
             .ConfigureAwait(false);
         return [.. rows.Select(row => new SpeakerResponse(SpeakerId.From(row.Id), row.Email, row.GivenName, row.FamilyName))];
+    }
+
+    public async ValueTask<IReadOnlyList<TenantId>> ListTenantsWithFinishedSessionsAsync(
+        DateTimeOffset now, int offset, int limit, CancellationToken ct)
+    {
+        var tenants = await db.Sessions.AsNoTracking()
+            .Where(SpecificationTranslator.Translate<Session.IMemento, SessionData>(new FinishedSessions(now)))
+            .Select(session => session.TenantId)
+            .Distinct()
+            .OrderBy(tenant => tenant)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. tenants.Select(TenantId.From)];
     }
 
     // A speaker as the store reads it: the protected members hold their clear values once the helper has read them.

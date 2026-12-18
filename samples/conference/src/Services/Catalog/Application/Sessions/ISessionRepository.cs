@@ -20,6 +20,13 @@ public interface ISessionRepository
     /// <returns>The session, or <see langword="null"/> when none with the id is visible to the caller.</returns>
     ValueTask<Session?> FindAsync(SessionId id, CancellationToken ct);
 
+    /// <summary>Finds the sessions <see cref="Session.Close"/> accepts at <paramref name="now"/>, ordered by id, for change.</summary>
+    /// <param name="now">The current time.</param>
+    /// <param name="limit">How many sessions to return at most; at least one.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>At most <paramref name="limit"/> finished sessions visible to the caller.</returns>
+    ValueTask<IReadOnlyList<Session>> ListFinishedAsync(DateTimeOffset now, int limit, CancellationToken ct);
+
     /// <summary>Marks a changed session, to be updated when the unit of work commits.</summary>
     /// <param name="aggregate">The changed session.</param>
     /// <param name="ct">Cancels the operation.</param>

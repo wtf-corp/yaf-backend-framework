@@ -42,6 +42,12 @@ public sealed partial class Session
         /// </summary>
         public static readonly ErrorDescriptor NotCancellable = Error.Conflict("Only a published session can be cancelled.");
 
+        /// <summary>
+        /// The session is not a published session whose schedule has ended, so it cannot be closed: a draft, a session without a schedule
+        /// or still running, or one already cancelled or closed. Code <c>catalog.session.not_finished</c>.
+        /// </summary>
+        public static readonly ErrorDescriptor NotFinished = Error.Conflict("Only a published session that has ended can be closed.");
+
         private Errors()
         {
         }
