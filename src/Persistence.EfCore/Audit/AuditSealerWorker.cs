@@ -12,12 +12,13 @@ namespace YAF.Persistence.EfCore.Audit;
 
 /// <summary>
 /// Runs the <see cref="IAuditSealer"/> on the one instance that holds the lock <c>yaf.audit-sealer</c> (<c>05</c> §7; <c>07</c> §4, amendment
-/// of 2026-12-17; plan 0033, Q1). A singleton worker that takes no scoped service and builds nothing, since the worker host's start check
-/// builds every worker. Its one run lasts as long as the lock is held. It opens one scope, as the system principal, and one standing cross-tenant elevation in it (<c>elevation.started</c>, reason <c>audit-sealer</c>, once
-/// per run; <c>09</c> §1 S7), and seals at its start and then every <see cref="AuditOptions.SealInterval"/> in that scope, each batch in a
-/// transaction of its own with a cleared change tracker, until its token is cancelled because the lock is lost or the host stops. After each
-/// pass it measures the unsealed rows into the <see cref="UnsealedAuditMonitor"/>, so only the holder reports a backlog; when the run ends the
-/// monitor reports none. The worker host beats the heartbeat <c>yaf.singleton.yaf.audit-sealer</c> while the run goes on.
+/// of 2026-12-17; plan 0033, Q1). A singleton worker that takes no scoped service and does no work in its constructor, since the worker host's
+/// start check builds every worker. Its one run lasts as long as the lock is held. It opens one scope, as the system principal, and one
+/// standing cross-tenant elevation in it (<c>elevation.started</c>, reason <c>audit-sealer</c>, once per run; <c>09</c> §1 S7), and seals at
+/// its start and then every <see cref="AuditOptions.SealInterval"/> in that scope, each batch in a transaction of its own with a cleared change
+/// tracker, until its token is cancelled because the lock is lost or the host stops. After each pass it measures the unsealed rows into the
+/// <see cref="UnsealedAuditMonitor"/>, so only the holder reports a backlog; when the run ends the monitor reports none. The worker host beats
+/// the heartbeat <c>yaf.singleton.yaf.audit-sealer</c> while the run goes on.
 /// </summary>
 /// <remarks>
 /// The worker host runs no worker in a migrator. In a host without the execution context services of <c>AddYafApplication</c> a run returns at

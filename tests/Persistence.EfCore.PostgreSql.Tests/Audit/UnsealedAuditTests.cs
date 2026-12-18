@@ -194,11 +194,13 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         await SaveCourseAsync(writer, "Late");
         _clock.Advance(TimeSpan.FromSeconds(61));
         await host.StartAsync(_ct);
-        await Eventually.Async(async () => (await AuditHealthAsync(services).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Degraded), TimeSpan.FromSeconds(30), _ct);
+        await Eventually.Async(
+            async () => (await AuditHealthAsync(services).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Degraded), TimeSpan.FromSeconds(30), _ct);
 
         await lost.CancelAsync();
 
-        await Eventually.Async(async () => (await AuditHealthAsync(services).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Healthy), TimeSpan.FromSeconds(30), _ct);
+        await Eventually.Async(
+            async () => (await AuditHealthAsync(services).ConfigureAwait(true)).Status.Should().Be(HealthStatus.Healthy), TimeSpan.FromSeconds(30), _ct);
         await host.StopAsync(_ct);
     }
 
@@ -347,7 +349,8 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
     {
         public CancellationToken Lost => lost;
 
-        public ValueTask<IDistributedLockHandle?> TryAcquireAsync(string name, CancellationToken ct) => ValueTask.FromResult<IDistributedLockHandle?>(this);
+        public ValueTask<IDistributedLockHandle?> TryAcquireAsync(string name, CancellationToken ct)
+            => ValueTask.FromResult<IDistributedLockHandle?>(this);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
