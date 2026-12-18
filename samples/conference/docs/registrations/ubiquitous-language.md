@@ -12,3 +12,17 @@ The words of the Registrations context, as the code uses them. A term added to t
 | Given name | The attendee's first name. | `Attendee.GivenName` |
 | Family name | The attendee's surname, by which the list of attendees is sorted. | `Attendee.FamilyName` |
 | Dietary note | What the attendee says about their diet. It may reveal health data, so it is sensitive. | `Attendee.DietaryNote` |
+| Registration | An attendee's registration for a session Catalog has published. It waits for a seat, and its status says where it is. | `Registration` |
+| Registration id | The identity of a registration, assigned when it is submitted and never changed. | `RegistrationId` |
+| Submit a registration | What the organiser does to register an attendee for a session. The attendee and the session's summary must be known. | `Registration.Submit(...)` |
+| Status | Where a registration is in its lifecycle. | `RegistrationStatus`, `Registration.Lifecycle` |
+| Pending | The status of a submitted registration whose seat is not yet reserved. Every registration starts pending. | `RegistrationStatus.Pending` |
+| Confirmed | The status of a registration whose seat Catalog has reserved. It can still be cancelled. | `RegistrationStatus.Confirmed` |
+| Rejected | The status of a registration for which Catalog reserved no seat. Final. | `RegistrationStatus.Rejected` |
+| Cancelled | The status of a registration called off while pending or confirmed. Final. | `RegistrationStatus.Cancelled` |
+| Reason | The code of why a registration was rejected or cancelled: Catalog's error code for a refused seat, `registrations.registration.timed_out`, or `registrations.registration.session_cancelled`. | `Registration.Reason` |
+| Reservation | Catalog taking a seat in the session for the registration. Registrations asks for it when the registration is submitted and waits 10 minutes for the answer. | `ReserveSeatRequestedV1`, `SeatReservedV1`, `SeatReservationRejectedV1` |
+| Release | Catalog freeing the seat of a registration. Registrations asks for it when no answer to the reservation came in time, in case a seat was reserved after all. | `ReleaseSeatRequestedV1` |
+| Cancellation | Calling off a registration: when the reservation got no answer in time, or when its session was cancelled, one registration at a time. It keeps the registration's seat, if it has one, until the seat is released. | `Registration.Cancel(...)`, the job `registrations.cancel-registrations-for-session` |
+| Registration process | What takes a submitted registration through its reservation: it confirms, rejects or, after 10 minutes without an answer, cancels the registration. | `RegistrationProcess` (`registrations.registration-process`) |
+| Registration submitted | The event raised when a registration is submitted. | `RegistrationSubmitted` |
