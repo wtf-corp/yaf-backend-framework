@@ -1,9 +1,11 @@
 using YAF.Application.Authorization;
+using YAF.Application.Jobs;
 using YAF.Core.Messaging;
 using YAF.Persistence.EfCore;
 using YAF.Samples.Conference.Contracts.Catalog;
 using YAF.Samples.Conference.Registrations.Application.Attendees.GetAttendee;
 using YAF.Samples.Conference.Registrations.Application.Authorization;
+using YAF.Samples.Conference.Registrations.Application.Registrations.CancelForSession;
 using YAF.Samples.Conference.Registrations.Domain.Attendees;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 using YAF.Testing;
@@ -11,10 +13,12 @@ using YAF.Testing.Integration.Security;
 
 namespace YAF.Samples.Conference.Registrations.Api.IntegrationTests.Security;
 
-// The async identity suite on the Registrations API (09 §12 item 2; 15 §5; 06 §8 identity; 16 §3): its four tests, inherited. The event is
-// SessionPublishedV1, whose consumer registrations.session-summary sends the [SystemOnly] RefreshSessionSummaryCommand, and the effect is
-// the session's summary; the [RequiresPermission] request is GetAttendeeQuery, for an attendee that does not exist. The service has no
-// [UserScoped] request until M8, so that test reports itself skipped.
+// The async identity suite on the Registrations API (09 §12 item 2; 15 §5; 06 §8 identity; 07 §5 item 1; 16 §3): its tests, inherited. The
+// event is SessionPublishedV1, whose consumer registrations.session-summary sends the [SystemOnly] RefreshSessionSummaryCommand, and the
+// effect is the session's summary; the [RequiresPermission] request is GetAttendeeQuery, for an attendee that does not exist. The job is the
+// fan-out registrations.cancel-registrations-for-session of a new session id, whose handler sends the [SystemOnly]
+// ListOpenRegistrationsOfSessionQuery and, in a tenant without registrations, schedules nothing; so the job cases run. The service has no
+// [UserScoped] request, so the two tests that send one, as a consumer and from the job, report themselves skipped.
 [Trait("Category", "Docker")]
 [Collection<RegistrationsApiHost>]
 [Control("S7")]
@@ -23,6 +27,8 @@ public sealed class RegistrationsAsyncIdentity(RegistrationsApiHost host) : Asyn
     protected override object PermissionRequest => new GetAttendeeQuery(AttendeeId.New());
 
     protected override Permission PermissionRequestPermission => Capabilities.Attendees["view"];
+
+    protected override IJob? CreateJob() => new CancelRegistrationsForSession(Guid.NewGuid());
 
     protected override IIntegrationEvent CreateEvent() => new SessionPublishedV1(Guid.NewGuid(), "Event storming", null, 30);
 

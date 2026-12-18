@@ -23,6 +23,7 @@
   <!-- The tests build the internal handler and validator themselves (04 §2: handlers are internal sealed). -->
   <ItemGroup>
     <InternalsVisibleTo Include="Registrations.Application.Tests" />
+    <InternalsVisibleTo Include="Registrations.Api.IntegrationTests" />
   </ItemGroup>
 
   <Import Project="../../../../../../src/Core/buildTransitive/YAF.Core.props" />
