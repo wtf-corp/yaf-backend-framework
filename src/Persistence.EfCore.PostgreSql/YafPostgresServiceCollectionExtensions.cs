@@ -80,6 +80,9 @@ public static class YafPostgresServiceCollectionExtensions
     /// host nor in a host without a job store. When that connection string is set when this method is called, it also replaces the
     /// <see cref="YAF.Infrastructure.Jobs.IJobSignal"/>, whichever of this method and <c>AddYafJobs</c> is called first: after a commit that
     /// scheduled a job it wakes the local runners at once and sends <c>NOTIFY yaf_jobs</c> in the background, as the outbox's notifier does.
+    /// The first context that implements <see cref="IJobsDbContext"/> registered with this method wins: the statements, the listener and the
+    /// notifier are those of its connection, and a later jobs context registers none of them. Register the unit-of-work context, which
+    /// <see cref="YafJobsPersistenceExtensions.UseJobs{TContext}"/> names, first.
     /// </para>
     /// <para>
     /// For a context that implements <see cref="IProcessDbContext"/> it also registers the scoped <see cref="IProcessStateLocks"/>, unless one
