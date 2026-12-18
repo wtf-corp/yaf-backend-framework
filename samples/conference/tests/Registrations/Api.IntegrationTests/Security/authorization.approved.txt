@@ -1,6 +1,7 @@
 GET /api/v1/attendees permission attendees.view YAF.Samples.Conference.Registrations.Application.Attendees.ListAttendees.ListAttendeesQuery
 POST /api/v1/attendees permission attendees.manage YAF.Samples.Conference.Registrations.Application.Attendees.RegisterAttendee.RegisterAttendeeCommand
 GET /api/v1/attendees/{id} permission attendees.view YAF.Samples.Conference.Registrations.Application.Attendees.GetAttendee.GetAttendeeQuery
+POST /api/v1/registrations permission registrations.submit YAF.Samples.Conference.Registrations.Application.Registrations.SubmitRegistration.SubmitRegistrationCommand
 GET /api/v1/session-summaries/{id} permission sessions.view YAF.Samples.Conference.Registrations.Application.Sessions.GetSessionSummary.GetSessionSummaryQuery
 ANY /health/live anonymous - -
 ANY /health/ready anonymous - -
