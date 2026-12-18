@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
+using YAF.Persistence.EfCore.Workers;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence.DataModel;
@@ -54,6 +56,29 @@ public sealed class CatalogModelTests
         context.Should().BeAssignableTo<IOutboxDbContext>();
         outbox.Should().NotBeNull();
         outbox!.GetTableName().Should().Be("yaf_outbox");
+    }
+
+    // The context keeps the inbox that AddCatalogInfrastructure names in UseInbox, and the jobs, cron occurrences and leases of its background
+    // work (06 §4; 07 §1, §3, §4); no process state, since Catalog has no process manager (plan 0033, Q4).
+    [Fact]
+    public void Model_HasTheInboxAndTheTablesOfBackgroundWork()
+    {
+        using var context = new CatalogDbContextFactory().CreateDbContext([]);
+
+        var tables = context.Model.GetEntityTypes().Select(entity => entity.GetTableName()).ToList();
+
+        context.Should().BeAssignableTo<IInboxDbContext>().And.BeAssignableTo<IJobsDbContext>().And.BeAssignableTo<ILeasesDbContext>();
+        tables.Should().Contain(["yaf_inbox", "yaf_inbox_dead", "yaf_jobs", "yaf_cron_occurrences", "yaf_leases"])
+            .And.NotContain("yaf_process_state");
+    }
+
+    // The migrations create the whole model (05 §9; samples/AGENTS.md rule 10).
+    [Fact]
+    public void Model_HasNoPendingChanges()
+    {
+        using var context = new CatalogDbContextFactory().CreateDbContext([]);
+
+        context.Database.HasPendingModelChanges().Should().BeFalse();
     }
 
     [Fact]

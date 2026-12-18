@@ -102,13 +102,16 @@ public sealed class TelemetryTests
     [Fact]
     public async Task RefusedToken_CountsASecurityEventAsync()
     {
-        // The host's audit sealer and outbox relay each record elevation.started (reasons audit-sealer and outbox-relay), as the system
-        // principal, once when they start (05 §4, §7): the collector is created after both, so that it counts the refusal alone.
+        // The host's audit sealer, outbox relay, three job runners and cron trigger each record elevation.started (reasons audit-sealer,
+        // outbox-relay, job-runner and cron-trigger), as the system principal, once when they start (05 §4, §7; 07 §1.1, §3): the collector
+        // is created after all of them, so that it counts the refusal alone.
         await Eventually.Async(
                 () =>
                 {
                     _app.SecurityEvents.Should().Contain(e => IsElevationStartedBySystem(e, "audit-sealer"));
                     _app.SecurityEvents.Should().Contain(e => IsElevationStartedBySystem(e, "outbox-relay"));
+                    _app.SecurityEvents.Count(e => IsElevationStartedBySystem(e, "job-runner")).Should().BeGreaterThanOrEqualTo(3);
+                    _app.SecurityEvents.Should().Contain(e => IsElevationStartedBySystem(e, "cron-trigger"));
                     return Task.CompletedTask;
                 },
                 TimeSpan.FromSeconds(10),
