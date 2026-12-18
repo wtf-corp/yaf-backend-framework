@@ -16,7 +16,7 @@ partial class RegistrationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218120651_RegistrationsBackgroundWork";
+    public override string LastMigrationId => "20261218123720_RegistrationsRegistrations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -748,6 +748,63 @@ partial class RegistrationsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("attendees");
+            });
+
+        modelBuilder.Entity("YAF.Samples.Conference.Registrations.Infrastructure.Persistence.DataModel.RegistrationData", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AttendeeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("attendee_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<DateTimeOffset>("ModifiedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modified_at");
+
+                b.Property<Guid>("ModifiedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("modified_by");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("reason");
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("status");
+
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<Guid>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uuid")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TenantId", "SessionId", "Status");
+
+                b.ToTable("registrations");
             });
 
         modelBuilder.Entity("YAF.Samples.Conference.Registrations.Infrastructure.Persistence.DataModel.SessionSummaryData", b =>

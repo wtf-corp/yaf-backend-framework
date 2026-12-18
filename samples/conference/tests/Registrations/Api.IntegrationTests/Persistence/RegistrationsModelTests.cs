@@ -52,6 +52,19 @@ public sealed class RegistrationsModelTests : IDisposable
         tables.Should().Contain(["yaf_subject_keys", "yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor"]);
     }
 
+    // The fan-out after a cancelled session lists a tenant's open registrations of one session through the index (16 §3).
+    [Fact]
+    public void Model_MapsRegistrationsWithTheIndexOfTheFanOut()
+    {
+        var context = _services.GetRequiredService<RegistrationsDbContext>();
+
+        var registrations = context.Model.FindEntityType(typeof(RegistrationData))!;
+
+        registrations.GetTableName().Should().Be("registrations");
+        registrations.GetIndexes().Select(index => string.Join(", ", index.Properties.Select(member => ((IProperty)member).GetColumnName())))
+            .Should().Contain("tenant_id, session_id, status");
+    }
+
     // The tables of the outbox, the jobs and cron, the process state, the leases and the business events (05 §2; 06 §3; 07 §1, §4; 04 §9).
     [Fact]
     public void Model_HasTheTablesOfTheBackgroundWork()

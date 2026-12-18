@@ -5,6 +5,7 @@ using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Samples.Conference.Registrations.Application.Attendees;
+using YAF.Samples.Conference.Registrations.Application.Registrations;
 using YAF.Samples.Conference.Registrations.Application.Sessions;
 using YAF.Samples.Conference.Registrations.Infrastructure.Authorization;
 using YAF.Samples.Conference.Registrations.Infrastructure.BackgroundWork;
@@ -21,7 +22,8 @@ public static class InfrastructureModule
 {
     /// <summary>
     /// Adds <see cref="RegistrationsDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:registrations</c> and the
-    /// attendee repository, the attendee read model, the store of session summaries and their read model. Calling it again registers nothing.
+    /// attendee repository, the attendee read model, the registration repository, the store of session summaries and their read model. Calling
+    /// it again registers nothing.
     /// <para>
     /// It adds integration messaging with the outbox and the inbox in <see cref="RegistrationsDbContext"/>, and the events of
     /// <c>Conference.Contracts.Registrations</c>. The API does not start without <c>Messaging:App</c>, <c>Messaging:Service</c> and
@@ -45,6 +47,7 @@ public static class InfrastructureModule
         builder.AddYafPostgres<RegistrationsDbContext>("registrations");
         builder.Services.TryAddScoped<IAttendeeRepository, AttendeeRepository>();
         builder.Services.TryAddScoped<IAttendeeReadModel, AttendeeReadModel>();
+        builder.Services.TryAddScoped<IRegistrationRepository, RegistrationRepository>();
         builder.Services.TryAddScoped<ISessionSummaries, SessionSummaries>();
         builder.Services.TryAddScoped<ISessionSummaryReadModel, SessionSummaryReadModel>();
         builder.AddRegistrationsMessaging();

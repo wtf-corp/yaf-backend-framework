@@ -29,6 +29,9 @@ public sealed class RegistrationsDbContext(DbContextOptions<RegistrationsDbConte
     /// <summary>Gets the stored attendees.</summary>
     internal DbSet<AttendeeData> Attendees => Set<AttendeeData>();
 
+    /// <summary>Gets the stored registrations.</summary>
+    internal DbSet<RegistrationData> Registrations => Set<RegistrationData>();
+
     /// <summary>Gets the summaries of the sessions Catalog published.</summary>
     internal DbSet<SessionSummaryData> SessionSummaries => Set<SessionSummaryData>();
 
