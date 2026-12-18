@@ -8,6 +8,7 @@ using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore;
 using YAF.Persistence.EfCore.Audit;
+using YAF.Persistence.EfCore.Workers;
 using YAF.Testing;
 
 namespace Persistence.EfCore.Tests.Audit;
@@ -195,8 +196,9 @@ public sealed class AuditModelTests
         }
     }
 
+    // It keeps the leases too, so that its host has the sealer's lock (07 §4).
     private sealed class WithAuditContext(DbContextOptions<WithAuditContext> options, IYafDbContextServices services)
-        : YafDbContext(options, services), IAuditDbContext
+        : YafDbContext(options, services), IAuditDbContext, ILeasesDbContext
     {
         public DbSet<AuditRow> AuditRows => Set<AuditRow>();
 
