@@ -52,6 +52,26 @@ public sealed class RegistrationsModelTests : IDisposable
         tables.Should().Contain(["yaf_subject_keys", "yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor"]);
     }
 
+    // The tables of the outbox, the jobs and cron, the process state, the leases and the business events (05 §2; 06 §3; 07 §1, §4; 04 §9).
+    [Fact]
+    public void Model_HasTheTablesOfTheBackgroundWork()
+    {
+        var context = _services.GetRequiredService<RegistrationsDbContext>();
+
+        var tables = context.Model.GetEntityTypes().Select(type => type.GetTableName());
+
+        tables.Should().Contain(["yaf_outbox", "yaf_jobs", "yaf_cron_occurrences", "yaf_process_state", "yaf_leases", "yaf_business_events"]);
+    }
+
+    // The migrations create what the model holds (samples/AGENTS.md rule 10).
+    [Fact]
+    public void Model_HasNoPendingChanges()
+    {
+        var context = _services.GetRequiredService<RegistrationsDbContext>();
+
+        context.Database.HasPendingModelChanges().Should().BeFalse();
+    }
+
     [Fact]
     public void EveryString_HasAMaxLength()
     {

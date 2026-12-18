@@ -26,6 +26,7 @@
     <ProjectReference Include="../../../../../../src/Messaging.RabbitMq/Messaging.RabbitMq.csproj" />
     <ProjectReference Include="../../../../../../src/Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
     <ProjectReference Include="../Application/Registrations.Application.csproj" />
+    <ProjectReference Include="../../../Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
   </ItemGroup>
 
   <!-- The tests check the data class and the model, which are internal (05 §1, §3). -->
