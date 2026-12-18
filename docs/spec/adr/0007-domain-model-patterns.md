@@ -98,6 +98,8 @@ Contract: `spec/02-domain.md`.
 
 > **Amended 2026-11-25**, by the owner's decisions of 2026-11-25 (`specs/0008-m1-maintenance/plan.md`, decision log): the analyzer id is renamed from `YAF1001` to `YAF2009`, following the numbering of `spec/01-repository-and-packages.md` §2.1. The decision of this ADR is unchanged.
 
+> **Amended 2026-12-18**, by the owner's decision of 2026-12-18 (`specs/0033-m8-sample-flow/plan.md`, decision log; `spec/02-domain.md` §3 as amended that day): the sentence of "Typed ids" that flags a raw `Guid` named `*Id` on a public member does not apply to an integration event contract, a type that implements `IIntegrationEvent`, or to a type nested in one. A contract carries plain ids; its consumer turns them into typed ids before they reach the domain. The rest of the decision of this ADR is unchanged.
+
 ## Guidance for agents
 
 - Start an aggregate from the template's layout: declaration, state, memento, errors, id, `Behaviors/`, `Events/`, `Rules/`.

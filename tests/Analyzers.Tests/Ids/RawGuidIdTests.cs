@@ -108,6 +108,73 @@ public sealed class RawGuidIdTests
         result.Diagnostics.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task IntegrationEventContractWithGuidIds_ReportsNothing()
+    {
+        const string source = """
+            using System;
+            using YAF.Core.Messaging;
+            namespace Probe;
+            [IntegrationEvent("probe.sessions.session-booked", version: 1)]
+            public sealed record SessionBookedV1(Guid SessionId, Guid BookingId) : IIntegrationEvent;
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TypeNestedInAContract_ReportsNothing()
+    {
+        const string source = """
+            using System;
+            using YAF.Core.Messaging;
+            namespace Probe;
+            [IntegrationEvent("probe.sessions.seats-booked", version: 1)]
+            public sealed record SeatsBookedV1(Guid SessionId, SeatsBookedV1.Seat[] Seats) : IIntegrationEvent
+            {
+                public sealed record Seat(Guid SeatId, Guid? BookingId);
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ContractThroughABaseRecord_ReportsNothing()
+    {
+        const string source = """
+            using System;
+            using YAF.Core.Messaging;
+            namespace Probe;
+            public abstract record SessionEvent : IIntegrationEvent;
+            [IntegrationEvent("probe.sessions.session-booked", version: 1)]
+            public sealed record SessionBookedV1(Guid SessionId, Guid BookingId) : SessionEvent;
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublicRecordThatIsNoContract_ReportsYAF2009()
+    {
+        const string source = """
+            using System;
+            namespace Probe;
+            public sealed record SessionBookedV1(Guid SessionId, Guid BookingId);
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().HaveCount(2).And.OnlyContain(diagnostic => diagnostic.Id == "YAF2009");
+        result.Diagnostics.Select(Text).Should().BeEquivalentTo("SessionId", "BookingId");
+    }
+
     private static string Snippet(string type, string member) => $$"""
         using System;
         namespace Probe;

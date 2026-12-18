@@ -18,7 +18,7 @@ Every entity has an id type of its own. Declare it as an empty `readonly partial
 
 The generator shipped inside `YAF.Core` emits the rest: the <xref:YAF.Core.Ids.ITypedId%601> implementation, `Guid Value`, `New()`, which creates a UUID version 7, `From(Guid)`, `Parse` and `TryParse`, `ToString()` (the guid in format `D`), a `System.Text.Json` converter and a `TypeConverter` for route and query binding. Nothing specific to a store is generated into the domain project.
 
-The domain assigns the id when it creates the entity; there is no id that stays empty until the entity is saved. `default` is not a valid id, and the entity constructor rejects it. One id type serves one entity type. The analyzer `YAF2009` reports a raw `Guid` parameter named `id` or `*Id` on a public or protected member, so that the id of one aggregate cannot be passed where another's is expected.
+The domain assigns the id when it creates the entity; there is no id that stays empty until the entity is saved. `default` is not a valid id, and the entity constructor rejects it. One id type serves one entity type. The analyzer `YAF2009` reports a raw `Guid` parameter named `id` or `*Id` on a public or protected member, so that the id of one aggregate cannot be passed where another's is expected. An integration event contract, and a type nested in one, is exempt: a contract carries plain ids, which its consumer turns into typed ids.
 
 ## Entities and aggregate roots
 
@@ -181,7 +181,7 @@ stateDiagram-v2
 
 ## Rules
 
-1. Ids are typed ids, created by the domain with `New()` when the entity is created. No raw `Guid` named `*Id` on a public member (`YAF2009`).
+1. Ids are typed ids, created by the domain with `New()` when the entity is created. No raw `Guid` named `*Id` on a public member (`YAF2009`), except in an integration event contract.
 2. Aggregate constructors are `private` or `internal`. Creation goes through a `Create` factory or an `AggregateBuilder<T>`, both returning `Result<T>`.
 3. No public setters. Collections are exposed read-only.
 4. State changes only through behaviour methods. A behaviour checks first, then mutates, and returns `Result` when it can fail; it never throws for a business outcome.
