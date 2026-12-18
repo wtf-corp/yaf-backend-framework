@@ -59,20 +59,29 @@ internal sealed class JobExecution(IServiceScopeFactory scopes, JobRegistry regi
         return outcome;
     }
 
+    // The execution context, and with it the log scope, ends after the DI scope, also when the DI scope throws as it disposes, so the records
+    // its services write as they are disposed, such as a DbContext's and its connection's, carry the job's scope (12 §1, §2 rule 6). No job
+    // code runs then: the handler has returned, and only the services being disposed can still read the context.
     private async ValueTask<JobOutcome> RunInScopeAsync(StoredJob job, Activity? activity, CancellationToken ct)
     {
-        var scope = scopes.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
+        IDisposable? context = null;
+        try
         {
-            var provider = scope.ServiceProvider;
-            JobsTelemetry.Correlate(activity, job, provider.GetRequiredService<YafActivity>());
-            var seed = job.Queue == CronExecution.Queue
-                ? new ExecutionContextSeed(job.Tenant, CronExecution.Actor(job.Name), null, job.CorrelationId, CronExecution.Origin)
-                : new ExecutionContextSeed(job.Tenant, Principal.System($"job:{job.Name}"), job.Initiator, job.CorrelationId, Origin);
-            using (provider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
+            var scope = scopes.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
             {
+                var provider = scope.ServiceProvider;
+                JobsTelemetry.Correlate(activity, job, provider.GetRequiredService<YafActivity>());
+                var seed = job.Queue == CronExecution.Queue
+                    ? new ExecutionContextSeed(job.Tenant, CronExecution.Actor(job.Name), null, job.CorrelationId, CronExecution.Origin)
+                    : new ExecutionContextSeed(job.Tenant, Principal.System($"job:{job.Name}"), job.Initiator, job.CorrelationId, Origin);
+                context = provider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed);
                 return await RunHandlerAsync(provider, job, activity, ct).ConfigureAwait(false);
             }
+        }
+        finally
+        {
+            context?.Dispose();
         }
     }
 

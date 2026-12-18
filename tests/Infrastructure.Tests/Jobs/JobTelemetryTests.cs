@@ -45,6 +45,7 @@ public sealed partial class JobTelemetryTests : IDisposable
     private readonly SpanCapture _spans = new();
     private IRedactorProvider _redactors = new PseudonymisingRedactorProvider();
     private IJobStore? _jobStore;
+    private bool _logOnDisposal;
     private IHost? _host;
 
     public JobTelemetryTests() => _store = new InMemoryJobStore(_clock.TimeProvider);
@@ -244,6 +245,22 @@ public sealed partial class JobTelemetryTests : IDisposable
             .Be((s_tenant.ToString(), row.CorrelationId.ToString(), "job"));
     }
 
+    // 12 §1, §2 rule 6: a service the job's scope disposes, such as a DbContext and its connection, logs within the job's log scope.
+    [Fact]
+    public async Task RecordWrittenWhileTheScopeDisposes_HoldsTheCorrelationScope()
+    {
+        _logOnDisposal = true;
+        var row = Row("ok");
+        await Build(row).StartAsync(Ct);
+
+        await UntilAsync(() => Logs.GetSnapshot().Any(record => record.Id.Id == 9302));
+
+        var record = Logs.GetSnapshot().Single(record => record.Id.Id == 9302);
+        var scope = record.Scopes.OfType<IReadOnlyList<KeyValuePair<string, object?>>>().Should().ContainSingle().Subject.ToDictionary();
+        (scope["yaf.tenant_id"], scope["yaf.correlation_id"], scope["yaf.origin"]).Should()
+            .Be((s_tenant.ToString(), row.CorrelationId.ToString(), "job"));
+    }
+
     // The payload holds a value; the handler fails with it, throws it and the job is parked: no span attribute, measurement or log record
     // holds it or the clear user id.
     [Fact]
@@ -271,6 +288,9 @@ public sealed partial class JobTelemetryTests : IDisposable
 
     [LoggerMessage(EventId = 9301, Level = LogLevel.Information, Message = "The probe ran")]
     private static partial void Ran(ILogger logger);
+
+    [LoggerMessage(EventId = 9302, Level = LogLevel.Information, Message = "The unit of work was disposed")]
+    private static partial void Disposed(ILogger logger);
 
     // Once the waiting job holds the slot, moves the clock past the poll interval and waits for the measurement of queue default with one
     // pending job; returns its lag.
@@ -342,8 +362,28 @@ public sealed partial class JobTelemetryTests : IDisposable
             .Configure<JobsOptions>(options => options.Queues["default"].MaxConcurrency = 1)
             .AddYafApplication(application => application.UsePipeline(pipeline => pipeline.UseDefaults()));
         builder.AddYafJobs(_ => { });
+        if (_logOnDisposal)
+        {
+            builder.Services.AddScoped<IUnitOfWork>(provider => new DisposalLoggingUnitOfWork(provider.GetRequiredService<ILogger<JobTelemetryTests>>()));
+        }
+
         _host = builder.Build();
         return _host;
+    }
+
+    // The unit of work of the job's scope, which logs one record as the scope disposes it, after the handler's call.
+    private sealed class DisposalLoggingUnitOfWork(ILogger logger) : IUnitOfWork, IAsyncDisposable
+    {
+        private readonly FakeUnitOfWork _inner = new();
+
+        public ValueTask<TResult> ExecuteAsync<TResult>(Func<CancellationToken, ValueTask<TResult>> work, CancellationToken ct)
+            where TResult : IResult => _inner.ExecuteAsync(work, ct);
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed(logger);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class Recorder : ISecurityEventRecorder
