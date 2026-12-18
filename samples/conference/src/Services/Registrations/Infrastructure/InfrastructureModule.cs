@@ -22,8 +22,8 @@ public static class InfrastructureModule
 {
     /// <summary>
     /// Adds <see cref="RegistrationsDbContext"/> on PostgreSQL over the connection string <c>ConnectionStrings:registrations</c> and the
-    /// attendee repository, the attendee read model, the registration repository, the store of session summaries and their read model. Calling
-    /// it again registers nothing.
+    /// attendee repository, the attendee read model, the registration repository, the registration read model, the store of session summaries
+    /// and their read model. Calling it again registers nothing.
     /// <para>
     /// It adds integration messaging with the outbox and the inbox in <see cref="RegistrationsDbContext"/>, and the events of
     /// <c>Conference.Contracts.Registrations</c>. The API does not start without <c>Messaging:App</c>, <c>Messaging:Service</c> and
@@ -48,6 +48,7 @@ public static class InfrastructureModule
         builder.Services.TryAddScoped<IAttendeeRepository, AttendeeRepository>();
         builder.Services.TryAddScoped<IAttendeeReadModel, AttendeeReadModel>();
         builder.Services.TryAddScoped<IRegistrationRepository, RegistrationRepository>();
+        builder.Services.TryAddScoped<IRegistrationReadModel, RegistrationReadModel>();
         builder.Services.TryAddScoped<ISessionSummaries, SessionSummaries>();
         builder.Services.TryAddScoped<ISessionSummaryReadModel, SessionSummaryReadModel>();
         builder.AddRegistrationsMessaging();
