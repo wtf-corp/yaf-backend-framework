@@ -36,6 +36,12 @@ public sealed partial class Session
         /// </summary>
         public static readonly ErrorDescriptor SeatLimitExceeded = Error.Conflict("The session has no seat left.");
 
+        /// <summary>
+        /// The session is not published, so it cannot be cancelled: a draft, or a session already cancelled. Code
+        /// <c>catalog.session.not_cancellable</c>.
+        /// </summary>
+        public static readonly ErrorDescriptor NotCancellable = Error.Conflict("Only a published session can be cancelled.");
+
         private Errors()
         {
         }

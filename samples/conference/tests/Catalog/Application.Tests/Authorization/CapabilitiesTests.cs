@@ -11,7 +11,7 @@ public sealed class CapabilitiesTests
     {
         Capabilities.Sessions.Name.Should().Be("sessions");
         Capabilities.Sessions.All.Select(permission => (permission.Name, permission.Privileged))
-            .Should().Equal(("view", false), ("manage", false), ("publish", true));
+            .Should().Equal(("view", false), ("manage", false), ("publish", true), ("cancel", false));
     }
 
     [Fact]
