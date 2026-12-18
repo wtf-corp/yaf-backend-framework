@@ -12,7 +12,8 @@ namespace YAF.Samples.Conference.Catalog.Infrastructure.Persistence.Repositories
 internal sealed class SessionRepository(CatalogDbContext db, IAggregateTracker tracker)
     : AggregateRepository<Session, SessionId, SessionData, Session.IMemento>(db, tracker), ISessionRepository
 {
-    // A session is restored with its speakers.
-    protected override IQueryable<SessionData> WithChildren(IQueryable<SessionData> source) => source.Include(session => session.SpeakerRows);
+    // A session is restored with its speakers and its seats.
+    protected override IQueryable<SessionData> WithChildren(IQueryable<SessionData> source) =>
+        source.Include(session => session.SpeakerRows).Include(session => session.SeatRows);
 }
 #endregion

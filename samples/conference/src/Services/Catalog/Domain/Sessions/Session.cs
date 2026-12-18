@@ -11,6 +11,7 @@ namespace YAF.Samples.Conference.Catalog.Domain.Sessions;
 public sealed partial class Session : AggregateRoot<SessionId, Session, Session.IMemento>, IOriginator<Session, Session.IMemento>
 {
     private readonly List<Speaker> _speakers = [];
+    private readonly List<Seat> _seats = [];
 
     private Session(SessionId id)
         : base(id)
@@ -19,6 +20,9 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
 
     /// <summary>Gets the speakers, in the order they were added.</summary>
     public IReadOnlyList<Speaker> Speakers => _speakers;
+
+    /// <summary>Gets the reserved seats, in the order they were reserved.</summary>
+    public IReadOnlyList<Seat> Seats => _seats;
 
     /// <summary>Creates a draft session and raises <see cref="SessionCreated"/>.</summary>
     /// <param name="id">The new session's id, from <see cref="SessionId.New"/>.</param>
@@ -103,6 +107,30 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
 
         _speakers.Add(speaker);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Reserves a seat for a registration. A registration that has a seat keeps it, and the call succeeds, so that a request delivered twice
+    /// reserves once. It raises no event.
+    /// </summary>
+    /// <param name="registrationId">The id of the registration the seat is for.</param>
+    /// <returns>
+    /// Success, or the error <see cref="Errors.NotOpen"/> when the session is not published, or <see cref="Errors.SeatLimitExceeded"/> when
+    /// every seat is taken.
+    /// </returns>
+    public Result ReserveSeat(RegistrationId registrationId)
+    {
+        if (_seats.Exists(seat => seat.RegistrationId == registrationId))
+        {
+            return Result.Success();
+        }
+
+        if (Status != SessionStatus.Published)
+        {
+            return Errors.NotOpen;
+        }
+
+        return Check(new SeatLimitNotExceeded(_seats.Count, Capacity)).Then(() => _seats.Add(Seat.Create(SeatId.New(), registrationId)));
     }
 
     /// <inheritdoc />

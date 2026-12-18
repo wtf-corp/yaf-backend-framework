@@ -36,4 +36,8 @@ internal sealed class SessionMemento : Session.IMemento
     public IList<Speaker.IMemento> Speakers { get; } = [];
 
     public Speaker.IMemento NewSpeaker() => new SpeakerMemento();
+
+    public IList<Seat.IMemento> Seats { get; } = [];
+
+    public Seat.IMemento NewSeat() => new SeatMemento();
 }
