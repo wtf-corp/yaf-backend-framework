@@ -10,12 +10,14 @@ The types live in `YAF.Application` (`YAF.Application.Processes`: <xref:YAF.Appl
 
 ## Setting it up
 
-A process manager needs the jobs of the service, as its timeouts and commands are jobs, and a table for its state:
+A process manager needs the jobs of the service, as its timeouts and commands are jobs, a table for its state, and its messages delivered:
 
 1. The unit-of-work context implements <xref:YAF.Persistence.EfCore.Jobs.IJobsDbContext> and <xref:YAF.Persistence.EfCore.Processes.IProcessDbContext>. The service's next migration creates `yaf_jobs` and `yaf_process_state`, with the unique index `ix_yaf_process_state_key` on tenant, process type and correlation key. The rows belong to tenants: add `EnableYafRowLevelSecurity("yaf_process_state")` after `CreateTable`, which is not generated. On PostgreSQL the migrator refuses to finish without it.
-2. `AddYafJobs` with `UseJobs<TContext>()`, `UseProcessState<TContext>()` and `AddHandlersFrom<TMarker>()`, which registers the process managers of the marker's assembly with its handlers. `UseProcessState` takes the unit-of-work context only, registered before `AddYafJobs`, as the state is written in that unit of work's transaction.
+2. `AddYafApplication` with `AddHandlersFrom<TMarker>()` for the assembly of the process manager. It lists the process managers of that assembly and registers their adapters as handlers of their domain events.
+3. `AddYafMessaging` with `AddHandlersFrom<TMarker>()` for the same assembly, when a process manager handles integration events. It registers the adapters as consumers of those events, under the process manager's consumer name.
+4. `AddYafJobs` with `UseJobs<TContext>()` and `UseProcessState<TContext>()`. `AddYafJobs` registers the process router and the jobs of timeouts and commands; `UseProcessState` the store of the state. It takes the unit-of-work context only, registered before `AddYafJobs`, as the state is written in that unit of work's transaction. The `AddHandlersFrom<TMarker>()` of `AddYafJobs` registers the service's job handlers and cron jobs, not its process managers.
 
-Registrations does both in its migration `RegistrationsBackgroundWork`, in `RegistrationsDbContext` and in `Infrastructure/BackgroundWork/BackgroundWorkModule.cs`, which calls `UseJobs`, `UseProcessState` and `AddHandlersFrom` with `RegistrationsDbContext` and a type of its application assembly.
+Registrations does this in its migration `RegistrationsBackgroundWork`, in `RegistrationsDbContext`, and in `Application/ApplicationModule.cs`, `Infrastructure/Messaging/MessagingModule.cs` and `Infrastructure/BackgroundWork/BackgroundWorkModule.cs`, which call `AddYafApplication`, `AddYafMessaging` and `AddYafJobs`.
 
 The generator of the handler registry finds every class that derives from `ProcessManager<TState>` and emits an internal adapter for it, which hands its domain and integration events to the process router. A migrator host handles no message and needs no store.
 
@@ -67,7 +69,7 @@ The key is looked up in the tenant of the message. A message that finds no proce
 
 Nothing is written when the call is made. The outputs are held until the handler returns, and are written in the transaction that saves the state only when it succeeds. A handler that fails or throws leaves no state change and no output, and its message is handled again as any message is.
 
-Some calls refuse at once, before anything is held: `RequestTimeout` with a negative delay or a timeout type the process manager has no `IHandlesTimeout<T>` for, and `Send` with a command that is not a registered `[SystemOnly]` command of this host or that has a classified or secret member. A string with a control character or invalid Unicode in a timeout or a command is refused too.
+Some calls refuse at once, before anything is held: `RequestTimeout` with a negative delay or a timeout type the process manager has no `IHandlesTimeout<T>` for, and `Send` with a command that is not a registered `[SystemOnly]` command of this host, or that has a member refused as a timeout's is: a classified or secret member, one whose stored content its declaration does not show, or one that cannot be read back. A string with a control character or invalid Unicode in a timeout or a command is refused too.
 
 **Commands.** `Send` queues the command as a job. The job dispatches it through the full pipeline in the tenant of the message, as the service's system principal `system:job:yaf.process.send`, with the initiator of the message: in the sample, the user who submitted the registration, who stamps the change and grants nothing. The command must therefore be `[SystemOnly]` (see [Actor and initiator](authorization.md#actor-and-initiator)). A command that fails fails the job, which is tried again after its backoff and parked after `Jobs:MaxAttempts`.
 
@@ -97,6 +99,7 @@ The host does not start when:
 - a consumer name has more than 184 characters;
 - a process manager handles a message that is neither a domain event nor an integration event, which no adapter delivers;
 - the state or a timeout type has a member refused as in [The state](#the-state);
+- a host with a process manager has no process router: call `AddYafJobs`;
 - a host with a process manager has no state store: call `UseProcessState<TContext>()`;
 - `UseProcessState` names a context whose provider registered no row locks.
 
