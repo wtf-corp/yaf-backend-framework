@@ -2,24 +2,34 @@
 
 A conference organiser publishes sessions, and people register for them. The sample is built only on YAF packages and shows each pattern once, with a test. The documentation includes its code, so it shows the recommended way and takes no shortcuts. All data is synthetic.
 
-The sample has two bounded contexts. **Catalog** has one aggregate, `Session`, which can be created, read and published over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. **Registrations** keeps its attendees and a summary of each session Catalog publishes, which it learns from the integration event `SessionPublishedV1`. The Aspire AppHost runs both services together on RabbitMQ; the other cross-context flows come in later milestones. The words the code uses are defined in [the Catalog's ubiquitous language](docs/catalog/ubiquitous-language.md).
+The sample has two bounded contexts. **Catalog** has one aggregate, `Session`, which can be created, read, published and cancelled over minimal APIs. Every request needs a validated bearer token except the public programme, and the store keeps each tenant's sessions apart. A session holds its speakers and its seats. Catalog reserves a seat, or refuses one, when Registrations asks, and releases it when Registrations asks again. Publishing a scheduled session schedules its reminder for a day before it starts, moved out of the quiet hours; until the sample has a channel, the reminder is a log line ([ADR-0001](docs/adr/0001-session-reminders-write-a-log-line.md)). A cron job closes the sessions that have ended, every 15 minutes by default.
+
+**Registrations** keeps its attendees, a summary of each session Catalog publishes, which it learns from the integration event `SessionPublishedV1`, and the registrations of attendees for sessions. A submitted registration is `Pending`. Its process manager, `registrations.registration-process`, asks Catalog for a seat and waits 10 minutes: a reserved seat confirms the registration, a refusal rejects it with Catalog's error code, and no answer cancels it and asks Catalog to release the seat. When Catalog cancels a session, Registrations cancels the session's pending and confirmed registrations, one job each. Cancelling a registration does not free its seat; only the release does.
+
+`Registration` moves through a state machine, `Registration.Lifecycle` ([its diagram](docs/registrations/lifecycle.md)). `Session` still keeps a plain status property: the specification names a state machine for both ([`16` §3](../../docs/spec/spec/16-reference-sample.md)), and moving `Session` to one is open. The contracts between the two services carry their ids as plain `Guid`s. The Aspire AppHost runs both services together on RabbitMQ. The words the code uses are defined in the ubiquitous language of [Catalog](docs/catalog/ubiquitous-language.md) and of [Registrations](docs/registrations/ubiquitous-language.md).
 
 ## Layout
 
 ```
 samples/conference/
 ├── Conference.slnx
-├── docs/catalog/ubiquitous-language.md
+├── docs/                  # each context's ubiquitous language, the registration's lifecycle, the sample's ADRs
+├── src/AppHost/           # Aspire: PostgreSQL, RabbitMQ, both services
+├── src/Contracts/         # the integration events of each context
 ├── src/Services/Catalog/
 │   ├── Domain/            # Session, its rules, errors, events and memento
 │   ├── Application/       # CreateSession and GetSession: commands, queries, validators, handlers
 │   ├── Infrastructure/    # EF Core on PostgreSQL: data class, repository, read model, migrations; the Development privilege source
 │   ├── Migrator/          # migrates the database and grants the runtime role; the API never migrates
 │   └── Api/               # minimal API endpoints and the host
-└── tests/Catalog/
-    ├── Domain.Tests/          # YAF.Testing only
-    ├── Application.Tests/     # YAF.Testing only; error and pipeline approval files
-    └── Api.IntegrationTests/  # YAF.Testing.Integration; PostgreSQL in a container
+├── src/Services/Registrations/   # the same layers: attendees, session summaries, registrations and their process
+├── tests/Catalog/
+│   ├── Domain.Tests/          # YAF.Testing only
+│   ├── Application.Tests/     # YAF.Testing only; error, pipeline and contract approval files
+│   └── Api.IntegrationTests/  # YAF.Testing.Integration; PostgreSQL in a container
+├── tests/Registrations/       # the same three projects
+├── tests/Messaging.IntegrationTests/  # both services in one test, on the in-memory transport or RabbitMQ
+└── tests/EndToEnd/            # the AppHost, over HTTP
 ```
 
 References point inwards: `Api` and `Migrator` → `Infrastructure` → `Application` → `Domain`. The sample references YAF by project references and builds in the main solution, `YAF.slnx`, too.
@@ -34,7 +44,7 @@ dotnet test --solution samples/conference/Conference.slnx                       
 dotnet test --solution samples/conference/Conference.slnx --filter-not-trait "Category=Docker"  # without Docker
 ```
 
-The tests in category `Docker` start PostgreSQL in a container and run the API in memory against it: `SessionEndpointsTests` creates a session over HTTP and reads it back.
+The tests in category `Docker` start PostgreSQL in a container and run the API in memory against it: `SessionEndpointsTests` creates a session over HTTP and reads it back. The registration flow runs across both services in `RegistrationFlowAcrossServicesTests` (confirmed, and rejected when the session is full) and `RegistrationTimeoutAcrossServicesTests` (no answer in 10 minutes: cancelled, and the seat freed), and under the AppHost, over RabbitMQ, in `RegistrationFlowEndToEndTests`. The timeout is proved across services only: a test cannot move the AppHost's clock.
 
 To check that the model and the migrations agree after a change to the model:
 
@@ -83,6 +93,8 @@ Registrations keeps a summary of the published session once it has consumed `Ses
 curl "$REGISTRATIONS/api/v1/session-summaries/<id>" -H "Authorization: Bearer $TOKEN" -H "X-Tenant-Id: $TENANT"   # its id, title, start and capacity
 ```
 
+To try the registration flow, also grant `attendees.manage`, `registrations.submit` and `registrations.view`. Register an attendee with `POST /api/v1/attendees`, then submit a registration with `POST /api/v1/registrations` and a body of the attendee's and the session's ids, `{"attendeeId":"<id>","sessionId":"<id>"}`. Read it with `GET /api/v1/registrations/<id>`: `Pending` until Catalog's answer has arrived, then `Confirmed`, or `Rejected` with the reason `catalog.session.seat_limit_exceeded` when the session is full. `RegistrationFlowEndToEndTests` takes these steps.
+
 Each migrator connects as the server's administrator, migrates its database and grants the role `<service>_runtime`; each API connects as that role, which is no superuser and has no `BYPASSRLS`, so row-level security binds it. The AppHost creates both roles when the container initialises its data, with passwords that, like the administrator's, are Aspire's generated parameters: no secret is in a committed file.
 
 ## Concept map
@@ -124,6 +136,17 @@ Every row names the file that shows the concept and the test that proves it. Pat
 | Tenant isolation incl. row-level security on `sessions` | `src/Services/Catalog/Infrastructure/Persistence/Migrations/20261203215331_SessionsRowLevelSecurity.cs` | `tests/Catalog/Api.IntegrationTests/TenantIsolationTests.cs`, `tests/Catalog/Api.IntegrationTests/Security/CatalogCrossTenantRequests.cs` |
 | Security events on denial, elevation, privileged use | `src/Services/Catalog/Application/Sessions/CountSessionsAcrossTenants/CountSessionsAcrossTenantsHandler.cs` | `tests/Catalog/Api.IntegrationTests/TenantIsolationTests.cs` |
 | Migrator: migrates, grants the runtime role, checks isolation | `src/Services/Catalog/Migrator/Program.cs` | `tests/Catalog/Application.Tests/MigratorProjectTests.cs` |
+| Child entity with an id the aggregate assigns: a `Seat` of its session | `src/Services/Catalog/Domain/Sessions/Seat.cs` | `tests/Catalog/Domain.Tests/Sessions/SessionSeatTests.cs`, `tests/Catalog/Domain.Tests/Sessions/SeatTests.cs` |
+| Aggregate version raised when only a child changes; concurrent seat reservations never exceed the capacity | `src/Services/Catalog/Domain/Sessions/Rules/SeatLimitNotExceeded.cs` | `tests/Catalog/Api.IntegrationTests/Persistence/SeatReloadTests.cs`, `tests/Catalog/Api.IntegrationTests/SeatLimitConcurrencyTests.cs` |
+| State machine with Mermaid export (`Registration.Lifecycle`; `Session` keeps a status property) | `src/Services/Registrations/Domain/Registrations/Registration.cs` | `tests/Registrations/Domain.Tests/Registrations/RegistrationTests.cs` |
+| Integration events V1 and V2 side by side (`SessionCancelledV1`, `SessionCancelledV2`), contract approval | `src/Services/Catalog/Application/Sessions/EventHandlers/PublishSessionCancelled.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SessionCancelledTests.cs`, `tests/Catalog/Application.Tests/ContractApprovalTests.cs` |
+| Consumer and job running as the system actor with the user as initiator; `[SystemOnly]` command sent from a consumer | `src/Services/Catalog/Application/Sessions/IntegrationEvents/ReserveSeatOnRequest.cs`, `src/Services/Catalog/Application/Sessions/ReserveSeat/ReserveSeatCommand.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SeatReservationTests.cs`, `tests/Catalog/Api.IntegrationTests/Jobs/SessionReminderTests.cs`, `tests/Registrations/Api.IntegrationTests/Security/RegistrationsAsyncIdentity.cs` |
+| Process manager with timeout and compensation (`registrations.registration-process`) | `src/Services/Registrations/Application/Registrations/RegistrationProcess.cs` | `tests/Registrations/Api.IntegrationTests/Registrations/RegistrationProcessTests.cs`, `tests/Messaging.IntegrationTests/RegistrationTimeoutAcrossServicesTests.cs` |
+| The registration flow across both services and under the AppHost | `src/Services/Registrations/Application/Registrations/RegistrationProcess.cs`, `src/Services/Catalog/Application/Sessions/ReserveSeat/ReserveSeatHandler.cs` | `tests/Messaging.IntegrationTests/RegistrationFlowAcrossServicesTests.cs`, `tests/EndToEnd/RegistrationFlowEndToEndTests.cs` |
+| Job with delay and quiet hours (`catalog.send-session-reminder`) | `src/Services/Catalog/Application/Sessions/PublishSession/PublishSessionHandler.cs`, `src/Services/Catalog/Application/Sessions/SendSessionReminder/SendSessionReminderHandler.cs` | `tests/Catalog/Api.IntegrationTests/Jobs/SessionReminderTests.cs` |
+| Job fan-out (`registrations.cancel-registrations-for-session`) | `src/Services/Registrations/Application/Registrations/CancelForSession/CancelRegistrationsForSessionHandler.cs` | `tests/Registrations/Api.IntegrationTests/Registrations/SessionCancellationTests.cs`, `tests/Registrations/Application.Tests/Registrations/CancelForSession/CancelForSessionTests.cs` |
+| Cron job with tenant fan-out (`catalog.close-finished-sessions`) | `src/Services/Catalog/Application/Sessions/CloseFinishedSessions/CloseFinishedSessions.cs` | `tests/Catalog/Api.IntegrationTests/Jobs/CloseFinishedSessionsTests.cs`, `tests/Catalog/Application.Tests/Sessions/CloseFinishedSessions/CloseFinishedSessionsTests.cs` |
+| Business event `registration.confirmed`, recorded with the confirmation | `src/Services/Registrations/Application/Registrations/Settle/ConfirmRegistrationHandler.cs` | `tests/Registrations/Api.IntegrationTests/Registrations/SettleRegistrationTests.cs` |
 
 ## Read more
 
