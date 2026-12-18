@@ -1,0 +1,4 @@
+conference.registrations.release-seat-requested.v1 | registrationId | string(uuid) | required | unclassified
+conference.registrations.release-seat-requested.v1 | sessionId | string(uuid) | required | unclassified
+conference.registrations.reserve-seat-requested.v1 | registrationId | string(uuid) | required | unclassified
+conference.registrations.reserve-seat-requested.v1 | sessionId | string(uuid) | required | unclassified

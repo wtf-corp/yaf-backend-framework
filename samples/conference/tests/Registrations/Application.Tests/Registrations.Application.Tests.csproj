@@ -25,6 +25,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../../../../src/Testing/Testing.csproj" />
+    <ProjectReference Include="../../../src/Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
     <ProjectReference Include="../../../src/Services/Registrations/Application/Registrations.Application.csproj" />
   </ItemGroup>
 

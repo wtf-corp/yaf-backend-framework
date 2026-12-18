@@ -7,4 +7,8 @@ namespace YAF.Samples.Conference.Contracts.Catalog;
 /// Each new contract is added here.
 /// </summary>
 [JsonSerializable(typeof(SessionPublishedV1))]
+[JsonSerializable(typeof(SeatReservedV1))]
+[JsonSerializable(typeof(SeatReservationRejectedV1))]
+[JsonSerializable(typeof(SessionCancelledV1))]
+[JsonSerializable(typeof(SessionCancelledV2))]
 internal sealed partial class CatalogContractsContext : JsonSerializerContext;

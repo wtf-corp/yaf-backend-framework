@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/AppHost/Conference.AppHost.csproj" />
     <Project Path="src/Contracts/Conference.Contracts.Catalog/Conference.Contracts.Catalog.csproj" />
+    <Project Path="src/Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
     <Project Path="src/Services/Catalog/Api/Catalog.Api.csproj" />
     <Project Path="src/Services/Catalog/Application/Catalog.Application.csproj" />
     <Project Path="src/Services/Catalog/Domain/Catalog.Domain.csproj" />
