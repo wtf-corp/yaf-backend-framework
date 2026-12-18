@@ -93,6 +93,23 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
         return Result.Success();
     }
 
+    /// <summary>Closes a published session whose schedule has ended. It raises no event.</summary>
+    /// <param name="now">The current time.</param>
+    /// <returns>
+    /// Success, or the error <see cref="Errors.NotFinished"/> when the session is not published, has no schedule or ends after
+    /// <paramref name="now"/>.
+    /// </returns>
+    public Result Close(DateTimeOffset now)
+    {
+        if (Status != SessionStatus.Published || Schedule is null || Schedule.End > now)
+        {
+            return Errors.NotFinished;
+        }
+
+        Status = SessionStatus.Closed;
+        return Result.Success();
+    }
+
     /// <summary>Adds a speaker after the ones the session has. It raises no event.</summary>
     /// <param name="id">The new speaker's id, from <see cref="SpeakerId.New"/>.</param>
     /// <param name="email">The speaker's email address; no other speaker of the session may have it.</param>

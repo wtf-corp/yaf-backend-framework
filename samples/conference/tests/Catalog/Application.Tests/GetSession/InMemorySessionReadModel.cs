@@ -1,3 +1,4 @@
+using YAF.Core.Ids;
 using YAF.Samples.Conference.Catalog.Application.Sessions;
 using YAF.Samples.Conference.Catalog.Application.Sessions.GetSession;
 using YAF.Samples.Conference.Catalog.Application.Sessions.ListSpeakers;
@@ -29,4 +30,13 @@ internal sealed class InMemorySessionReadModel : ISessionReadModel
         ValueTask.FromResult<IReadOnlyList<SpeakerResponse>?>(_sessions.ContainsKey(session)
             ? [.. _speakers.GetValueOrDefault(session, []).OrderBy(s => s.FamilyName, StringComparer.Ordinal).ThenBy(s => s.Id.Value).Skip(offset).Take(limit)]
             : null);
+
+    /// <summary>Gets the tenants that have finished sessions, in the order the read model returns them.</summary>
+    public List<TenantId> TenantsWithFinishedSessions { get; } = [];
+
+    /// <summary>Gets or sets whether the caller is inside a cross-tenant elevation; without one it sees no tenant's sessions, as under row-level security.</summary>
+    public Func<bool> CrossTenant { get; set; } = static () => false;
+
+    public ValueTask<IReadOnlyList<TenantId>> ListTenantsWithFinishedSessionsAsync(DateTimeOffset now, int offset, int limit, CancellationToken ct) =>
+        ValueTask.FromResult<IReadOnlyList<TenantId>>(CrossTenant() ? [.. TenantsWithFinishedSessions.Skip(offset).Take(limit)] : []);
 }

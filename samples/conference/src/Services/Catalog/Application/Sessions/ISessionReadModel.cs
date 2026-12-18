@@ -1,3 +1,4 @@
+using YAF.Core.Ids;
 using YAF.Samples.Conference.Catalog.Application.Sessions.GetSession;
 using YAF.Samples.Conference.Catalog.Application.Sessions.ListSpeakers;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
@@ -37,4 +38,15 @@ public interface ISessionReadModel
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The speakers of the page, in order, or <see langword="null"/> when no session with the id is visible to the caller.</returns>
     ValueTask<IReadOnlyList<SpeakerResponse>?> ListSpeakersAsync(SessionId session, int offset, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// Reads a page of the tenants that have a session <see cref="Session.Close"/> accepts at <paramref name="now"/>, ordered by id. Without a
+    /// cross-tenant elevation the caller sees only its own tenants' sessions, and a cron job, which has no tenant, sees none.
+    /// </summary>
+    /// <param name="now">The current time.</param>
+    /// <param name="offset">How many tenants to skip; not negative.</param>
+    /// <param name="limit">How many tenants to return at most; at least one.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The tenants of the page, in order.</returns>
+    ValueTask<IReadOnlyList<TenantId>> ListTenantsWithFinishedSessionsAsync(DateTimeOffset now, int offset, int limit, CancellationToken ct);
 }
