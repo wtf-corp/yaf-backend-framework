@@ -164,13 +164,26 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         var connection = await NewDatabaseAsync();
         using var writer = Writer(connection);
         var refusing = new RefusingLock();
-        using var services = ServiceHost(connection, builder => builder.AddSingleton<IDistributedLock>(refusing));
+        using var services = ServiceHost(connection, builder =>
+        {
+            builder.AddSingleton<IDistributedLock>(refusing);
+            builder.AddScoped<IAuditSealer>(_ => new SealsNothing());
+        });
         var host = WorkerHost(services);
         await SaveCourseAsync(writer, "Late");
         _clock.Advance(TimeSpan.FromSeconds(61));
 
+        // A second refusal comes after the worker host's pause of five seconds, well after a wrongly started run would have measured.
         await host.StartAsync(_ct);
-        await refusing.Asked.WaitAsync(TimeSpan.FromSeconds(30), _ct);
+        await Eventually.Async(
+            () =>
+            {
+                ((FakeTimeProvider)_clock.TimeProvider).Advance(TimeSpan.FromSeconds(5));
+                refusing.Attempts.Should().BeGreaterThanOrEqualTo(2);
+                return Task.CompletedTask;
+            },
+            TimeSpan.FromSeconds(30),
+            _ct);
         var entry = await AuditHealthAsync(services);
         await host.StopAsync(_ct);
 
@@ -325,16 +338,16 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         return report.Entries[AuditCheck];
     }
 
-    // A lock that another instance holds: it refuses every attempt and says when the sealer has asked.
+    // A lock that another instance holds: it refuses every attempt and counts them.
     private sealed class RefusingLock : IDistributedLock
     {
-        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _attempts;
 
-        public Task Asked => _asked.Task;
+        public int Attempts => Volatile.Read(ref _attempts);
 
         public ValueTask<IDistributedLockHandle?> TryAcquireAsync(string name, CancellationToken ct)
         {
-            _asked.TrySetResult();
+            Interlocked.Increment(ref _attempts);
             return ValueTask.FromResult<IDistributedLockHandle?>(null);
         }
     }

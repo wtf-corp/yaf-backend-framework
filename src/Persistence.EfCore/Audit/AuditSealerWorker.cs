@@ -40,7 +40,8 @@ internal sealed partial class AuditSealerWorker<TContext>(
 
     public string Name => "yaf.audit-sealer";
 
-    // The pause before the next run once a run has ended, which it does only when it fails to open its scope or elevation.
+    // The pause before the next run on this instance once a run has ended: when the lock is lost, when the run fails to open its scope or
+    // elevation, and at once in a host without the execution context services.
     public TimeSpan Interval => options.Value.SealInterval;
 
     public async ValueTask RunAsync(CancellationToken ct)
