@@ -79,7 +79,7 @@ public sealed class CatalogBackgroundWorkTests(CatalogApiHost app)
         var settings = app.Services.GetRequiredService<IConfiguration>();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection(
-            ((string[])["ConnectionStrings", "Postgres", "Encryption"]).SelectMany(section => settings.GetSection(section).AsEnumerable()));
+            ((string[])["ConnectionStrings", "Postgres", "Encryption", "QuietHours"]).SelectMany(section => settings.GetSection(section).AsEnumerable()));
         builder.AddCatalogApplication();
         builder.AddCatalogInfrastructure();
         builder.Services.AddHostedService<MigratorWorker<CatalogDbContext>>();

@@ -23,7 +23,7 @@ public sealed class MigratorHostTests(CatalogApiHost app)
         var settings = app.Services.GetRequiredService<IConfiguration>();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection(
-            ((string[])["ConnectionStrings", "Postgres", "Encryption"]).SelectMany(section => settings.GetSection(section).AsEnumerable()));
+            ((string[])["ConnectionStrings", "Postgres", "Encryption", "QuietHours"]).SelectMany(section => settings.GetSection(section).AsEnumerable()));
 
         // The three calls of Catalog.Migrator's Program.
         builder.AddCatalogApplication();

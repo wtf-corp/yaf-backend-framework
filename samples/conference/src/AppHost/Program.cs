@@ -10,16 +10,17 @@ var builder = DistributedApplication.CreateBuilder(args);
 var postgres = builder.AddPostgres("pg");
 var rabbit = builder.AddYafRabbitMq("rabbit");
 
-AddService("catalog", "Catalog");
+// Catalog's migrator composes the application layer, whose quiet hours are validated at start: the same keys as the API's appsettings.json.
+AddService("catalog", "Catalog", ("QuietHours__Start", "22:00"), ("QuietHours__End", "07:00"), ("QuietHours__TimeZone", "Europe/Berlin"));
 AddService("registrations", "Registrations");
 
 builder.Build().Run();
 
 // A service's database, its runtime role, its migrator and its API, named after the service's connection name; folder is its folder
-// under Services. The migrator connects
+// under Services; migratorSettings are further environment variables of the migrator. The migrator connects
 // as the server's administrator and grants the runtime role (05 §9); the API connects as that role, which row-level security binds. The
 // role is created when the container initialises its data directory, with a password generated for this run.
-void AddService(string name, string folder)
+void AddService(string name, string folder, params (string Key, string Value)[] migratorSettings)
 {
     var database = postgres.AddDatabase(name);
     var role = $"{name}_runtime";
@@ -48,6 +49,10 @@ void AddService(string name, string folder)
         .WithEnvironment($"Postgres__Roles__{name}__Runtime", role)
         .WithEnvironment("DOTNET_ENVIRONMENT", "Development")
         .WaitFor(database);
+    foreach (var (key, value) in migratorSettings)
+    {
+        migrator.WithEnvironment(key, value);
+    }
 
     var api = builder.AddDotnetProject($"{name}-api", $"../Services/{folder}/Api/{folder}.Api.csproj")
         .WithHttpEndpoint()
