@@ -20,7 +20,10 @@ public sealed class CronOccurrenceRow
     /// <summary>Gets or sets what became of the occurrence: <c>triggered</c> or <c>skipped</c> (column <c>status</c>, at most 16 characters).</summary>
     public string Status { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the id of the job the occurrence triggered (column <c>job_id</c>); <see langword="null"/> for a skipped one.</summary>
+    /// <summary>
+    /// Gets or sets the id of the job the occurrence triggered (column <c>job_id</c>); <see langword="null"/> for a skipped occurrence, and for
+    /// a triggered one whose job row was not written because an open job held its deduplication key.
+    /// </summary>
     public Guid? JobId { get; set; }
 
     /// <summary>Gets or sets when the occurrence was recorded (column <c>created_at</c>).</summary>
