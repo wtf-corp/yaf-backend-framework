@@ -1,15 +1,19 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using YAF.Application.Telemetry;
+using YAF.Core.Classification;
+using YAF.Core.Ids;
 using YAF.Infrastructure.Messaging.Outbox;
 using YAF.Infrastructure.Messaging.Transports;
 
 namespace YAF.Infrastructure.Messaging;
 
 // The spans and instruments of integration messaging (12 §4, §5; 06 §3.1, metrics), with the names of TelemetryCatalog. The relay's span
-// send {topic} is a producer span linked to the trace that wrote the row, never its child (12 §4, async work). The counters are by event type
+// send {topic} is a producer span linked to the trace that wrote the row, never its child (12 §4, async work), with the envelope's correlation
+// id as yaf.correlation_id, set through YafActivity and so the host's redaction policy (12 §1, §3). The counters are by event type
 // and the gauges by context, the producing service: no tenant id, user id or other value of a row is a dimension or an attribute. The
 // consumer runtime's span process {queue} is a consumer span linked to the producer's context from the envelope; its instruments are by
 // consumer, outcome, type and reason, and only the relay's instance observes the backlog.
@@ -59,16 +63,18 @@ internal sealed class MessagingTelemetry
         _deadLettered = meter.CreateCounter<long>(TelemetryCatalog.MessagingDeadLetteredMetric, description: "Messages the consumer dead-lettered.");
     }
 
-    // Starts send {topic} for one row; null when nobody listens. The link is the envelope's traceparent, when it has a valid one.
-    public static Activity? StartSend(OutboxMessage row, string topic, string system)
+    // Starts send {topic} for one row; null when nobody listens. The link is the envelope's traceparent and yaf.correlation_id its
+    // yafcorrelation, each when it has a valid one.
+    public static Activity? StartSend(OutboxMessage row, string topic, string system, YafActivity yafActivity)
     {
         if (!s_source.HasListeners())
         {
             return null;
         }
 
-        ActivityLink[] links = WritingContext(row.Envelope) is { } writing ? [new ActivityLink(writing)] : [];
-        return s_source.StartActivity(
+        var (writing, correlation) = Read(Encoding.UTF8.GetBytes(row.Envelope));
+        ActivityLink[] links = writing is { } context ? [new ActivityLink(context)] : [];
+        var activity = s_source.StartActivity(
             ActivityKind.Producer,
             tags:
             [
@@ -80,6 +86,12 @@ internal sealed class MessagingTelemetry
             ],
             links: links,
             name: $"{TelemetryCatalog.SendSpan} {topic}");
+        if (activity is not null && correlation is { } id)
+        {
+            yafActivity.SetTag("yaf.correlation_id", id.ToString(), YafTaxonomy.Internal);
+        }
+
+        return activity;
     }
 
     // Starts process {queue} for one delivered message; null when nobody listens. The link is the envelope's traceparent, when it has a
@@ -142,22 +154,27 @@ internal sealed class MessagingTelemetry
     public void Measured(OutboxBacklog backlog) => Volatile.Write(ref _backlog, backlog);
 
     // The trace context the publisher wrote into the envelope; null without a valid traceparent.
-    private static ActivityContext? WritingContext(string envelope) => WritingContext(Encoding.UTF8.GetBytes(envelope));
+    private static ActivityContext? WritingContext(ReadOnlyMemory<byte> envelope) => Read(envelope).Context;
 
-    private static ActivityContext? WritingContext(ReadOnlyMemory<byte> envelope)
+    // The envelope's trace context and correlation id, each null without a valid traceparent or yafcorrelation.
+    private static (ActivityContext? Context, CorrelationId? Correlation) Read(ReadOnlyMemory<byte> envelope)
     {
         try
         {
             using var document = JsonDocument.Parse(envelope);
             var root = document.RootElement;
-            return root.ValueKind == JsonValueKind.Object
-                && ActivityContext.TryParse(Text(root, "traceparent"), Text(root, "tracestate"), isRemote: true, out var context)
-                ? context
-                : null;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return default;
+            }
+
+            return (
+                ActivityContext.TryParse(Text(root, "traceparent"), Text(root, "tracestate"), isRemote: true, out var context) ? context : null,
+                CorrelationId.TryParse(Text(root, "yafcorrelation"), CultureInfo.InvariantCulture, out var correlation) ? correlation : null);
         }
         catch (JsonException)
         {
-            return null;
+            return default;
         }
     }
 
