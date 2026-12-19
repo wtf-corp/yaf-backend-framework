@@ -107,7 +107,8 @@ internal sealed class TwoServices : IAsyncDisposable
         return carried;
     }
 
-    // As CarryToCatalogAsync, the other way: what Catalog published and Registrations consumes.
+    // As CarryToCatalogAsync, the other way: what Catalog published and Registrations consumes. SessionCancelledV1 is not carried: Registrations
+    // takes only the second version, so no broker routes the first one to it.
     public async Task<int> CarryToRegistrationsAsync(TenantId tenant, PrincipalRef? initiator, CancellationToken ct)
     {
         if (!_inMemory)
@@ -122,6 +123,8 @@ internal sealed class TwoServices : IAsyncDisposable
             .ConfigureAwait(false);
         carried += await CarryNewAsync<SeatReservationRejectedV1>(
             Catalog.Messaging, Registrations.Messaging, e => e.SessionId, tenant, initiator, ct).ConfigureAwait(false);
+        carried += await CarryNewAsync<SessionCancelledV2>(Catalog.Messaging, Registrations.Messaging, e => e.SessionId, tenant, initiator, ct)
+            .ConfigureAwait(false);
         await Registrations.Messaging.WaitForIdleAsync(ct).ConfigureAwait(false);
         return carried;
     }
@@ -219,6 +222,16 @@ internal sealed class RegistrationFlow
             s_timeout,
             ct).ConfigureAwait(false);
         return session;
+    }
+
+    // Cancels the session through Catalog's API as the organiser, and carries the cancellation to Registrations with the organiser as initiator.
+    public async Task CancelSessionAsync(Guid session, CancellationToken ct)
+    {
+        using var catalog = _services.Catalog.CreateClient().As(_organiser, Tenant);
+        using var cancelled = await catalog.PostAsync(new Uri($"/api/v1/sessions/{session}/cancel", UriKind.Relative), null, ct)
+            .ConfigureAwait(false);
+        cancelled.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await _services.CarryToRegistrationsAsync(Tenant, new PrincipalRef(PrincipalKind.User, _organiser), ct).ConfigureAwait(false);
     }
 
     // Registers a new attendee and submits a registration of it for the session through Registrations' API; returns the registration's id.
