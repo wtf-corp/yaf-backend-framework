@@ -26,7 +26,8 @@ Every ADR has the sections Context, Drivers, Options considered, Decision, Conse
 
 | ADR | Decision |
 |---|---|
-| [0007](0007-domain-model-patterns.md) | Domain model patterns |
+| [0007](0007-domain-model-patterns.md) | Domain model patterns (the scope of "Typed ids" set by 0048) |
+| [0048](0048-typed-ids-inside-a-service-plain-guids-between-services.md) | Ids are typed in every type one service owns and plain `Guid`s only in integration event contracts and adapter-private shapes; one public JSON converter in `YAF.Core` lets jobs carry typed ids; supersedes nothing |
 | [0008](0008-results-and-error-catalogue.md) | Own result type and approved error catalogue (superseded by 0031) |
 | [0031](0031-results-and-error-catalogue-revised.md) | Own result type and approved error catalogue, revised for M1: `[Union]` on `Result<T>` only, factories without a code parameter, `YAF3004` |
 | [0009](0009-application-pipeline-and-dispatcher.md) | Application pipeline and own dispatcher behind YAF's request contracts |
