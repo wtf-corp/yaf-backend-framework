@@ -44,7 +44,7 @@ So the cause is the converter's accessibility and nothing else. YAF.Core's own i
 | C — plain in contracts and in job payloads; `YAF2009` exempts `IJob` as it exempts `IIntegrationEvent` | The smallest change: one exemption, no public API, `07` §1's example is right as written | A second exception to remember. A job decouples nothing: both ends are one service. `Schedule(new SendSessionReminder(registration.Id.Value))` compiles, which is the mistake typed ids exist to stop |
 | D — leave it: `internal` jobs with `Guid`s | No work | A type's visibility decides whether a guard applies. A grant of internals per test suite. `07` §1's example fails the analyzer |
 
-C is the real alternative to A. A is chosen because a job payload is the application's own data: it never leaves the service, so the owner's reason for plain ids ("incoming … or outgoing data") does not reach it.
+C is the real alternative to A. A is chosen because a job payload is the application's own data: it never leaves the service, so the owner's reason for plain ids ("incoming … or outgoing data") does not reach it. The owner confirmed A over C on 2026-12-20, with the public converter of decision 4 and the analyzer change of decision 6.
 
 ## Decision
 
@@ -70,9 +70,9 @@ C is the real alternative to A. A is chosen because a job payload is the applica
 
 4. **Jobs carry typed ids.** YAF.Core gains one public converter, `YAF.Core.Ids.TypedIdJsonConverter<TId>`, written over `ITypedId<TSelf>.From` and `Value`, as the store's `TypedIdConverter<TId>` is. The typed-id generator names it in the `[JsonConverter]` attribute it emits and no longer emits a nested converter. A job is then declared as a command is: `public sealed record SendSessionReminder(SessionId SessionId) : IJob`.
 
-5. **Visibility of a job.** A job type may be `public` or `internal`; nothing in the framework needs either. Visibility is not a way past `YAF2009`. A job that a test project other than its assembly's own must build is `public`. The sample's three jobs with an id become `public`, and the grant of `Registrations.Application` to `Registrations.Api.IntegrationTests` goes. `CloseFinishedSessionsOfTenant`, which carries nothing, is not touched by this record.
+5. **Visibility of a job.** A job type may be `public` or `internal`; nothing in the framework needs either. Visibility is not a way past `YAF2009`: decision 6 makes the analyzer report a job of either. A job that a test project other than its assembly's own must build is `public`. The sample's three jobs with an id become `public`, and the grant of `Registrations.Application` to `Registrations.Api.IntegrationTests` goes. `CloseFinishedSessionsOfTenant`, which carries nothing, is not touched by this record.
 
-6. **`YAF2009` keeps its scope.** It exempts integration event contracts today, and this record adds no exemption: none for jobs, process state or read models.
+6. **`YAF2009` gains jobs and no exemption.** It also reports a raw `Guid` or `Guid?` parameter named `id` or `*Id` in a type that implements `IJob`, whatever the accessibility of the type or the member. So an `internal` job with a `Guid` id is reported as a public one is. The owner decided this on 2026-12-20 and accepts the new warnings, before `1.0.0`. The exemption of integration event contracts stands, and this record adds none: not for jobs, process state or read models. The change lands only after the converter of decision 4 and after every job of this repository carries typed ids, or the build fails (follow-up 4).
 
 7. **Left open for M9, as the owner accepted on 2026-12-18** (`specs/0033-m8-sample-flow/plan.md`, Q5). This record does not decide whether a public controller needs an exemption from `YAF2009`, nor how the OpenAPI document shows a typed id (`spec/08` §5). It narrows neither Q5 nor `02` §3: what the note of 2026-12-18 allows an HTTP adapter stands as written.
 
@@ -80,7 +80,7 @@ What this changes outside the repository's own code:
 
 - **Public API:** one addition in `YAF.Core`, `TypedIdJsonConverter<TId>`. Nothing is removed: the nested converter was `internal`.
 - **Wire and stored formats:** none. A typed id and a `Guid` are both written as the guid string in format `D`, so a job row scheduled before the change is read after it, and contracts, HTTP bodies and process state are untouched.
-- **Analyzer behaviour:** only if the owner accepts the extension proposed under Enforcement.
+- **Analyzer behaviour:** `YAF2009` reports more (decision 6). An app with a job that has a `Guid` id, `internal` ones included, gets new warnings, and its build fails where warnings are errors, until the jobs carry typed ids. The id, category and severity of the rule stay. Accepted by the owner before `1.0.0`; it goes into the release notes.
 
 ## Consequences
 
@@ -94,13 +94,15 @@ What this changes outside the repository's own code:
 **Negative / costs**
 
 - `YAF.Core` owns one more public type, for good.
+- An app that updates YAF gets `YAF2009` on every job with a `Guid` id and has to change those jobs with the update. The stored payloads stay readable, so it is a change of code only.
+- `YAF2009` now has two scopes, public members everywhere and jobs of any accessibility, which is one more thing to explain. Six job fixtures in `tests/` have a `Guid` id and change with it.
 - The rule still has an exception, and a consumer converts every id of every contract by hand. A wrong `From` there (a session's guid into `RegistrationId.From`) compiles; only a test finds it.
 - Row types and API DTOs are told apart from application types by where they are declared. That is a convention the analyzer does not see.
 - The framework's base contracts keep `Guid` ids, so a service's `Snapshot` and `Restore` still convert `Id` by hand, and the rule has to say "an id you declare".
 - Nothing mechanical keeps a typed id out of a contract (Enforcement).
 - The System.Text.Json generator still does not see an attribute that another generator adds to a type of the same assembly, so the run-time `TypedIdConverterFactory` of the envelope and job serializers stays.
 
-**Follow-up work** (not part of this record; a plan decides tickets and tiers)
+**Follow-up work** (not part of this record; a plan decides tickets and tiers). The order of 1, 2 and 4 is fixed: the converter first, then the jobs, then the analyzer. In another order the build breaks.
 
 1. `YAF.Core`: the public `TypedIdJsonConverter<TId>`; the generator names it. `PublicAPI.Unshipped.txt`, XML docs, generator tests, and a test that a job with a typed id of another assembly is written and read through `JobPayloadSerializer` (skill `yaf-public-api-change`). Also a test that a process timeout message and a command queued by `IProcessContext.Send` with a typed id are written and read: no test has one today.
 2. Sample: the three jobs with an id carry typed ids and are `public`; their handlers lose the conversion; the `InternalsVisibleTo` for `Registrations.Api.IntegrationTests` is removed; `RegistrationsAsyncIdentity.CreateJob` builds the job with a typed id. First a characterisation test that the stored payload is the same string before and after.
@@ -110,7 +112,7 @@ What this changes outside the repository's own code:
    - `02` §3 gets a dated note that names this record and the converter.
 
    The spec files are tier high.
-4. `YAF2009`: its tests gain a public job with a `Guid` id that is reported; `docs/articles/analyzers.md` and `jobs.md` state the rule. The two proposals under Enforcement, if accepted.
+4. `YAF2009`, after 1 and 2 (decision 6): it reports a `Guid` id parameter in a type that implements `IJob`, whatever its accessibility. Tests: an `internal` job with a `Guid` id is reported; a public one is reported once, not twice; a job with a typed id and an `internal` type that is no job are not. Before or with it, the job fixtures of `tests/` that have a `Guid` id get typed ids: `StoreNoteLater`, `CloseSession`, `CloseHall`, `Unnamed`, `SendReminder`, `CourseReminder`, and any the framework's own jobs hold. `02` §3, the analyzer's XML docs and descriptor, `docs/articles/analyzers.md` and `jobs.md` state the rule. The architecture rule proposed under Enforcement, if accepted.
 5. Skills:
    - `yaf-jobs-and-processes` rule 1 and its example (`CancelRegistrationOfCancelledSession(Guid RegistrationId)`) show a typed id.
    - `yaf-domain-modeling` rule 1 states the rule and its exception with a pointer here. Its `references/examples.md` gives `Seat`, `Seat.IMemento`, `ReserveSeat` and the event `SeatReserved` a `Guid RegistrationId` "because it is another context's id"; they get the domain's own `RegistrationId`, as the sample's `Seat` has.
@@ -123,9 +125,9 @@ What this changes outside the repository's own code:
 |---|---|
 | Analyzer `YAF2009` (exists) | A raw `Guid` or `Guid?` parameter named `id` or `*Id` on a public or protected member of a public type, a positional record included; not in an integration event contract |
 | The build (after follow-up 1) | A job with a typed id compiles in a source-generated context; today SYSLIB1220 stops it |
-| Proposed, not decided here: `YAF2009` also reports a `Guid` id parameter of a type that implements `IJob`, whatever its accessibility | Closes the way out of decision 5, an `internal` job with a `Guid`. It is new warnings for an app that has such jobs, so a build with warnings as errors fails until they are changed |
+| Analyzer `YAF2009`, extended by decision 6 (follow-up 4) | The same parameter in a type that implements `IJob`, whatever its accessibility: an `internal` job with a `Guid` id |
 | Proposed, not decided here: a rule in `YAF.Testing.Architecture` that no member of an integration event contract, or of a type nested in one, implements `ITypedId` | That a contract carries no typed id, an app's or YAF.Core's. Today nothing checks it: `contracts.approved.txt` prints `string(uuid)` for a `Guid` and a typed id alike |
-| Review only | That a contract carries no typed id, until the rule above exists; ids declared as properties instead of constructor parameters, which `YAF2009` does not see; process state, timeout messages and queued commands; that a `Guid` in an adapter stays in a type private to it; that the mapping is in the first receiving code; `id.Value` in logs and tags |
+| Review only | That a contract carries no typed id, until the rule above exists; ids declared as properties instead of constructor parameters, which `YAF2009` does not see, in a job too; process state, timeout messages and queued commands; that a `Guid` in an adapter stays in a type private to it; that the mapping is in the first receiving code; `id.Value` in logs and tags |
 
 ## Guidance for agents
 
