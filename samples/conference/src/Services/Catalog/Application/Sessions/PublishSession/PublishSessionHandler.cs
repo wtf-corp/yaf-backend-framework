@@ -9,12 +9,13 @@ namespace YAF.Samples.Conference.Catalog.Application.Sessions.PublishSession;
 
 /// <summary>
 /// Loads the session, publishes it, records the business event <c>session.published</c> with the session's id and no other data, schedules
-/// the reminder of a scheduled session for a day before it starts, moved out of the quiet hours, and stores the session again; the unit of
-/// work saves all three, so a refused or rolled-back publication records and schedules nothing. The session's id is the reminder's
-/// deduplication key: a session has one pending reminder.
+/// the reminder of a scheduled session for a day before it starts, or now when that has passed, moved out of the quiet hours, and stores the
+/// session again; the unit of work saves all three, so a refused or rolled-back publication records and schedules nothing. A reminder that
+/// would not be due before the session starts is not scheduled. The session's id is the reminder's deduplication key: a session has one
+/// pending reminder.
 /// </summary>
 #region command-handler
-internal sealed class PublishSessionHandler(ISessionRepository sessions, IBusinessEventRecorder events, IJobScheduler jobs, QuietHours quietHours)
+internal sealed class PublishSessionHandler(ISessionRepository sessions, IBusinessEventRecorder events, IJobScheduler jobs, QuietHours quietHours, TimeProvider time)
     : IRequestHandler<PublishSessionCommand, Result>
 {
     public async ValueTask<Result> HandleAsync(PublishSessionCommand request, CancellationToken ct)
@@ -36,9 +37,15 @@ internal sealed class PublishSessionHandler(ISessionRepository sessions, IBusine
         #region schedule
         if (session.Schedule is { } schedule)
         {
-            jobs.Schedule(
-                new SendSessionReminder.SendSessionReminder(session.Id.Value),
-                new JobOptions(NotBefore: quietHours.NotBefore(schedule.Start.AddDays(-1)), DeduplicationKey: session.Id.ToString()));
+            var dayBefore = schedule.Start.AddDays(-1);
+            var now = time.GetUtcNow();
+            var remindAt = quietHours.NotBefore(dayBefore > now ? dayBefore : now);
+            if (remindAt < schedule.Start)
+            {
+                jobs.Schedule(
+                    new SendSessionReminder.SendSessionReminder(session.Id.Value),
+                    new JobOptions(NotBefore: remindAt, DeduplicationKey: session.Id.ToString()));
+            }
         }
         #endregion
 
