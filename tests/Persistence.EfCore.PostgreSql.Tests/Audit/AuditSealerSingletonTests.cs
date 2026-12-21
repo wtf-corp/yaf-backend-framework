@@ -23,7 +23,9 @@ namespace Persistence.EfCore.PostgreSql.Tests.Audit;
 // With three instances exactly one seals, in lease mode and in advisory-lock mode, and another takes over after the holder stops (07 §4,
 // amendment of 2026-12-17; §5 item 4; 05 §11, Pooling; plan 0033, T29). Each instance is a whole host of the test model on one database,
 // with a writer of a tenant of its own; the hosts share one clock, as instances with synchronised clocks do. The sealer's run opens one
-// standing elevation, so the instance that records elevation.started of reason audit-sealer is the one that seals.
+// standing elevation, so the instance that records elevation.started of reason audit-sealer is the one that seals. The elevations are counted
+// before the hosts stop: a refused host that asks for the lock between the holder's stop and its own takes the lock and seals, a correct
+// hand-over (#2036). That no two runs overlap is read from the order of all hosts' elevations, to their end.
 [Trait("Category", "Docker")]
 public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>, IDisposable
 {
@@ -53,13 +55,15 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
         var holder = nodes.Single(node => node.Elevations == 1);
         var others = nodes.Where(node => node != holder).ToList();
 
-        await holder.Host.StopAsync(_ct);
+        await StopAsync(holder);
         await SaveAsync(others, "After the stop");
         await Eventually.Async(() => OneHoldsAsync(others), TimeSpan.FromSeconds(30), _ct);
         await Eventually.Async(() => SealedOnceAsync(others, 2), TimeSpan.FromSeconds(30), _ct);
-        await Task.WhenAll(others.Select(node => node.Host.StopAsync(_ct)));
+        var takenOver = others.Sum(node => node.Elevations);
+        await Task.WhenAll(others.Select(StopAsync));
 
-        (holder.Elevations, others.Sum(node => node.Elevations)).Should().Be((1, 1));
+        (holder.Elevations, takenOver).Should().Be((1, 1), "of the order {0}", string.Join(", ", _order));
+        Overlapping().Should().BeEmpty("of the order {0}", string.Join(", ", _order));
         await SealedOnceAsync([holder], 1);
         (await VerifyAsync(connection)).Should().BeTrue();
     }
@@ -88,9 +92,11 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
         await SaveAsync(nodes, "After the start").ConfigureAwait(true);
         _clock.Advance(new AuditOptions().SealInterval);
         await Eventually.Async(() => SealedOnceAsync(nodes, 2), TimeSpan.FromSeconds(30), _ct).ConfigureAwait(true);
-        await Task.WhenAll(nodes.Select(node => StopAsync(node))).ConfigureAwait(true);
+        var elevations = nodes.Select(node => node.Elevations).Order().ToList();
+        await Task.WhenAll(nodes.Select(StopAsync)).ConfigureAwait(true);
 
-        nodes.Select(node => node.Elevations).Order().Should().Equal([0, 0, 1], "of the order {0}", string.Join(", ", _order));
+        elevations.Should().Equal([0, 0, 1], "of the order {0}", string.Join(", ", _order));
+        Overlapping().Should().BeEmpty("of the order {0}", string.Join(", ", _order));
         (await VerifyAsync(connection).ConfigureAwait(true)).Should().BeTrue();
     }
 
@@ -128,6 +134,29 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
     {
         _order.Enqueue($"{node.Recorder.Name} stop");
         return node.Host.StopAsync(_ct);
+    }
+
+    // The elevations of the sealer that started while one of another host was open: two runs at once.
+    private List<string> Overlapping()
+    {
+        var open = new HashSet<string>();
+        var overlapping = new List<string>();
+        foreach (var step in _order.Select(step => step.Split(' ')))
+        {
+            if (step[1] == SecurityEventTypes.ElevationStarted && open.Count > 0)
+            {
+                overlapping.Add(step[0]);
+            }
+
+            _ = step[1] switch
+            {
+                SecurityEventTypes.ElevationStarted => open.Add(step[0]),
+                SecurityEventTypes.ElevationEnded => open.Remove(step[0]),
+                _ => false,
+            };
+        }
+
+        return overlapping;
     }
 
     private Task SaveAsync(IEnumerable<Node> nodes, string title) => Task.WhenAll(nodes.Select(async node =>
