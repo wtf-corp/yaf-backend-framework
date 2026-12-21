@@ -177,7 +177,7 @@ An analyzer sees one compilation only. The same code declared in two assemblies 
 
 **What it reports.** Each <xref:YAF.Application.Authorization.RequiresPermissionAttribute> whose feature and permission no capability catalogue of the same project declares, also in a project that has no catalogue. A catalogue is a type that implements <xref:YAF.Application.Authorization.ICapabilityCatalog>; its pairs are read from the constant arguments of `Feature.Define` and `Permission.Define` in the initialisers of its static fields. The pair `yaf`, `cross-tenant` is always known. A name the analyzer cannot read as a constant matches every name, so nothing is reported that the catalogue might declare. Generated code is not reported. Only reported in a project that references `YAF.Application`.
 
-**Example.** `[RequiresPermission("sessions", "archive")]` on a command is reported while the catalogue's feature `sessions` declares only `view`, `manage` and `publish`. Declaring `Permission.Define("archive")` in that feature clears it.
+**Example.** `[RequiresPermission("sessions", "archive")]` on a command is reported while the catalogue's feature `sessions` declares only `view`, `manage`, `publish` and `cancel`. Declaring `Permission.Define("archive")` in that feature clears it.
 
 **How to fix it.** Declare the permission in the service's capability catalogue, or correct the names in the marker. See [Capabilities](authorization.md#capabilities).
 

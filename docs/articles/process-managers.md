@@ -67,7 +67,7 @@ The key is looked up in the tenant of the message. A message that finds no proce
 | `RequestTimeout(timeout, delay)` | A job `yaf.process.timeout`, due after `delay`, that hands the timeout back to this process |
 | `Complete()` | The status `completed`; later messages and timeouts are acknowledged and not handled |
 
-Nothing is written when the call is made. The outputs are held until the handler returns, and are written in the transaction that saves the state only when it succeeds. A handler that fails or throws leaves no state change and no output, and its message is handled again as any message is.
+Nothing is written when the call is made. The outputs are held until the handler returns, and are written in the transaction that saves the state only when it succeeds. A handler that fails or throws leaves no state change and no output. An integration event is then delivered again as any message is, and a timeout's job is tried again. A domain event is not handled again: the command that raised it fails, and its transaction is rolled back.
 
 Some calls refuse at once, before anything is held: `RequestTimeout` with a negative delay or a timeout type the process manager has no `IHandlesTimeout<T>` for, and `Send` with a command that is not a registered `[SystemOnly]` command of this host, or that has a member refused as a timeout's is: a classified or secret member, one whose stored content its declaration does not show, or one that cannot be read back. A string with a control character or invalid Unicode in a timeout or a command is refused too.
 
