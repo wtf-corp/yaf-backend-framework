@@ -8,7 +8,7 @@ The types live in `YAF.Application` (`YAF.Application.Scheduling`: <xref:YAF.App
 
 ## Setting it up
 
-Cron jobs need the jobs of the service: a unit-of-work context that implements <xref:YAF.Persistence.EfCore.Jobs.IJobsDbContext>, a migration with `yaf_jobs` and `yaf_cron_occurrences`, and `AddYafJobs` with `UseJobs<TContext>()`. `AddHandlersFrom<TMarker>()` registers the cron jobs of the marker's assembly with its job handlers. Catalog does all three in its migration `CatalogBackgroundWork` and its `InfrastructureModule`.
+Cron jobs need the jobs of the service: a unit-of-work context that implements <xref:YAF.Persistence.EfCore.Jobs.IJobsDbContext>, a migration with `yaf_jobs` and `yaf_cron_occurrences`, and `AddYafJobs` with `UseJobs<TContext>()`. `AddHandlersFrom<TMarker>()` registers the cron jobs of the marker's assembly with its job handlers. Catalog does all three: its context `CatalogDbContext` implements `IJobsDbContext`, its migration `CatalogBackgroundWork` creates the two tables, and its `InfrastructureModule` calls `AddYafJobs`.
 
 Every host that calls `AddYafJobs` runs a cron trigger, except a migrator host, which runs no trigger and is not checked.
 
@@ -53,7 +53,7 @@ The host does not start, and a reload is rejected, when:
 - a configured schedule does not parse;
 - a cron job has no `DefaultSchedule` and no configured `Schedule`, and is not disabled.
 
-The start also fails when a default schedule does not parse, and on a refused name (too long, or taken by another type). Each failure names its key, never the value. `--yaf-check` runs the same checks (see [Startup checks](configuration.md#startup-checks)).
+The start also fails when a default schedule does not parse, and on a refused name (too long, or taken by another type). The failures in the list name their key, `Cron:Jobs:<name>`, never the value. These name the cron job instead: a default schedule that does not parse by the cron job's name and type, a name that is too long by the type and the name's length, a name that is taken by the name and both types. `--yaf-check` runs the same checks (see [Startup checks](configuration.md#startup-checks)).
 
 ## One job per occurrence
 

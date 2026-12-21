@@ -66,7 +66,7 @@ A job with no tenant is scheduled only inside a cross-tenant elevation; cron occ
 
 ## Outcomes
 
-The runner runs the handler in a scope, execution context and unit of work of its own: the handler's changes, its domain events, its outbox rows and the job's completion commit together. Then:
+The runner runs the handler in a scope, execution context and unit of work of its own. For a job with a tenant, the handler's changes, its domain events, its outbox rows and the job's completion commit together. A job without a tenant is completed after that unit of work has committed, in a transaction of its own: when the process dies or the claim is lost in between, the handler's changes stay committed and the job runs again. Then:
 
 | The handler… | The job is… |
 |---|---|
@@ -78,7 +78,7 @@ The runner runs the handler in a scope, execution context and unit of work of it
 
 **Backoff** is exponential with full jitter, as the outbox relay's: a random delay up to 1 second after the first failed attempt, doubling with each further one, up to 5 minutes. **Parking** sets the job aside until an operator requeues or cancels it (see [Operating it](#operating-it)). A parked job records the security event `jobs.parked`, counts in `yaf.jobs.parked`, logs `JobParked` (5016) and degrades readiness. A payload string that the input guard refuses when the row is read parks the job at once.
 
-**Claims.** A runner claims due rows with `FOR UPDATE SKIP LOCKED` and extends its claim (`Jobs:ClaimDuration`) while the handler runs. When an instance dies, its jobs become claimable once the claim expires, and taking one over counts an attempt, since a job that kills its process never records its failure. A runner that lost its claim changes nothing: its completion rolls back the handler's unit of work. So **a job may run more than once**, and every handler is idempotent.
+**Claims.** A runner claims due rows with `FOR UPDATE SKIP LOCKED` and extends its claim (`Jobs:ClaimDuration`) while the handler runs. When an instance dies, its jobs become claimable once the claim expires, and taking one over counts an attempt, since a job that kills its process never records its failure. A runner that lost the claim of a job with a tenant changes nothing: its completion rolls back the handler's unit of work. For a job without a tenant the handler's changes have committed by then. So **a job may run more than once**, and every handler is idempotent.
 
 ## Deduplication
 
@@ -106,7 +106,7 @@ Each registration is then cancelled, and retried, on its own. A fan-out that run
 }
 ```
 
-So a session that starts at 06:00 in Berlin is reminded at 07:00 the day before, not at 06:00.
+So a session that starts at 06:00 in Berlin is reminded at 07:00 the day before, not at 06:00. A session published less than a day before its start is reminded at once, or when the quiet hours end if it is published inside them; when that is not before the session starts, Catalog schedules no reminder.
 
 ## The idempotency key
 
@@ -140,7 +140,7 @@ A commit that scheduled a job wakes the runners of its own instance at once. The
 - `RequeueAsync(jobId, ct)` makes a parked job pending again, due at once, from attempt 0. It fails with `core.jobs.not_found`, `core.jobs.not_parked`, or `core.jobs.duplicate_open` when an open job holds its deduplication key: that job does the work.
 - `CancelAsync(jobId, reason, ct)` marks a pending or parked job `failed` with the reason as its last error. It fails with `core.jobs.not_found`, or `core.jobs.not_open` when the job is running or finished.
 
-**Telemetry.** Each attempt is the span `yaf.job {JobName}` with attribute `yaf.job.attempt`, linked to the trace that scheduled it. The metrics are the gauges `yaf.jobs.pending` (by queue) and `yaf.jobs.lag` (the oldest due job's wait), the histogram `yaf.jobs.duration` and the counters `yaf.jobs.failed` and `yaf.jobs.parked`, each by queue and job name except `yaf.jobs.pending`. Log events: `JobRunnerStarted` (5014), `JobFailed` (5015), `JobParked` (5016), `JobRunnerFailed` (5017). The readiness check `yaf.jobs` reports degraded while a job is parked or the oldest due job has waited longer than `Jobs:LagThreshold`. Every name is in the [telemetry reference](../reference/telemetry-reference.md).
+**Telemetry.** Each attempt is the span `yaf.job {JobName}` with attribute `yaf.job.attempt`, linked to the trace that scheduled it. The metrics are the gauges `yaf.jobs.pending` and `yaf.jobs.lag` (the oldest due job's wait), each by queue only, and the histogram `yaf.jobs.duration` and the counters `yaf.jobs.failed` and `yaf.jobs.parked`, each by queue and job name. Log events: `JobRunnerStarted` (5014), `JobFailed` (5015), `JobParked` (5016), `JobRunnerFailed` (5017). The readiness check `yaf.jobs` reports degraded while a job is parked or the oldest due job has waited longer than `Jobs:LagThreshold`. Every name is in the [telemetry reference](../reference/telemetry-reference.md).
 
 ## Rules
 
