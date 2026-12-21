@@ -70,7 +70,7 @@ New dependency: no / yes — agreed with the human owner on yyyy-MM-dd.
 ## Verification commands
 
     dotnet build YAF.slnx -c Release
-    dotnet test YAF.slnx
+    dotnet test --solution YAF.slnx --max-parallel-test-modules 1
 
 <!-- Add the specific commands that prove the whole change: a filtered test run, the docs build, a pending-model-changes check, package validation. State the expected result of each. -->
 
@@ -82,7 +82,7 @@ New dependency: no / yes — agreed with the human owner on yyyy-MM-dd.
     {"text":"<exit criterion, as the build plan states it> (Exit 1)","checks":["V2","E1"]}
   ],
   "checks": [
-    {"id":"V2","title":"restore, build and all tests","run":"dotnet restore YAF.slnx && dotnet build YAF.slnx -c Release --no-restore && dotnet test --solution YAF.slnx -c Release --no-build","expect":0},
+    {"id":"V2","title":"restore, build and all tests","run":"dotnet restore YAF.slnx && dotnet build YAF.slnx -c Release --no-restore && dotnet test --solution YAF.slnx -c Release --no-build --max-parallel-test-modules 1","expect":0},
     {"id":"E1","title":"exit test <Name>Tests","run":"dotnet test --solution YAF.slnx -c Release --no-build --filter-query \"/*/*/<Name>Tests/*\"","expect":0}
   ]
 }

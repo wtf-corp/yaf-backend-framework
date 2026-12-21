@@ -131,7 +131,7 @@ Changes under `src/Http/Authentication`, `src/Infrastructure/Cryptography`, `.gi
 ## Verify
 
 - `dotnet build YAF.slnx` (analyzers, banned APIs).
-- `dotnet test --solution YAF.slnx` including `tests/Architecture.Tests` and the security test pack (in `YAF.Testing.Integration`, with `AsyncIdentity` for a service that consumes messages) against the affected API.
+- `dotnet test --solution YAF.slnx --max-parallel-test-modules 1` including `tests/Architecture.Tests` and the security test pack (in `YAF.Testing.Integration`, with `AsyncIdentity` for a service that consumes messages) against the affected API.
 - `dotnet run --project <Api> -- --yaf-check` with the shipped configuration.
 - `gitleaks` clean; `dotnet restore YAF.slnx` succeeds with no NuGet audit finding; dependency review passes on the pull request (ADR-0032).
 - New controls carry `[Control("S<n>")]`-tagged tests so `docs/compliance/controls.md` has no empty row.

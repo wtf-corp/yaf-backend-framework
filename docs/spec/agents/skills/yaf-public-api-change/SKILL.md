@@ -119,7 +119,7 @@ Set it to the aggregate id, or set Messaging:AllowUnordered=true to keep the pre
 ```bash
 dotnet build YAF.slnx -c Release                 # CS1591, RS0016/RS0017, analyzers
 dotnet pack YAF.slnx -c Release                  # package validation against the baseline
-dotnet test --solution YAF.slnx
+dotnet test --solution YAF.slnx --max-parallel-test-modules 1
 dotnet test --project tests/Templates.Tests      # when setup or templates changed
 dotnet docfx metadata docs/docfx.json && dotnet docfx build docs/docfx.json --warningsAsErrors
 ```

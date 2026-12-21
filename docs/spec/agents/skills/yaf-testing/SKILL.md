@@ -146,7 +146,7 @@ Approval flow: run → test fails and writes `x.received.txt` → read the `+`/`
 
 ```bash
 dotnet build YAF.slnx
-dotnet test --solution YAF.slnx                         # default category: no Docker needed
+dotnet test --solution YAF.slnx --max-parallel-test-modules 1   # the full run: needs Docker, one project at a time
 dotnet test --project tests/<Package>.Tests             # one project
 dotnet test --project samples/conference/tests/Catalog/Api.IntegrationTests   # Docker
 ```
