@@ -39,19 +39,23 @@ public sealed class SampleArchitectureTests
     }
 
     // Read from the declared dependencies: the compiled assembly names another one only once it uses one of its types.
-    [Fact]
-    public void Contracts_ReferenceOnlyYafCore()
+    [Theory]
+    [InlineData("Conference.Contracts.Catalog")]
+    [InlineData("Conference.Contracts.Registrations")]
+    public void Contracts_ReferenceOnlyYafCore(string project)
     {
-        var dependencies = DeclaredDependencies("Conference.Contracts.Catalog");
+        var dependencies = DeclaredDependencies(project);
 
         dependencies.Should().Equal("YAF.Core");
     }
 
     // A framework reference, such as ASP.NET Core's, is no declared dependency, so the assemblies the compiled contracts use are read too.
-    [Fact]
-    public void Contracts_UseOnlyYafCoreAndSystemAssemblies()
+    [Theory]
+    [InlineData("Conference.Contracts.Catalog")]
+    [InlineData("Conference.Contracts.Registrations")]
+    public void Contracts_UseOnlyYafCoreAndSystemAssemblies(string project)
     {
-        var references = ReflectionAssembly.Load("Conference.Contracts.Catalog").GetReferencedAssemblies().Select(name => name.Name!);
+        var references = ReflectionAssembly.Load(project).GetReferencedAssemblies().Select(name => name.Name!);
 
         references.Should().Contain("YAF.Core").And.OnlyContain(name => name == "YAF.Core" || name.StartsWith("System.", StringComparison.Ordinal));
     }
