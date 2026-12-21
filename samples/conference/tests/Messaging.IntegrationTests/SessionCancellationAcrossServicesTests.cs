@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
+using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Samples.Conference.Catalog.Infrastructure.Persistence;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
@@ -68,9 +69,11 @@ public sealed class SessionCancellationAcrossServicesTests : IClassFixture<YafRa
         await _flow.WaitForAsync(late, $"Rejected {NotOpen}", _ct).ConfigureAwait(true);
     }
 
-    // Catalog publishes V1 as it does V2, and nothing parks it; Registrations' inbox holds one cancellation, V2's, under its consumer, and
-    // neither a row with V1's message id nor a dead letter. On RabbitMq the broker routes what Registrations is bound to and keeps the message
-    // ids; on InMemory the harness carries V2 only, in an envelope of its own.
+    // Catalog publishes V1 as it does V2, and nothing parks it; Registrations' inbox holds one cancellation, V2's, under its consumer, and no
+    // row with V1's message id. Registrations' host refused no message: its yaf.messaging.dead_lettered, which counts what the runtime refuses
+    // (a malformed message, or one a handler calls poison), counted nothing; a message the transport gives up after its retries is not in it.
+    // On RabbitMq the broker routes what Registrations is bound to and keeps the message ids; on InMemory the harness carries V2 only, in an
+    // envelope of its own.
     [Fact]
     public async Task V1OfTheCancellation_HasNoConsumerAndHarmsNothingAsync()
     {
@@ -97,7 +100,7 @@ public sealed class SessionCancellationAcrossServicesTests : IClassFixture<YafRa
             .ConfigureAwait(true)).Should().Equal("registrations.session-cancellation");
         (await RegistrationsAsync<string>($"SELECT consumer AS \"Value\" FROM yaf_inbox WHERE message_id = {v1}").ConfigureAwait(true))
             .Should().BeEmpty();
-        (await RegistrationsAsync<string>($"SELECT type AS \"Value\" FROM yaf_inbox_dead").ConfigureAwait(true)).Should().BeEmpty();
+        _services.Registrations.Metrics.GetMeasurements<long>(TelemetryCatalog.MessagingDeadLetteredMetric).Should().BeEmpty();
     }
 
     // The values the query returns, as the test's tenant reads them in Catalog's database.
