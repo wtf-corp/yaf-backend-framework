@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
+using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
+using YAF.Core.Results;
 using YAF.Samples.Conference.Registrations.Application.Attendees.RegisterAttendee;
 using YAF.Samples.Conference.Registrations.Application.Authorization;
 using YAF.Samples.Conference.Registrations.Application.Registrations;
@@ -53,6 +56,37 @@ public sealed class SubmitRegistrationTests
         response.Headers.Location.Should().Be(new Uri($"{Path}/{id}", UriKind.Relative));
         var stored = await FindAsync(id).ConfigureAwait(true);
         stored.Should().BeEquivalentTo(new { Id = id, AttendeeId = attendee, SessionId = session, Status = RegistrationStatus.Pending, Reason = (string?)null });
+    }
+
+    // Submitting only asks whether the attendee exists, so it decrypts none of its data: protected columns that do not decrypt, written with
+    // SQL, do not stop the registration.
+    [Fact]
+    public async Task Post_ForAnAttendeeWhoseDataDoesNotDecrypt_CreatesAPendingRegistrationAsync()
+    {
+        var attendee = await RegisterAttendeeAsync(_tenant).ConfigureAwait(true);
+        var session = await StoreSessionAsync(_tenant).ConfigureAwait(true);
+        await _app.SeedAsync(_tenant, Principal.User(UserId.New()), services => services.GetRequiredService<IUnitOfWork>().ExecuteAsync(
+            async ct =>
+            {
+                await services.GetRequiredService<RegistrationsDbContext>().Database.ExecuteSqlAsync(
+                    $"""
+                    UPDATE attendees SET email_protected = 'yaf1:s.not-a-ciphertext', given_name_protected = 'yaf1:s.not-a-ciphertext',
+                        dietary_note_protected = 'yaf1:s.not-a-ciphertext'
+                    WHERE id = {attendee.Value}
+                    """, ct).ConfigureAwait(true);
+                return Result.Success();
+            },
+            _ct).AsTask()).ConfigureAwait(true);
+        using var client = _app.CreateClient().As(_attendee, _tenant);
+
+        using var response = await client.PostAsJsonAsync(Path, new { attendeeId = attendee.Value, sessionId = session.Value }, _ct)
+            .ConfigureAwait(true);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(_ct).ConfigureAwait(true), cancellationToken: _ct)
+            .ConfigureAwait(true);
+        var stored = await FindAsync(RegistrationId.From(body.RootElement.GetProperty("id").GetGuid())).ConfigureAwait(true);
+        stored.Should().BeEquivalentTo(new { AttendeeId = attendee, SessionId = session, Status = RegistrationStatus.Pending });
     }
 
     [Fact]

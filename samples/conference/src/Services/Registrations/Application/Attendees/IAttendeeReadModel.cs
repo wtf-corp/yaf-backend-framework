@@ -11,6 +11,12 @@ namespace YAF.Samples.Conference.Registrations.Application.Attendees;
 /// </summary>
 public interface IAttendeeReadModel
 {
+    /// <summary>Tells whether an attendee with the id is visible to the caller, without reading, and so without decrypting, its data.</summary>
+    /// <param name="id">The attendee's id.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns><see langword="true"/> when the attendee is visible to the caller; an attendee of another tenant is not.</returns>
+    ValueTask<bool> ExistsAsync(AttendeeId id, CancellationToken ct);
+
     /// <summary>Reads one attendee, with its protected members in clear.</summary>
     /// <param name="id">The attendee's id.</param>
     /// <param name="ct">Cancels the operation.</param>
