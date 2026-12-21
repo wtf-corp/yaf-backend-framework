@@ -27,11 +27,15 @@ public interface IRegistrationRepository
     ValueTask UpdateAsync(Registration aggregate, CancellationToken ct);
 
     /// <summary>
-    /// Lists the ids of the open registrations of a session, those still <see cref="RegistrationStatus.Pending"/> or
-    /// <see cref="RegistrationStatus.Confirmed"/>, for the fan-out that cancels them when the session is cancelled.
+    /// Lists one page of the ids of the open registrations of a session, those still <see cref="RegistrationStatus.Pending"/> or
+    /// <see cref="RegistrationStatus.Confirmed"/>, for the fan-out that cancels them when the session is cancelled. A page holds the ids
+    /// after <paramref name="after"/>, in order, so the next page starts after the last id of this one.
     /// </summary>
     /// <param name="sessionId">The session's id.</param>
+    /// <param name="after">The last id of the page before, or <see langword="null"/> for the first page.</param>
+    /// <param name="limit">The most ids the page holds.</param>
     /// <param name="ct">Cancels the operation.</param>
-    /// <returns>The ids, ordered; empty when the session has no open registration visible to the caller.</returns>
-    ValueTask<IReadOnlyList<RegistrationId>> ListOpenOfSessionAsync(SessionId sessionId, CancellationToken ct);
+    /// <returns>The ids, ordered; fewer than <paramref name="limit"/> on the last page, and empty when there are no more open registrations
+    /// visible to the caller.</returns>
+    ValueTask<IReadOnlyList<RegistrationId>> ListOpenOfSessionAsync(SessionId sessionId, RegistrationId? after, int limit, CancellationToken ct);
 }
