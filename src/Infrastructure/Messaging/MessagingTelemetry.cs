@@ -45,22 +45,29 @@ internal sealed class MessagingTelemetry
         _time = time;
         _context = new("context", context);
         var meter = Meter(meterFactory);
-        meter.CreateObservableGauge(TelemetryCatalog.OutboxPendingMetric, Pending, description: "Outbox rows not yet published.");
-        meter.CreateObservableGauge(TelemetryCatalog.OutboxLagMetric, Lag, unit: "s", description: "Age of the oldest unpublished outbox row.");
+        lock (meter)
+        {
+            meter.CreateObservableGauge(TelemetryCatalog.OutboxPendingMetric, Pending, description: "Outbox rows not yet published.");
+            meter.CreateObservableGauge(TelemetryCatalog.OutboxLagMetric, Lag, unit: "s", description: "Age of the oldest unpublished outbox row.");
+        }
     }
 
     // The consumer runtime's. The meter is the factory's, which owns it, gives every instance the same one and disposes it with the host.
+    // Each constructor creates its instruments under a lock on that meter: two built at once could each publish one (research 0035 §1).
     public MessagingTelemetry(IMeterFactory meterFactory)
     {
         var meter = Meter(meterFactory);
-        _published = meter.CreateCounter<long>(TelemetryCatalog.OutboxPublishedMetric, description: "Integration events published from the outbox.");
-        _failed = meter.CreateCounter<long>(TelemetryCatalog.OutboxFailedMetric, description: "Failed attempts to publish an outbox row.");
-        _parked = meter.CreateCounter<long>(TelemetryCatalog.OutboxParkedMetric, description: "Outbox rows parked after their last attempt.");
-        _duplicates = meter.CreateCounter<long>(TelemetryCatalog.InboxDuplicatesMetric, description: "Deliveries a handler had handled already.");
-        _duration = meter.CreateHistogram<double>(
-            TelemetryCatalog.MessagingProcessDurationMetric, unit: "s", description: "Time a handler took with a delivered message.");
-        _ignored = meter.CreateCounter<long>(TelemetryCatalog.MessagingIgnoredMetric, description: "Messages acknowledged without a handler.");
-        _deadLettered = meter.CreateCounter<long>(TelemetryCatalog.MessagingDeadLetteredMetric, description: "Messages the consumer dead-lettered.");
+        lock (meter)
+        {
+            _published = meter.CreateCounter<long>(TelemetryCatalog.OutboxPublishedMetric, description: "Integration events published from the outbox.");
+            _failed = meter.CreateCounter<long>(TelemetryCatalog.OutboxFailedMetric, description: "Failed attempts to publish an outbox row.");
+            _parked = meter.CreateCounter<long>(TelemetryCatalog.OutboxParkedMetric, description: "Outbox rows parked after their last attempt.");
+            _duplicates = meter.CreateCounter<long>(TelemetryCatalog.InboxDuplicatesMetric, description: "Deliveries a handler had handled already.");
+            _duration = meter.CreateHistogram<double>(
+                TelemetryCatalog.MessagingProcessDurationMetric, unit: "s", description: "Time a handler took with a delivered message.");
+            _ignored = meter.CreateCounter<long>(TelemetryCatalog.MessagingIgnoredMetric, description: "Messages acknowledged without a handler.");
+            _deadLettered = meter.CreateCounter<long>(TelemetryCatalog.MessagingDeadLetteredMetric, description: "Messages the consumer dead-lettered.");
+        }
     }
 
     // Starts send {topic} for one row; null when nobody listens. The link is the envelope's traceparent and yaf.correlation_id its
