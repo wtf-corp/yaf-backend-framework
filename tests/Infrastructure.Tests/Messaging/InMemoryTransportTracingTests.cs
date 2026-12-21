@@ -168,7 +168,7 @@ public sealed class InMemoryTransportTracingTests : IDisposable
     // Handles a message in its process span, as the consumer runtime does.
     private MessageHandler Record(Func<IncomingMessage, Settlement>? settle = null) => (message, _) =>
     {
-        using var span = MessagingTelemetry.StartProcess(message, Queue, "inmemory")!;
+        using var span = MessagingTelemetry.StartProcess(message, Queue, "inmemory", new YafActivity(new ErasingRedactorProvider()))!;
         var links = span.Links.Select(link => $"00-{link.Context.TraceId}-{link.Context.SpanId}-0{(int)link.Context.TraceFlags};{link.Context.TraceState}");
         _handled.Enqueue(new Handling(span.ParentId, string.Join('|', links), s_caller.Value));
         return ValueTask.FromResult(settle?.Invoke(message) ?? Settlement.Ack);

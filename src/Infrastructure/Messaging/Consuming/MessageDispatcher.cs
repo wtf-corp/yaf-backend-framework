@@ -24,9 +24,9 @@ namespace YAF.Infrastructure.Messaging.Consuming;
 // succeeded or was a duplicate; otherwise Retry, until the transport's delivery limit dead-letters it. A handler's exception is logged here
 // once, by type (log 5011; 04 §3, amendment of 2026-11-28), and asks for retry. DeadLetterFallback keeps the dead letters of a transport
 // without DeadLetter, there also at Inbox:MaxDeliveries (06 §6).
-// Each message is a span process {queue} linked to the producer's context (12 §4); each handler's run is timed by consumer and outcome, and
-// duplicates, ignored and dead-lettered messages are counted (12 §5). Log 5011 is written in the handler's log scope: the system principal
-// and the initiator, whose user id the redactor pseudonymises (12 §2 rule 6).
+// Each message is a span process {queue} linked to the producer's context, with the envelope's correlation id through YafActivity (12 §1,
+// §4); each handler's run is timed by consumer and outcome, and duplicates, ignored and dead-lettered messages are counted (12 §5). Log 5011
+// is written in the handler's log scope: the system principal and the initiator, whose user id the redactor pseudonymises (12 §2 rule 6).
 internal sealed partial class MessageDispatcher(
     IServiceProvider services,
     IntegrationEventRegistry registry,
@@ -36,7 +36,8 @@ internal sealed partial class MessageDispatcher(
     ILoggerFactory loggerFactory,
     IMeterFactory meterFactory,
     IMessageTransport transport,
-    IRedactorProvider redactors)
+    IRedactorProvider redactors,
+    YafActivity yafActivity)
 {
     private const string NoHandler = "The type has no handler in this service.";
     private const string MaxDeliveries = "Inbox:MaxDeliveries";
@@ -49,7 +50,7 @@ internal sealed partial class MessageDispatcher(
     public async ValueTask<Settlement> HandleAsync(IncomingMessage message, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(message);
-        using var activity = MessagingTelemetry.StartProcess(message, _queue, transport.Name);
+        using var activity = MessagingTelemetry.StartProcess(message, _queue, transport.Name, yafActivity);
         var verdict = _gate.Check(message.Body.Span);
         if (verdict.Reason is { } reason)
         {
