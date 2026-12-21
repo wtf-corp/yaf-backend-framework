@@ -26,9 +26,10 @@ using YAF.Testing;
 namespace Infrastructure.Tests.Messaging;
 
 // 12 §4 (row "Message processing": span process {queue}, consumer, linked to the producer's context from the envelope, with the delivery
-// count), §5 (yaf.messaging.process.duration by consumer and outcome; yaf.inbox.duplicates by consumer; yaf.messaging.ignored and
+// count and the envelope's correlation id), §1 and §3 (yaf.correlation_id through the redaction policy), §5
+// (yaf.messaging.process.duration by consumer and outcome; yaf.inbox.duplicates by consumer; yaf.messaging.ignored and
 // yaf.messaging.dead_lettered by type and reason), §2 rule 6 and §9 items 1 and 3 (the consumer's log scope: the system principal and the
-// pseudonymised initiator, no clear user id in any record); 06 §4 step 3, §8 envelope 2; research §2; plan 0027, T23.
+// pseudonymised initiator, no clear user id in any record); 06 §4 step 3, §8 envelope 2; research §2; plan 0027, T23; plan 0035, T6.
 public sealed class ConsumerTelemetryTests : IDisposable
 {
     private const string Queue = "conference.registrations";
@@ -40,6 +41,7 @@ public sealed class ConsumerTelemetryTests : IDisposable
     private static readonly CorrelationId s_correlation = CorrelationId.From(Guid.Parse("0193b2c4-2323-7000-8000-000000000001"));
 
     private readonly SpanCapture _spans = new();
+    private IRedactorProvider _redactors = new PseudonymisingRedactorProvider();
     private IHost? _host;
 
     public void Dispose()
@@ -79,7 +81,46 @@ public sealed class ConsumerTelemetryTests : IDisposable
             ["messaging.destination.subscription.name"] = Queue,
             ["messaging.message.id"] = Id(2).ToString(),
             ["yaf.messaging.delivery_count"] = 3,
+            ["yaf.correlation_id"] = s_correlation.ToString(),
         });
+    }
+
+    // 12 §1: the correlation id the envelope carries is an attribute of the span, as on the relay's send {topic}.
+    [Fact]
+    public async Task Span_CarriesTheCorrelationIdOfTheEnvelope()
+    {
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(18, "Hall A").ConfigureAwait(true);
+
+        _spans.Of(Id(18)).Should().ContainSingle().Which.GetTagItem("yaf.correlation_id").Should().Be(s_correlation.ToString());
+    }
+
+    // 12 §1, §3: the correlation id is Internal and is set through YafActivity, so a host's redactor for Internal applies to it.
+    [Fact]
+    public async Task Span_CorrelationIdPassesTheRedactionPolicy()
+    {
+        _redactors = new PrefixingInternalRedactorProvider();
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(19, "Hall A").ConfigureAwait(true);
+
+        _spans.Of(Id(19)).Should().ContainSingle().Which.GetTagItem("yaf.correlation_id").Should().Be($"redacted:{s_correlation}");
+    }
+
+    // As an envelope without a valid traceparent gets no link, one without a valid yafcorrelation gets no correlation id.
+    [Fact]
+    public async Task EnvelopeWithoutAValidCorrelationId_HasNoCorrelationTag()
+    {
+        await StartAsync().ConfigureAwait(true);
+        var body = Encoding.UTF8.GetString(Body(20, "Hall A"));
+        body.Should().Contain(s_correlation.ToString());
+
+        var invalid = body.Replace(s_correlation.ToString(), "not-a-correlation-id", StringComparison.Ordinal);
+
+        await Transport.DeliverAsync(Raw(20, SeatReleased, invalid), Ct).ConfigureAwait(true);
+
+        _spans.Of(Id(20)).Should().ContainSingle().Which.TagObjects.Select(tag => tag.Key).Should().NotContain("yaf.correlation_id");
     }
 
     [Fact]
@@ -261,7 +302,7 @@ public sealed class ConsumerTelemetryTests : IDisposable
             KeyValuePair.Create("Messaging:Transport", (string?)CapturingTransport.Key),
         ]);
         builder.Logging.AddFakeLogging();
-        builder.Services.AddSingleton<IRedactorProvider>(new PseudonymisingRedactorProvider());
+        builder.Services.AddSingleton(_redactors);
         builder.Services.AddYafApplication(_ => { });
         builder.Services.AddSingleton(new HandlerRuns()).AddSingleton<FakeUnitOfWork>()
             .AddSingleton(provider => new InMemoryInboxStore(provider.GetRequiredService<FakeUnitOfWork>()))
@@ -330,6 +371,27 @@ public sealed class ConsumerTelemetryTests : IDisposable
 
         public Redactor GetRedactor(DataClassificationSet classifications) =>
             s_personal.Equals(classifications) ? new PseudonymisingRedactor() : NullRedactor.Instance;
+    }
+
+    // Prefixes Internal values with "redacted:"; leaves every other value as it is.
+    private sealed class PrefixingInternalRedactorProvider : IRedactorProvider
+    {
+        private static readonly DataClassificationSet s_internal = new(YafTaxonomy.Internal);
+
+        public Redactor GetRedactor(DataClassificationSet classifications) =>
+            s_internal.Equals(classifications) ? new PrefixingRedactor() : NullRedactor.Instance;
+    }
+
+    private sealed class PrefixingRedactor : Redactor
+    {
+        public override int GetRedactedLength(ReadOnlySpan<char> input) => $"redacted:{input}".Length;
+
+        public override int Redact(ReadOnlySpan<char> source, Span<char> destination)
+        {
+            var redacted = $"redacted:{source}";
+            redacted.AsSpan().CopyTo(destination);
+            return redacted.Length;
+        }
     }
 
     private sealed class PseudonymisingRedactor : Redactor
