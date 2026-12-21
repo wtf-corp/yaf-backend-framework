@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { parseExitChecks, exitCheck, exitComment } from '../exit-check.mjs';
 import { planFlags } from '../plan.mjs';
 
@@ -99,6 +102,39 @@ test('exitCheck_FailingCommand_RecordsExitTimeAndTail', () => {
   assert.match(comment, /line 11\nline 12/);
   assert.doesNotMatch(comment, /line 10\n/);
   assert.match(comment, /line 50/);
+});
+
+test('exitCheck_FailingCommand_KeepsItsWholeOutputInAFile', () => {
+  const output = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
+  const checks = [{ id: 'E1', title: 'session tests', run: 'dotnet test x' }, { id: 'E2', run: 'slow' }, { id: 'E3', run: 'fine' }];
+  const f = fakes({ issues: [epic], text: planText(checks), exits: { 'dotnet test x': { status: 3, output }, slow: { status: -1, output: 'started\n', timedOut: true } } });
+  assert.equal(exitCheck([planFile, '--dry-run'], f.deps), 1);
+  const printed = f.printed.join('\n');
+  const files = [...printed.matchAll(/^full output of (E\d): (.+)$/gm)].map((m) => ({ id: m[1], file: m[2] }));
+  try {
+    assert.deepEqual(files.map((x) => x.id), ['E1', 'E2']);
+    const dir = path.dirname(files[0].file);
+    assert.equal(path.dirname(dir), tmpdir());
+    assert.equal(path.dirname(files[1].file), dir);
+    assert.deepEqual(readdirSync(dir).sort(), files.map((x) => path.basename(x.file)).sort());
+    assert.equal(readFileSync(files[0].file, 'utf8'), output);
+    assert.equal(readFileSync(files[1].file, 'utf8'), 'started\n');
+    const comment = f.printed.find((s) => s.startsWith('<!-- factory:exit-check'));
+    for (const { file } of files) assert.ok(comment.includes(`\`${path.basename(file)}\``), path.basename(file));
+    assert.ok(!comment.includes(dir), 'the comment holds no full path');
+  } finally {
+    if (files.length) rmSync(path.dirname(files[0].file), { recursive: true, force: true });
+  }
+
+  const tmp = mkdtempSync(path.join(tmpdir(), 'exit-check-test-'));
+  try {
+    const passing = fakes({ issues: [epic] });
+    assert.equal(exitCheck([planFile, '--dry-run'], { ...passing.deps, tmp }), 0);
+    assert.deepEqual(readdirSync(tmp), []);
+    assert.doesNotMatch(passing.printed.join('\n'), /full output of/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('exitCheck_LongOutputs_CommentStaysUnder60000Characters', () => {
