@@ -27,17 +27,26 @@ internal static class ConsumerContext
         ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
         ArgumentNullException.ThrowIfNull(handlerType);
         ArgumentNullException.ThrowIfNull(work);
-        var scope = services.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
+
+        // The execution context, and with it the log scope, ends after the DI scope, also when the DI scope throws as it disposes, so the
+        // records its services write as they are disposed carry the envelope's scope (12 §1, §9 item 1), as JobExecution.RunInScopeAsync does.
+        IDisposable? context = null;
+        try
         {
-            var provider = scope.ServiceProvider;
-            var seed = new ExecutionContextSeed(
-                envelope.TenantId, Principal.System($"consumer:{consumer}"), envelope.Initiator, envelope.CorrelationId, Origin);
-            using (provider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed))
+            var scope = services.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
             {
+                var provider = scope.ServiceProvider;
+                var seed = new ExecutionContextSeed(
+                    envelope.TenantId, Principal.System($"consumer:{consumer}"), envelope.Initiator, envelope.CorrelationId, Origin);
+                context = provider.GetRequiredService<IExecutionContextScopeFactory>().Begin(seed);
                 return await provider.GetRequiredService<EntryPointPipeline>()
                     .RunAsync(envelope.Data, handlerType, token => work(provider, token), ct).ConfigureAwait(false);
             }
+        }
+        finally
+        {
+            context?.Dispose();
         }
     }
 }

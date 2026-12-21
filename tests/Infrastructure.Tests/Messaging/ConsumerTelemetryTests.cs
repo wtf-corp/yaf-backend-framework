@@ -43,6 +43,7 @@ public sealed class ConsumerTelemetryTests : IDisposable
     private readonly SpanCapture _spans = new();
     private IRedactorProvider _redactors = new PseudonymisingRedactorProvider();
     private IHost? _host;
+    private Action<IServiceCollection>? _configure;
 
     public void Dispose()
     {
@@ -249,6 +250,24 @@ public sealed class ConsumerTelemetryTests : IDisposable
             .NotContain(value => value!.Contains(s_user.ToString(), StringComparison.Ordinal));
     }
 
+    // 12 §1, §9 item 1: a record a scoped service writes as the handler's DI scope is disposed, such as a DbContext's, still carries the
+    // envelope's correlation id: the execution context ends after the DI scope.
+    [Fact]
+    public async Task RecordWrittenWhileTheScopeDisposes_HoldsTheCorrelationScope()
+    {
+        _configure = services => services.AddScoped(provider => new LogsWhenDisposed(provider.GetRequiredService<ILogger<LogsWhenDisposed>>()))
+            .AddScoped(provider => new WatchSeat(
+                Touch(provider.GetRequiredService<LogsWhenDisposed>(), provider.GetRequiredService<HandlerRuns>()),
+                provider.GetRequiredService<IExecutionContextAccessor>()));
+        await StartAsync().ConfigureAwait(true);
+
+        await DeliverAsync(21, "Hall A").ConfigureAwait(true);
+
+        var record = Logs.GetSnapshot().Should().ContainSingle(record => record.Id.Id == LogsWhenDisposed.EventId).Subject;
+        record.Scopes.OfType<IReadOnlyList<KeyValuePair<string, object?>>>().SelectMany(scope => scope).Should()
+            .Contain(KeyValuePair.Create("yaf.correlation_id", (object?)s_correlation.ToString()));
+    }
+
     [Fact]
     public async Task EnvelopeWithoutTraceparent_HasNoLink()
     {
@@ -260,6 +279,8 @@ public sealed class ConsumerTelemetryTests : IDisposable
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static HandlerRuns Touch(LogsWhenDisposed _, HandlerRuns runs) => runs;
 
     private CapturingTransport Transport => _host!.Services.GetRequiredKeyedService<CapturingTransport>(CapturingTransport.Key);
 
@@ -314,6 +335,7 @@ public sealed class ConsumerTelemetryTests : IDisposable
         builder.Services.AddKeyedSingleton(CapturingTransport.Key, new CapturingTransport())
             .AddKeyedSingleton<IMessageTransport>(CapturingTransport.Key, (provider, key) => provider.GetRequiredKeyedService<CapturingTransport>(key));
         builder.AddYafMessaging(messaging => messaging.AddHandlersFrom<ConsumerHost>().UseTransportFromConfiguration());
+        _configure?.Invoke(builder.Services);
         _host = builder.Build();
         await _host.StartAsync(Ct).ConfigureAwait(false);
     }
@@ -363,6 +385,21 @@ public sealed class ConsumerTelemetryTests : IDisposable
         }
 
         public void Dispose() => _listener.Dispose();
+    }
+
+    // A scoped service that writes one record as its DI scope disposes it, as a DbContext and its connection do.
+    private sealed class LogsWhenDisposed(ILogger<LogsWhenDisposed> logger) : IAsyncDisposable
+    {
+        public const int EventId = 9101;
+
+        private static readonly Action<ILogger, Exception?> s_disposed =
+            LoggerMessage.Define(LogLevel.Information, new EventId(EventId, "Disposed"), "The scoped service was disposed.");
+
+        public ValueTask DisposeAsync()
+        {
+            s_disposed(logger, null);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class PseudonymisingRedactorProvider : IRedactorProvider
