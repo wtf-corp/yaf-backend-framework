@@ -16,8 +16,13 @@ public sealed partial class Session
         /// <summary>The capacity is below one: code <c>catalog.session.capacity_out_of_range</c>.</summary>
         public static readonly ErrorDescriptor CapacityOutOfRange = Error.Validation("A session needs room for at least one attendee.");
 
-        /// <summary>The session is not a draft, so it cannot be published: code <c>catalog.session.already_published</c>.</summary>
+        /// <summary>The session is published, so it cannot be published again: code <c>catalog.session.already_published</c>.</summary>
         public static readonly ErrorDescriptor AlreadyPublished = Error.Conflict("The session is already published.");
+
+        /// <summary>
+        /// The session is cancelled or closed, so it cannot be published: code <c>catalog.session.not_publishable</c>.
+        /// </summary>
+        public static readonly ErrorDescriptor NotPublishable = Error.Conflict("Only a draft session can be published.");
 
         /// <summary>The session has a speaker with the same email address: code <c>catalog.session.speaker_duplicate</c>.</summary>
         public static readonly ErrorDescriptor SpeakerDuplicate = Error.Conflict("The session already has a speaker with this email address.");
@@ -37,7 +42,7 @@ public sealed partial class Session
         public static readonly ErrorDescriptor SeatLimitExceeded = Error.Conflict("The session has no seat left.");
 
         /// <summary>
-        /// The session is not published, so it cannot be cancelled: a draft, or a session already cancelled. Code
+        /// The session is not published, so it cannot be cancelled: a draft, or a session already cancelled or closed. Code
         /// <c>catalog.session.not_cancellable</c>.
         /// </summary>
         public static readonly ErrorDescriptor NotCancellable = Error.Conflict("Only a published session can be cancelled.");

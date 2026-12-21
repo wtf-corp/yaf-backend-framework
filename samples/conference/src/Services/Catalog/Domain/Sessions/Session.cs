@@ -66,12 +66,20 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
     }
 
     /// <summary>Publishes a draft session and raises <see cref="SessionPublished"/>.</summary>
-    /// <returns>Success, or the error <see cref="Errors.AlreadyPublished"/> when the session is not a draft.</returns>
+    /// <returns>
+    /// Success, or the error <see cref="Errors.AlreadyPublished"/> when the session is published, or <see cref="Errors.NotPublishable"/>
+    /// when it is cancelled or closed.
+    /// </returns>
     public Result Publish()
     {
-        if (Status != SessionStatus.Draft)
+        if (Status == SessionStatus.Published)
         {
             return Errors.AlreadyPublished;
+        }
+
+        if (Status != SessionStatus.Draft)
+        {
+            return Errors.NotPublishable;
         }
 
         Status = SessionStatus.Published;
@@ -79,8 +87,13 @@ public sealed partial class Session : AggregateRoot<SessionId, Session, Session.
         return Result.Success();
     }
 
-    /// <summary>Cancels a published session and raises <see cref="SessionCancelled"/>. The seats it holds stay until they are released.</summary>
-    /// <returns>Success, or the error <see cref="Errors.NotCancellable"/> when the session is a draft or is already cancelled.</returns>
+    /// <summary>
+    /// Cancels a published session and raises <see cref="SessionCancelled"/>. The session keeps the seats it holds: they stay reserved, and
+    /// since a cancelled session takes no registrations, they have no effect.
+    /// </summary>
+    /// <returns>
+    /// Success, or the error <see cref="Errors.NotCancellable"/> when the session is a draft, is already cancelled or is closed.
+    /// </returns>
     public Result Cancel()
     {
         if (Status != SessionStatus.Published)
