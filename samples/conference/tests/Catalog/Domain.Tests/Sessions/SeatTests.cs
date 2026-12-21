@@ -28,6 +28,14 @@ public sealed class SeatTests
     }
 
     [Fact]
+    public void Create_ForADefaultRegistration_Throws()
+    {
+        var act = () => Seat.Create(SeatId.New(), default);
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void Restore_FromAMemento_GivesTheSameSeat()
     {
         var seat = Seat.Create(SeatId.New(), RegistrationId.New());

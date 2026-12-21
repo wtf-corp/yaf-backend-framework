@@ -18,8 +18,13 @@ public sealed partial class Seat : Entity<SeatId, Seat, Seat.IMemento>, IOrigina
     /// <param name="id">The new seat's id, from <see cref="SeatId.New"/>.</param>
     /// <param name="registrationId">The id of the registration the seat is reserved for.</param>
     /// <returns>The seat.</returns>
-    /// <exception cref="ArgumentException"><paramref name="id"/> is the default of its type.</exception>
-    public static Seat Create(SeatId id, RegistrationId registrationId) => new(id) { RegistrationId = registrationId };
+    /// <exception cref="ArgumentException"><paramref name="id"/> or <paramref name="registrationId"/> is the default of its type.</exception>
+    public static Seat Create(SeatId id, RegistrationId registrationId)
+    {
+        Guard.NotDefault(registrationId);
+
+        return new(id) { RegistrationId = registrationId };
+    }
 
     /// <summary>Restores a seat from its stored state, without checking it.</summary>
     /// <param name="memento">The stored state.</param>
