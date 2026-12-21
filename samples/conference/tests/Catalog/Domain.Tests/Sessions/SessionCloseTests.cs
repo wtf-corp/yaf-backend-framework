@@ -91,6 +91,18 @@ public sealed class SessionCloseTests
     }
 
     [Fact]
+    public void Publish_Closed_FailsWithNotPublishable()
+    {
+        var session = Published(scheduled: true);
+        session.Close(s_end).ShouldSucceed();
+
+        var result = session.Publish();
+
+        result.ShouldFailWith(Session.Errors.NotPublishable);
+        session.Status.Should().Be(SessionStatus.Closed);
+    }
+
+    [Fact]
     public void ReserveSeat_OnAClosedSession_FailsWithNotOpen()
     {
         var session = Published(scheduled: true);

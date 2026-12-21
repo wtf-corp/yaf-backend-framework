@@ -13,6 +13,7 @@ catalog.session.not_cancellable | Conflict | Only a published session can be can
 catalog.session.not_finished | Conflict | Only a published session that has ended can be closed.
 catalog.session.not_found | NotFound | The session was not found.
 catalog.session.not_open | Conflict | The session is not open for registration.
+catalog.session.not_publishable | Conflict | Only a draft session can be published.
 catalog.session.seat_limit_exceeded | Conflict | The session has no seat left.
 catalog.session.speaker_duplicate | Conflict | The session already has a speaker with this email address.
 catalog.session.speaker_limit_exceeded | Conflict | The session has as many speakers as its format takes.

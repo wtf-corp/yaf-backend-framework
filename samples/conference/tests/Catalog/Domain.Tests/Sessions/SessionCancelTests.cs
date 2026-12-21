@@ -68,14 +68,14 @@ public sealed class SessionCancelTests
     }
 
     [Fact]
-    public void Publish_Cancelled_FailsWithAlreadyPublished()
+    public void Publish_Cancelled_FailsWithNotPublishable()
     {
         var session = Published();
         session.Cancel().ShouldSucceed();
 
         var result = session.Publish();
 
-        result.ShouldFailWith(Session.Errors.AlreadyPublished);
+        result.ShouldFailWith(Session.Errors.NotPublishable);
         session.Status.Should().Be(SessionStatus.Cancelled);
     }
 
