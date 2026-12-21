@@ -275,7 +275,7 @@ public sealed class RegistrationProcessTests
         (await QueryAsync<string>($"SELECT status || ' ' || coalesce(reason, '-') AS \"Value\" FROM registrations WHERE id = {id.Value}")
             .ConfigureAwait(true)).Should().ContainSingle().Subject;
 
-    // The tenant's one process: its type, key, status, version and the two ids of its state.
+    // The tenant's one process: its type, key, status and the two ids of its state.
     private async Task<string> ProcessAsync() =>
         (await QueryAsync<string>(
                 $"SELECT process_type || ' ' || correlation_key || ' ' || status || ' ' || (data->>'registrationId') || ' ' || (data->>'sessionId') AS \"Value\" FROM yaf_process_state")
