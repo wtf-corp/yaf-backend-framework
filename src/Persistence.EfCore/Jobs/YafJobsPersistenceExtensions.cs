@@ -23,7 +23,8 @@ public static class YafJobsPersistenceExtensions
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
     /// <typeparamref name="TContext"/> does not implement <see cref="IJobsDbContext"/>, or it is not the unit-of-work context, also when no
-    /// context is registered yet. The message names the context and, when there is one, the unit-of-work context.
+    /// context is registered yet. The message names <typeparamref name="TContext"/>; only when it implements
+    /// <see cref="IJobsDbContext"/> and another context is the unit-of-work context does it name that context too.
     /// </exception>
     /// <example>
     /// <code language="csharp">
