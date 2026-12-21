@@ -20,7 +20,8 @@
     <ProjectReference Include="../../../Contracts/Conference.Contracts.Registrations/Conference.Contracts.Registrations.csproj" />
   </ItemGroup>
 
-  <!-- The tests build the internal handler and validator themselves (04 §2: handlers are internal sealed). -->
+  <!-- Handlers and jobs are internal (04 §2): the unit tests build the handlers and validators themselves, and the integration tests build
+       the job that the async identity suite schedules on the running service. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Registrations.Application.Tests" />
     <InternalsVisibleTo Include="Registrations.Api.IntegrationTests" />

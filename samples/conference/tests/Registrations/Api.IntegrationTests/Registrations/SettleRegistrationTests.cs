@@ -16,18 +16,19 @@ using YAF.Testing;
 namespace YAF.Samples.Conference.Registrations.Api.IntegrationTests.Registrations;
 
 // Settling a registration from the service, on PostgreSQL (16 §1.1, §3; 04 §9): the three [SystemOnly] commands, sent as the system principal
-// in a tenant of the test's own. Rows, stamps and audit are read with SQL under the tenant's row-level security. They name the system with no
-// initiator: no public entry point of the test host sends a command as the system for a user; the process manager's tests do (T22).
+// a process manager's command runs as, that of the job yaf.process.send, in a tenant of the test's own. Rows, stamps and audit are read with
+// SQL under the tenant's row-level security. They name the system with no initiator: no public entry point of the test host sends a command as
+// the system for a user; the process manager's tests do (T22).
 [Trait("Category", "Docker")]
 [Collection<RegistrationsApiHost>]
 public sealed class SettleRegistrationTests(RegistrationsApiHost app)
 {
-    private const string Reason = "process:registrations.registration-process";
+    private const string Actor = "job:yaf.process.send";
     private static readonly Guid s_system = Guid.Empty;
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = app.NewTenant();
 
-    private static Principal SystemActor => Principal.System(Reason);
+    private static Principal SystemActor => Principal.System(Actor);
 
     [Fact]
     public async Task Confirm_SentByTheService_ConfirmsAndRecordsTheBusinessEventAsync()
@@ -40,8 +41,8 @@ public sealed class SettleRegistrationTests(RegistrationsApiHost app)
         (await RowAsync(registration.Id).ConfigureAwait(true)).Should().Be($"Confirmed - {s_system}");
         (await QueryAsync<string>(
                 $"SELECT code || ' ' || actor || ' ' || coalesce(initiator, '-') || ' ' || data::text AS \"Value\" FROM yaf_business_events WHERE subject_id = {registration.Id.Value}")
-            .ConfigureAwait(true)).Should().Equal($"registration.confirmed system:{Reason} - {{}}");
-        (await AuditAsync(registration.Id).ConfigureAwait(true)).Should().Equal($"update system:{Reason} -");
+            .ConfigureAwait(true)).Should().Equal($"registration.confirmed system:{Actor} - {{}}");
+        (await AuditAsync(registration.Id).ConfigureAwait(true)).Should().Equal($"update system:{Actor} -");
     }
 
     [Fact]
@@ -73,11 +74,11 @@ public sealed class SettleRegistrationTests(RegistrationsApiHost app)
         var registration = await StoreAsync().ConfigureAwait(true);
         (await SendAsync(new ConfirmRegistrationCommand(registration.Id)).ConfigureAwait(true)).ShouldSucceed();
 
-        var result = await SendAsync(new CancelRegistrationCommand(registration.Id, "registrations.registration.session_cancelled"))
+        var result = await SendAsync(new CancelRegistrationCommand(registration.Id, "registrations.registration.timed_out"))
             .ConfigureAwait(true);
 
         result.ShouldSucceed();
-        (await RowAsync(registration.Id).ConfigureAwait(true)).Should().Be($"Cancelled registrations.registration.session_cancelled {s_system}");
+        (await RowAsync(registration.Id).ConfigureAwait(true)).Should().Be($"Cancelled registrations.registration.timed_out {s_system}");
     }
 
     [Fact]
