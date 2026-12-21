@@ -21,19 +21,24 @@ public sealed class PublishSessionHandlerTests
     private readonly InMemorySessionRepository _sessions;
     private readonly RecordingRecorder _events = new();
     private readonly RecordingJobScheduler _jobs = new();
+    private readonly TestClock _clock = new();
+    private readonly QuietHours _quietHours;
 
-    // Quiet from 22:00 to 07:00 in Berlin, which is UTC+1 in March 2027.
-    private readonly QuietHours _quietHours = new(
-        Options.Create(new QuietHoursOptions { Start = new TimeOnly(22, 0), End = new TimeOnly(7, 0), TimeZone = "Europe/Berlin" }),
-        new TestClock().TimeProvider);
+    public PublishSessionHandlerTests()
+    {
+        _sessions = new InMemorySessionRepository(_tracker);
 
-    public PublishSessionHandlerTests() => _sessions = new InMemorySessionRepository(_tracker);
+        // Quiet from 22:00 to 07:00 in Berlin, which is UTC+1 in March 2027.
+        _quietHours = new QuietHours(
+            Options.Create(new QuietHoursOptions { Start = new TimeOnly(22, 0), End = new TimeOnly(7, 0), TimeZone = "Europe/Berlin" }),
+            _clock.TimeProvider);
+    }
 
     [Fact]
     public async Task Publish_KnownSession_SucceedsAsync()
     {
         var session = await StoreDraftAsync();
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         var result = await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -46,7 +51,7 @@ public sealed class PublishSessionHandlerTests
     public async Task Publish_KnownSession_RecordsSessionPublishedAsync()
     {
         var session = await StoreDraftAsync();
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -56,7 +61,7 @@ public sealed class PublishSessionHandlerTests
     [Fact]
     public async Task Publish_UnknownSession_IsNotFoundAsync()
     {
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         var result = await handler.HandleAsync(new PublishSessionCommand(SessionId.New()), TestContext.Current.CancellationToken);
 
@@ -68,7 +73,7 @@ public sealed class PublishSessionHandlerTests
     {
         var session = await StoreDraftAsync();
         session.Publish().ShouldSucceed();
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         var result = await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -80,7 +85,7 @@ public sealed class PublishSessionHandlerTests
     {
         var session = await StoreDraftAsync();
         session.Publish().ShouldSucceed();
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -93,7 +98,7 @@ public sealed class PublishSessionHandlerTests
     public async Task Publish_ScheduledSession_SchedulesOneReminderADayBeforeOutsideQuietHoursAsync(string startsAt, string notBefore)
     {
         var session = await StoreDraftAsync(DateTimeOffset.Parse(startsAt, CultureInfo.InvariantCulture));
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -103,10 +108,51 @@ public sealed class PublishSessionHandlerTests
     }
 
     [Fact]
+    public async Task Publish_LessThanADayBeforeInQuietHours_RemindsWhenTheyEndAsync()
+    {
+        // Published at 23:00 in Berlin for 14:00 the next day: a day before has passed, and now is inside the quiet hours.
+        _clock.SetNow(new DateTimeOffset(2027, 3, 3, 22, 0, 0, TimeSpan.Zero));
+        var session = await StoreDraftAsync(new DateTimeOffset(2027, 3, 4, 13, 0, 0, TimeSpan.Zero));
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
+
+        await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
+
+        var (_, options) = _jobs.Scheduled().Should().ContainSingle().Subject;
+        options.Should().Be(new JobOptions(NotBefore: new DateTimeOffset(2027, 3, 4, 6, 0, 0, TimeSpan.Zero), DeduplicationKey: session.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task Publish_LessThanADayBeforeOutsideQuietHours_RemindsNowAsync()
+    {
+        // Published at 20:00 in Berlin for 14:00 the next day.
+        _clock.SetNow(new DateTimeOffset(2027, 3, 3, 19, 0, 0, TimeSpan.Zero));
+        var session = await StoreDraftAsync(new DateTimeOffset(2027, 3, 4, 13, 0, 0, TimeSpan.Zero));
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
+
+        await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
+
+        var (_, options) = _jobs.Scheduled().Should().ContainSingle().Subject;
+        options.Should().Be(new JobOptions(NotBefore: _clock.Now, DeduplicationKey: session.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task Publish_StartingBeforeTheQuietHoursEnd_SchedulesNoReminderAsync()
+    {
+        // Published at 23:00 in Berlin for 06:00 the next day: the quiet hours end at 07:00, after the start.
+        _clock.SetNow(new DateTimeOffset(2027, 3, 3, 22, 0, 0, TimeSpan.Zero));
+        var session = await StoreDraftAsync(new DateTimeOffset(2027, 3, 4, 5, 0, 0, TimeSpan.Zero));
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
+
+        await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
+
+        _jobs.Scheduled().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Publish_SessionWithoutASchedule_SchedulesNoReminderAsync()
     {
         var session = await StoreDraftAsync();
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
@@ -118,7 +164,7 @@ public sealed class PublishSessionHandlerTests
     {
         var session = await StoreDraftAsync(new DateTimeOffset(2027, 3, 4, 14, 0, 0, TimeSpan.Zero));
         session.Publish().ShouldSucceed();
-        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours);
+        var handler = new PublishSessionHandler(_sessions, _events, _jobs, _quietHours, _clock.TimeProvider);
 
         await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
