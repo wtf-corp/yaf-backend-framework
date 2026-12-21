@@ -1,6 +1,6 @@
 # ADR-0007 — Domain model patterns
 
-> **Status** Accepted
+> **Status** Accepted; the scope of "Typed ids" set by ADR-0048
 > **Date** 2026-11
 > **Deciders** Framework maintainers
 
