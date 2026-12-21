@@ -109,6 +109,8 @@ A spec or a milestone is done when all its tickets are `Done` and every requirem
 - `factory/ticket`, `factory/size` and `factory/delta` hold a pull request to one ticket, the size limits and the declared delta (ADR-0029).
 - Secret scanning runs before commit (hook) and in CI.
 
+> **Amended 2026-12-19**, by the owner's decision of 2026-12-19 (`specs/0035-m8-second-followups/plan.md`, T1): the diff check over suppressions does not report the two lines that `dotnet ef` generates, `#nullable disable` and `#pragma warning disable 612, 618`, when one of them is added to a `.cs` file below a `Migrations/` folder (a migration, its designer file, the model snapshot). The line is compared whole after trimming: with another id, a comment or other text on it, outside a `Migrations/` folder, or in a file there that is not `.cs`, it stays a finding, and so does every other suppression in a migration. The rest of the decision of this ADR is unchanged.
+
 ## Guidance for agents
 
 - Load the `yaf-implementing-tickets` skill before starting a ticket.

@@ -45,6 +45,28 @@ test('findGuardChanges_PragmaInADocsArticle_IsAFinding', () => {
   assert.equal(findGuardChanges(d('docs/articles/x.md', [`+${pragma}`])).length, 1);
 });
 
+// The two lines dotnet ef generates (ADR-0026, Enforcement, amended 2026-12-19). Written plainly: this test text is a guard finding.
+const efLines = ['+#nullable disable', '+#pragma warning disable 612, 618', '+    #nullable disable'];
+
+test('findGuardChanges_LinesDotnetEfGeneratesInAMigration_AreNoFinding', () => {
+  for (const file of ['src/X/Migrations/20261219_Init.cs', 'src/X/Migrations/20261219_Init.Designer.cs', 'src/X/Migrations/XDbContextModelSnapshot.cs']) {
+    assert.deepEqual(findGuardChanges(d(file, efLines)), [], file);
+  }
+});
+
+test('findGuardChanges_LinesDotnetEfGeneratesElsewhereOrChanged_AreFindings', () => {
+  assert.equal(findGuardChanges(d('src/X/Persistence/A.cs', efLines)).length, 3);
+  assert.equal(findGuardChanges(d('src/X/Migrations/notes.md', efLines)).length, 3);
+  const changed = [
+    '+#pragma warning disable 612, 618, CA1062',
+    '+#pragma warning disable 612, 618 // generated',
+    '+#nullable disable // generated',
+    '+x(); #nullable disable',
+    '+#pragma warning disable CA1062',
+  ];
+  assert.equal(findGuardChanges(d('src/X/Migrations/20261219_Init.cs', changed)).length, changed.length);
+});
+
 test('findGuardChanges_ControlTagInAnArticle_IsNoFinding', () => {
   const lines = ['-Tag the type with `[Control("AC-3")]`.', '+Tag the request type with `[Control("AC-3")]`.'];
   assert.equal(findGuardChanges(d('docs/articles/authorization.md', lines)).length, 0);
