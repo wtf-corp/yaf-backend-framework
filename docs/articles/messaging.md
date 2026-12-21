@@ -53,7 +53,7 @@ A contract is a record that implements <xref:YAF.Core.Messaging.IIntegrationEven
 [!code-csharp[](../../samples/conference/src/Contracts/Conference.Contracts.Catalog/CatalogContractsContext.cs)]
 
 - Names are camelCase, enums are strings, times are UTC with milliseconds.
-- A typed id is written as a string. A typed id as the key of a dictionary is not supported.
+- An id is a `Guid`, written as a string.
 - A member of a nullable type may be missing. Every other member is required and never null.
 - A reader ignores members it does not know.
 
