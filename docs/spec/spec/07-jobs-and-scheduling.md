@@ -114,6 +114,8 @@ internal sealed class CloseFinishedSessions(...) : ICronJob
 > - Its heartbeat is the worker host's, `yaf.singleton.yaf.audit-sealer`; the heartbeat `yaf.audit-sealer` is gone.
 > - The audit registration registers the lease lock itself for an audited context that implements `ILeasesDbContext`. An audited host with neither that nor `ConnectionStrings:<name>-direct` fails its start, naming the context and both remedies. A migrator host seals nothing and is not checked.
 
+> **Amended 2026-12-21**, by the owner's decision of 2026-12-18 on #1968, option (a) (`specs/0033-m8-sample-flow/plan.md`, decision log, T28; `specs/0035-m8-second-followups/plan.md`, T20): an audited host without the execution context services of `AddYafApplication` fails its start through the start check `audit-sealer-lock`, which names the context and the remedy, since the sealer could neither take its lease lock nor open its scope there (deny by default; `10-configuration.md` §1, fail at startup). It does not start and log that it does not seal. A migrator host is not checked.
+
 Every hosted loop in the framework reports a **heartbeat** (`IHeartbeatRegistry`); the liveness check fails when a loop has not ticked for three intervals, so a stuck loop restarts the instance.
 
 ## 5. Acceptance criteria
