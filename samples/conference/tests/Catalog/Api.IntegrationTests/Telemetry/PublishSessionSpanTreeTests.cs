@@ -82,6 +82,8 @@ public sealed class PublishSessionSpanTreeTests
             .And.OnlyContain(record => ScopeValue(record, "yaf.correlation_id") == _correlationId.ToString());
         tree.SelectMany(span => span.TagObjects).Select(tag => $"{tag.Key}={tag.Value}").Should().NotContain(attribute =>
             attribute.Contains(_title, StringComparison.Ordinal) || attribute.Contains(_organiser.ToString(), StringComparison.Ordinal));
+        RecordsInside(tree).SelectMany(Texts).Should().NotContain(text =>
+            text.Contains(_title, StringComparison.Ordinal) || text.Contains(_organiser.ToString(), StringComparison.Ordinal));
     }
 
     // The spans named name, in a trace of their own, that link to the request's trace.
@@ -143,6 +145,16 @@ public sealed class PublishSessionSpanTreeTests
         var spanIds = spans.Select(span => span.SpanId.ToString()).ToHashSet();
         return [.. _app.Logs.GetSnapshot().Where(record => ScopeValue(record, "SpanId") is { } id && spanIds.Contains(id))];
     }
+
+    // What a log record holds as text: its message, each entry of its state and each entry of its scopes (12 §9 item 1: no classified value in any log).
+    private static IEnumerable<string> Texts(FakeLogRecord record) =>
+    [
+        record.Message,
+        .. (record.StructuredState ?? []).Select(entry => $"{entry.Key}={entry.Value}"),
+        .. record.Scopes.SelectMany(scope => scope is IEnumerable<KeyValuePair<string, object?>> entries
+            ? entries.Select(entry => $"{entry.Key}={entry.Value}")
+            : [$"{scope}"]),
+    ];
 
     private static string? ScopeValue(FakeLogRecord record, string key) => record.Scopes
         .OfType<IEnumerable<KeyValuePair<string, object?>>>()
