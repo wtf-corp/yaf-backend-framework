@@ -18,7 +18,7 @@ samples/conference/
 ├── src/Contracts/         # the integration events of each context
 ├── src/Services/Catalog/
 │   ├── Domain/            # Session, its rules, errors, events and memento
-│   ├── Application/       # CreateSession and GetSession: commands, queries, validators, handlers
+│   ├── Application/       # the session's commands and queries with their validators and handlers; domain event handlers, consumers, jobs, the cron job and the capability catalogue
 │   ├── Infrastructure/    # EF Core on PostgreSQL: data class, repository, read model, migrations; the Development privilege source
 │   ├── Migrator/          # migrates the database and grants the runtime role; the API never migrates
 │   └── Api/               # minimal API endpoints and the host
@@ -137,7 +137,7 @@ Every row names the file that shows the concept and the test that proves it. Pat
 | Security events on denial, elevation, privileged use | `src/Services/Catalog/Application/Sessions/CountSessionsAcrossTenants/CountSessionsAcrossTenantsHandler.cs` | `tests/Catalog/Api.IntegrationTests/TenantIsolationTests.cs` |
 | Migrator: migrates, grants the runtime role, checks isolation | `src/Services/Catalog/Migrator/Program.cs` | `tests/Catalog/Application.Tests/MigratorProjectTests.cs` |
 | Child entity with an id the aggregate assigns: a `Seat` of its session | `src/Services/Catalog/Domain/Sessions/Seat.cs` | `tests/Catalog/Domain.Tests/Sessions/SessionSeatTests.cs`, `tests/Catalog/Domain.Tests/Sessions/SeatTests.cs` |
-| Aggregate version raised when only a child changes; concurrent seat reservations never exceed the capacity | `src/Services/Catalog/Domain/Sessions/Rules/SeatLimitNotExceeded.cs` | `tests/Catalog/Api.IntegrationTests/Persistence/SeatReloadTests.cs`, `tests/Catalog/Api.IntegrationTests/SeatLimitConcurrencyTests.cs` |
+| Aggregate version raised when only a child changes: the handler stores the session with `UpdateAsync`, which marks its row for a new version, and YAF writes the version when the unit of work saves; concurrent seat reservations never exceed the capacity | `src/Services/Catalog/Application/Sessions/ReserveSeat/ReserveSeatHandler.cs`, `src/Services/Catalog/Domain/Sessions/Rules/SeatLimitNotExceeded.cs` | `tests/Catalog/Api.IntegrationTests/Persistence/SeatReloadTests.cs`, `tests/Catalog/Api.IntegrationTests/SeatLimitConcurrencyTests.cs` |
 | State machine with Mermaid export (`Registration.Lifecycle`; `Session` keeps a status property) | `src/Services/Registrations/Domain/Registrations/Registration.cs` | `tests/Registrations/Domain.Tests/Registrations/RegistrationTests.cs` |
 | Integration events V1 and V2 side by side (`SessionCancelledV1`, `SessionCancelledV2`), contract approval | `src/Services/Catalog/Application/Sessions/EventHandlers/PublishSessionCancelled.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SessionCancelledTests.cs`, `tests/Catalog/Application.Tests/ContractApprovalTests.cs` |
 | Consumer and job running as the system actor with the user as initiator; `[SystemOnly]` command sent from a consumer | `src/Services/Catalog/Application/Sessions/IntegrationEvents/ReserveSeatOnRequest.cs`, `src/Services/Catalog/Application/Sessions/ReserveSeat/ReserveSeatCommand.cs` | `tests/Catalog/Api.IntegrationTests/Sessions/SeatReservationTests.cs`, `tests/Catalog/Api.IntegrationTests/Jobs/SessionReminderTests.cs`, `tests/Registrations/Api.IntegrationTests/Security/RegistrationsAsyncIdentity.cs` |
@@ -156,6 +156,10 @@ The articles explain these patterns with the sample's code:
 - [Results and errors](../../docs/articles/results-and-errors.md)
 - [Application pipeline](../../docs/articles/application-pipeline.md)
 - [Persistence](../../docs/articles/persistence.md)
+- [Messaging](../../docs/articles/messaging.md)
+- [Jobs](../../docs/articles/jobs.md)
+- [Cron jobs](../../docs/articles/cron-jobs.md)
+- [Process managers](../../docs/articles/process-managers.md)
 - [Minimal APIs](../../docs/articles/http-minimal-apis.md)
 - [Authentication](../../docs/articles/authentication.md)
 - [Authorization](../../docs/articles/authorization.md)
