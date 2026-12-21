@@ -35,20 +35,27 @@ internal sealed class JobsTelemetry
     {
         _time = time;
         var meter = Meter(meterFactory);
-        meter.CreateObservableGauge(TelemetryCatalog.JobsPendingMetric, Pending, description: "Jobs pending, due or not, by queue.");
-        meter.CreateObservableGauge(TelemetryCatalog.JobsLagMetric, Lag, unit: "s", description: "How long the oldest due job has waited.");
+        lock (meter)
+        {
+            meter.CreateObservableGauge(TelemetryCatalog.JobsPendingMetric, Pending, description: "Jobs pending, due or not, by queue.");
+            meter.CreateObservableGauge(TelemetryCatalog.JobsLagMetric, Lag, unit: "s", description: "How long the oldest due job has waited.");
+        }
     }
 
     // The execution's and the cron trigger's. The meter is the factory's, which owns it, gives every instance the same one and disposes it
     // with the host.
+    // Each constructor creates its instruments under a lock on that meter: two built at once could each publish one (research 0035 §1).
     public JobsTelemetry(IMeterFactory meterFactory)
     {
         var meter = Meter(meterFactory);
-        _duration = meter.CreateHistogram<double>(TelemetryCatalog.JobsDurationMetric, unit: "s", description: "Time one attempt of a job took.");
-        _failed = meter.CreateCounter<long>(TelemetryCatalog.JobsFailedMetric, description: "Failed attempts of a job.");
-        _parked = meter.CreateCounter<long>(TelemetryCatalog.JobsParkedMetric, description: "Jobs parked after their last attempt.");
-        _cronTriggered = meter.CreateCounter<long>(TelemetryCatalog.CronTriggeredMetric, description: "Cron occurrences triggered.");
-        _cronSkipped = meter.CreateCounter<long>(TelemetryCatalog.CronSkippedMetric, description: "Cron occurrences recorded as skipped.");
+        lock (meter)
+        {
+            _duration = meter.CreateHistogram<double>(TelemetryCatalog.JobsDurationMetric, unit: "s", description: "Time one attempt of a job took.");
+            _failed = meter.CreateCounter<long>(TelemetryCatalog.JobsFailedMetric, description: "Failed attempts of a job.");
+            _parked = meter.CreateCounter<long>(TelemetryCatalog.JobsParkedMetric, description: "Jobs parked after their last attempt.");
+            _cronTriggered = meter.CreateCounter<long>(TelemetryCatalog.CronTriggeredMetric, description: "Cron occurrences triggered.");
+            _cronSkipped = meter.CreateCounter<long>(TelemetryCatalog.CronSkippedMetric, description: "Cron occurrences recorded as skipped.");
+        }
     }
 
     // Starts yaf.job {JobName} for one attempt; null when nobody listens. The link is the row's traceparent, when it is a valid one.
