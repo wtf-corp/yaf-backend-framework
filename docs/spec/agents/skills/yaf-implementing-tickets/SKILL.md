@@ -95,7 +95,7 @@ Posted as a comment on the ticket and repeated in the pull request description:
 ```
 #123 T3  dotnet test tests/Persistence.EfCore.Tests --filter-query "/*/*/TenantIsolationTests/*"
          exit 0 — 14 passed, 0 failed, 0 skipped
-         dotnet test YAF.slnx
+         dotnet test --solution YAF.slnx --max-parallel-test-modules 1
          exit 0 — 1 912 passed, 0 failed, 3 skipped (same 3 as on main)
          size: 164 changed hand-written lines
 ```

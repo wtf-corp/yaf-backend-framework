@@ -30,7 +30,7 @@ The nearest `AGENTS.md` to the file you edit adds to this one. Nested files may 
 
 ```bash
 dotnet build YAF.slnx                                   # zero warnings is the bar
-dotnet test --solution YAF.slnx                         # needs Docker for categories Docker/Broker/E2E
+dotnet test --solution YAF.slnx --max-parallel-test-modules 1   # the full run; needs Docker for categories Docker/Broker/E2E
 dotnet test --project tests/Domain.Tests                # one project
 dotnet test --solution YAF.slnx --filter-not-trait "Category=Docker"   # no Docker
 dotnet run --project samples/conference/src/AppHost     # the sample under Aspire (PostgreSQL + RabbitMQ; LocalStack is opt-in and needs an account token, see its README)
@@ -38,6 +38,8 @@ dotnet ef migrations has-pending-model-changes          # in a service's Infrast
 dotnet tool run yaf-compliance generate && git diff --exit-code docs/   # generated references in sync
 dotnet docfx docs/docfx.json --warningsAsErrors         # docs build
 ```
+
+The full run takes one test project at a time: in parallel the containers of all projects run at once, and tests fail from load. "The full run" named anywhere else, as in the evidence tables of the pull request template and the review summary, means this command. Runs of one project, runs without Docker and CI stay parallel.
 
 ## How work happens here (ADR-0023 … ADR-0029)
 

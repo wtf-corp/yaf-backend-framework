@@ -100,7 +100,7 @@ Read first: specs/0000-framework/02-domain.md §2; the plan row T3; the ticket b
 Branch: feat/123-typed-id-converters, created in the worktree your tooling gives you   Base: main (or: stacked on feat/122-…)
 Touches (stay inside): src/Persistence.EfCore/Conversion/**, tests/Persistence.EfCore.Tests/Conversion/**
 Failing test first: TypedIdConverterTests.Round_trips_a_typed_id — fails because the converter does not exist
-Verify: dotnet test tests/Persistence.EfCore.Tests --filter-query "/*/*/TypedIdConverterTests/*" → passes; dotnet test YAF.slnx → no new failures
+Verify: dotnet test tests/Persistence.EfCore.Tests --filter-query "/*/*/TypedIdConverterTests/*" → passes; dotnet test --solution YAF.slnx --max-parallel-test-modules 1 → no new failures
 Limits: 200 changed hand-written lines (hard 400) by default, 400 (hard 1000) in this repository during the initial build, until 1.0.0; no new dependency; nothing outside Touches
 Stop and report instead of guessing when: <the stop conditions of the skill>
 Report: worktree path, branch, commits, commands with exit codes and counts, diff size, deviations, what could not be run
