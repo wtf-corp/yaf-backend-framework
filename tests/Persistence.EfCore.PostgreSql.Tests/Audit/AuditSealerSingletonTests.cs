@@ -3,12 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Persistence.EfCore.PostgreSql.Tests.Fixtures;
 using Persistence.EfCore.PostgreSql.Tests.Tenancy;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Application.Security;
+using YAF.Application.Telemetry;
 using YAF.Core.Ids;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.PostgreSql;
@@ -21,7 +23,9 @@ namespace Persistence.EfCore.PostgreSql.Tests.Audit;
 // With three instances exactly one seals, in lease mode and in advisory-lock mode, and another takes over after the holder stops (07 §4,
 // amendment of 2026-12-17; §5 item 4; 05 §11, Pooling; plan 0033, T29). Each instance is a whole host of the test model on one database,
 // with a writer of a tenant of its own; the hosts share one clock, as instances with synchronised clocks do. The sealer's run opens one
-// standing elevation, so the instance that records elevation.started of reason audit-sealer is the one that seals.
+// standing elevation, so the instance that records elevation.started of reason audit-sealer is the one that seals. The elevations are counted
+// before the hosts stop: a refused host that asks for the lock between the holder's stop and its own takes the lock and seals, a correct
+// hand-over (#2036). That no two runs overlap is read from the order of all hosts' elevations, to their end.
 [Trait("Category", "Docker")]
 public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>, IDisposable
 {
@@ -30,6 +34,7 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
     private readonly TestClock _clock = new();
     private readonly List<Node> _nodes = [];
     private readonly List<Instance<CourseContext>> _writers = [];
+    private readonly ConcurrentQueue<string> _order = new();
 
     [Fact]
     public Task ThreeHosts_OneSealsInLeaseMode() => ThreeHosts_OneSealsAsync(direct: false);
@@ -50,13 +55,15 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
         var holder = nodes.Single(node => node.Elevations == 1);
         var others = nodes.Where(node => node != holder).ToList();
 
-        await holder.Host.StopAsync(_ct);
+        await StopAsync(holder);
         await SaveAsync(others, "After the stop");
         await Eventually.Async(() => OneHoldsAsync(others), TimeSpan.FromSeconds(30), _ct);
         await Eventually.Async(() => SealedOnceAsync(others, 2), TimeSpan.FromSeconds(30), _ct);
-        await Task.WhenAll(others.Select(node => node.Host.StopAsync(_ct)));
+        var takenOver = others.Sum(node => node.Elevations);
+        await Task.WhenAll(others.Select(StopAsync));
 
-        (holder.Elevations, others.Sum(node => node.Elevations)).Should().Be((1, 1));
+        (holder.Elevations, takenOver).Should().Be((1, 1), "of the order {0}", string.Join(", ", _order));
+        Overlapping().Should().BeEmpty("of the order {0}", string.Join(", ", _order));
         await SealedOnceAsync([holder], 1);
         (await VerifyAsync(connection)).Should().BeTrue();
     }
@@ -85,9 +92,11 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
         await SaveAsync(nodes, "After the start").ConfigureAwait(true);
         _clock.Advance(new AuditOptions().SealInterval);
         await Eventually.Async(() => SealedOnceAsync(nodes, 2), TimeSpan.FromSeconds(30), _ct).ConfigureAwait(true);
-        await Task.WhenAll(nodes.Select(node => node.Host.StopAsync(_ct))).ConfigureAwait(true);
+        var elevations = nodes.Select(node => node.Elevations).Order().ToList();
+        await Task.WhenAll(nodes.Select(StopAsync)).ConfigureAwait(true);
 
-        nodes.Select(node => node.Elevations).Order().Should().Equal(0, 0, 1);
+        elevations.Should().Equal([0, 0, 1], "of the order {0}", string.Join(", ", _order));
+        Overlapping().Should().BeEmpty("of the order {0}", string.Join(", ", _order));
         (await VerifyAsync(connection).ConfigureAwait(true)).Should().BeTrue();
     }
 
@@ -99,7 +108,7 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
     {
         for (var i = 0; i < 3; i++)
         {
-            var recorder = new Recorder();
+            var recorder = new Recorder($"h{i}", _order);
             var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
             builder.Configuration.AddInMemoryCollection(
             [
@@ -110,6 +119,7 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
             builder.Configuration.AddInMemoryCollection(_keys);
             builder.Services.AddSingleton(_clock.TimeProvider);
             builder.Services.AddSingleton<ISecurityEventRecorder>(recorder);
+            builder.Services.AddSingleton<ILoggerProvider>(_ => new OrderLogger(recorder.Name, _order));
             builder.Services.AddYafApplication(_ => { });
             builder.AddYafPostgres<CourseContext>("courses");
             var writer = new Instance<CourseContext>(connection, TenantId.New(), _keys, _clock.TimeProvider);
@@ -118,6 +128,35 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
         }
 
         return [.. _nodes];
+    }
+
+    private Task StopAsync(Node node)
+    {
+        _order.Enqueue($"{node.Recorder.Name} stop");
+        return node.Host.StopAsync(_ct);
+    }
+
+    // The elevations of the sealer that started while one of another host was open: two runs at once.
+    private List<string> Overlapping()
+    {
+        var open = new HashSet<string>();
+        var overlapping = new List<string>();
+        foreach (var step in _order.Select(step => step.Split(' ')))
+        {
+            if (step[1] == SecurityEventTypes.ElevationStarted && open.Count > 0)
+            {
+                overlapping.Add(step[0]);
+            }
+
+            _ = step[1] switch
+            {
+                SecurityEventTypes.ElevationStarted => open.Add(step[0]),
+                SecurityEventTypes.ElevationEnded => open.Remove(step[0]),
+                _ => false,
+            };
+        }
+
+        return overlapping;
     }
 
     private Task SaveAsync(IEnumerable<Node> nodes, string title) => Task.WhenAll(nodes.Select(async node =>
@@ -182,12 +221,45 @@ public sealed class AuditSealerSingletonTests(YafPostgreSqlFixture postgres) : I
         public int Elevations => Recorder.Events.Count(e => e.Type == SecurityEventTypes.ElevationStarted && e.Reason == "audit-sealer");
     }
 
-    private sealed class Recorder : ISecurityEventRecorder
+    // Records the host's security events, and adds each start and end of the sealer's elevation to the order of all hosts.
+    private sealed class Recorder(string name, ConcurrentQueue<string> order) : ISecurityEventRecorder
     {
         private readonly ConcurrentQueue<SecurityEvent> _events = new();
 
+        public string Name => name;
+
         public IReadOnlyList<SecurityEvent> Events => [.. _events];
 
-        public void Record(SecurityEvent securityEvent) => _events.Enqueue(securityEvent);
+        public void Record(SecurityEvent securityEvent)
+        {
+            if (securityEvent.Reason == "audit-sealer")
+            {
+                order.Enqueue($"{name} {securityEvent.Type}");
+            }
+
+            _events.Enqueue(securityEvent);
+        }
+    }
+
+    // Adds to the order of all hosts each log of a host's worker host taking (5022) or losing (5024) its lock, or failing (5023).
+    private sealed class OrderLogger(string name, ConcurrentQueue<string> order) : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (eventId.Id is TelemetryCatalog.SingletonWorkerStarted or TelemetryCatalog.SingletonWorkerLockLost or TelemetryCatalog.SingletonWorkerFailed)
+            {
+                order.Enqueue($"{name} {eventId.Id}");
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 }
