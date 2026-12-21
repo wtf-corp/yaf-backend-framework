@@ -95,12 +95,14 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * The names a ticket creates: the type of each new `.cs` file in its touches (file name without `{…}`
  * and extension), each "`X` does not exist" of its failing test (without `<…>` and `()`), and
- * `ADR-NNNN` for each new `adr/NNNN-…` file. A path that exists on the base creates nothing.
+ * `ADR-NNNN` for each new `adr/NNNN-…` file. A path that exists on the base creates nothing, nor does a
+ * touch with the note `(deleted)` after its code span: once the deletion is merged, the path is not on the base.
  */
 function creates(ticket, exists) {
   const names = [];
-  for (const p of ticket.touches.map(pathOf)) {
-    if (isGlob(p) || exists(p)) continue;
+  for (const entry of ticket.touches) {
+    const p = pathOf(entry);
+    if (isGlob(p) || exists(p) || /^`[^`]+`\s*\(deleted\)/.test(entry)) continue;
     const adr = p.match(/(?:^|\/)adr\/(\d{4})-[^/]+\.md$/);
     if (adr) names.push(`ADR-${adr[1]}`);
     else if (p.endsWith('.cs')) names.push(p.split('/').pop().slice(0, -3).replace(/\{[^}]*\}/g, ''));

@@ -84,6 +84,8 @@ Small pull requests are the point: a reviewer finds defects in 200 lines and mis
 
 `touches` is what the orchestrator uses to decide what may run at the same time. Be honest and specific: name the folders or files. Shared files count as overlap and make tickets run one after another — `Directory.Packages.props`, `PublicAPI.Unshipped.txt`, `errors.approved.txt`, a migration folder. Where two tickets would both add public API to one package, say so in `touches`.
 
+A file the ticket deletes is written as its path in a code span followed by the note `(deleted)`: `` `src/X/Bar.cs` (deleted) ``. The overlap and tier checks still read the path. The plan check does not count it as a file the ticket creates: once the deletion is merged the path is no longer on the base, and the check of a later amendment would take it for a new file whose type other tickets use.
+
 The **tier** column is your expectation (`low`, `medium`, `high`); `classify.mjs` computes the real one from the diff, and nothing lowers it below that floor. Size estimates count changed hand-written lines; generated code, lock files, approved files, public API files, migration designer files and snapshots do not count.
 
 ## The `factory:delta` block

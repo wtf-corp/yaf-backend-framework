@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ancestors, bareTouches, overlaps, uses } from '../plan-deps.mjs';
+import { loadPolicy } from '../lib.mjs';
+import { tierFloor } from '../plan-tier.mjs';
 
 /** A parsed ticket with only what the checks read. */
 const t = (key, touches, dependsOn = []) => ({ key, touches, dependsOn });
@@ -113,6 +115,19 @@ test('uses_NewFileOfANonDependency_IsAProblem', () => {
 test('uses_FileOnTheBase_IsNone', () => {
   const tickets = [u('T1', { touches: ['src/X/Bar.cs'] }), u('T2', { failingTest: '`Bar` returns 1' })];
   assert.deepEqual(uses(tickets, { exists: (p) => p === 'src/X/Bar.cs' }), { problems: [], notes: [] });
+});
+
+test('uses_FileMarkedDeleted_CreatesNoName', () => {
+  // #2024: once the deletion is merged, the path is not on the base, and an amendment's check took it for a new file.
+  const deleted = [u('T1', { failingTest: '`Bar` returns 1' }), u('T2', { touches: ['`src/X/Bar.cs` (deleted)'] })];
+  assert.deepEqual(uses(deleted, { exists: none }), { problems: [], notes: [] });
+  const unmarked = [u('T1', { failingTest: '`Bar` returns 1' }), u('T2', { touches: ['`src/X/Bar.cs`'] })];
+  assert.equal(uses(unmarked, { exists: none }).problems.length, 1);
+  // The overlap and tier checks still read the path.
+  assert.equal(overlaps([t('T1', ['`src/X/Bar.cs` (deleted)']), t('T2', ['src/X/Bar.cs'])]).length, 1);
+  const floor = tierFloor([{ key: 'T1', title: 'chore: drop it', touches: ['`src/Http/Authentication/Old.cs` (deleted)'], tier: 'low' }],
+    { policy: loadPolicy(), delta: null, exists: none });
+  assert.match(floor.problems[0], /T1: declared tier low is below the floor high/);
 });
 
 test('uses_Ancestor_IsNone', () => {
