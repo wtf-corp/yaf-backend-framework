@@ -13,6 +13,10 @@ namespace YAF.Samples.Conference.Registrations.Infrastructure.ReadModels;
 /// </summary>
 internal sealed class AttendeeReadModel(RegistrationsDbContext db) : IAttendeeReadModel
 {
+    // The tenant's query filter and row-level security apply to the query; it reads no column, so it unprotects nothing.
+    public async ValueTask<bool> ExistsAsync(AttendeeId id, CancellationToken ct) =>
+        await db.Attendees.AnyAsync(attendee => attendee.Id == id.Value, ct).ConfigureAwait(false);
+
     public async ValueTask<GetAttendeeResponse?> GetAsync(AttendeeId id, CancellationToken ct)
     {
         var row = await db.Attendees.AsNoTracking()

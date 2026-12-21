@@ -8,7 +8,8 @@ namespace YAF.Samples.Conference.Registrations.Application.Registrations.SubmitR
 
 /// <summary>
 /// Submits a pending registration for an attendee and a session the caller can see, and adds it to the repository; the unit of work stores
-/// it. An attendee or a session of another tenant is unknown, as one that does not exist.
+/// it. An attendee or a session of another tenant is unknown, as one that does not exist. Only whether the attendee exists is asked, so none of
+/// its personal data is decrypted.
 /// </summary>
 internal sealed class SubmitRegistrationHandler(
     IAttendeeReadModel attendees, ISessionSummaryReadModel sessions, IRegistrationRepository registrations)
@@ -17,7 +18,7 @@ internal sealed class SubmitRegistrationHandler(
     public async ValueTask<Result<SubmitRegistrationResponse>> HandleAsync(SubmitRegistrationCommand request, CancellationToken ct)
     {
         List<Error> refusals = [];
-        if (await attendees.GetAsync(request.AttendeeId, ct).ConfigureAwait(false) is null)
+        if (!await attendees.ExistsAsync(request.AttendeeId, ct).ConfigureAwait(false))
         {
             refusals.Add(Errors.UnknownAttendee.At("attendeeId"));
         }

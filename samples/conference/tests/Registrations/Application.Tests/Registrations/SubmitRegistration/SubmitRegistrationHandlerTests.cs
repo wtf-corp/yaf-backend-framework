@@ -42,6 +42,14 @@ public sealed class SubmitRegistrationHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ReadsNoAttendeeDataAsync()
+    {
+        (await _handler.HandleAsync(new SubmitRegistrationCommand(_attendee, _session), TestContext.Current.CancellationToken)).ShouldSucceed();
+
+        _attendees.DataReads.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Handle_UnknownAttendee_FailsAndStoresNothingAsync()
     {
         var result = await _handler.HandleAsync(new SubmitRegistrationCommand(AttendeeId.New(), _session), TestContext.Current.CancellationToken);
