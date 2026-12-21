@@ -94,8 +94,10 @@ public static class YafPostgresServiceCollectionExtensions
     /// <see cref="YAF.Infrastructure.Workers.IDistributedLock"/> for singleton workers: a session advisory lock on an unpooled connection of
     /// its own from that connection string, never on the main one, held until the handle is disposed or the connection breaks. It takes the
     /// place of the lease lock, whichever of this method and <c>AddYafLeaseLock</c> is called first, and leaves a lock the app registered
-    /// itself. Without that connection string it registers no lock, and a host with a singleton worker calls <c>AddYafLeaseLock</c>. Log
-    /// event <c>SingletonLockMode</c> says at start which mode is active.
+    /// itself. Without that connection string, a context that implements <see cref="IAuditDbContext"/> and
+    /// <see cref="YAF.Persistence.EfCore.Workers.ILeasesDbContext"/> gets the lease lock (<c>AddYafLeaseLock</c>) with its audit trail, and
+    /// any other host with a singleton worker calls <c>AddYafLeaseLock</c>. Log event <c>SingletonLockMode</c> says at start which mode is
+    /// active.
     /// </para>
     /// </summary>
     /// <typeparam name="TContext">The service's context.</typeparam>
