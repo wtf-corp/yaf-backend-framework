@@ -125,6 +125,11 @@ Each `Api` project has `Requests/*.http` files that exercise every endpoint with
 > - Catalog has no process manager and so no `yaf_process_state`; it has `yaf_jobs`, `yaf_cron_occurrences` and `yaf_leases` (Q4; deviation 1).
 > - What of §1.1 and of this map M8 leaves to later milestones: `Idempotency-Key` on `SubmitRegistration`, controllers for `Registrations`, the server-sent notification of a cancelled registration, `GetMyRegistrations` and the user's own `CancelRegistration` with resource-level authorization go to M9; retention of `Registration` to M10 and its erasure to M12; the `.http` files and the test of the README's map to M13; `Conference`, the schedule beyond what `Session` has, slides and the waitlist to the milestones of those concepts.
 
+> **Amended 2026-12-21**, by the owner's decision of 2026-12-19 and the owner's answer of 2026-12-19 to Q1, option (a) (`specs/0035-m8-second-followups/plan.md`, decision log; T20; #1995):
+>
+> - The consumer that reserves a seat is Catalog's `ReserveSeatOnRequest`, not `ReserveSeatOnRegistration` as the row above names it. It consumes `ReserveSeatRequestedV1` and dispatches the `[SystemOnly]` `ReserveSeatCommand`. The class is not renamed: the name on the wire is the one its `[Consumer]` attribute gives, `catalog.seat-reservation`.
+> - A cancelled session keeps the seats it holds. Cancelling its registrations does not ask Catalog to release them; only the timeout of `RegistrationProcess` sends `ReleaseSeatRequestedV1` (§1.1). This has no effect, since a cancelled session takes no registrations. No behaviour changes.
+
 Anything a pattern needs that the sample would otherwise not exercise is added to the sample, never left "for the reader".
 
 ## 4. Rules for the sample
