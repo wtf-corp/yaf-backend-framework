@@ -6,9 +6,10 @@
 // read with `git show`. The checks run from a clean checkout at origin/main, one after another, with
 // `bash -c` and without the app's credential, each stopped after TIMEOUT and reported as timed out. The comment
 // stays under MAX_COMMENT characters (GitHub refuses bodies over 65536): output that would pass it is cut, with a
-// mark. Exit 0 only when every check gave its expected exit code,
+// mark. The whole output of a check that failed or timed out is kept in a file of one new folder per run in the system's
+// temporary directory: the console prints its full path, the comment names only the file. Exit 0 only when every check gave its expected exit code,
 // every ticket of the plan is closed and the ci.yml run of the commit passed; 1 otherwise; 2 when refused.
-import { mkdtempSync, openSync, closeSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -121,7 +122,8 @@ export function exitComment({ planFile, sha, startedAt, exit, results, openTicke
   ].join('\n');
   let comment = head;
   for (const r of results) {
-    const details = [`<details><summary>${r.id} ${r.title}: ${r.timedOut ? exitOf(r) : `exit ${r.status}`}</summary>`, '', fenced(r.tail), '', '</details>', ''].join('\n');
+    const kept = r.logFile ? [`Whole output: ${code(r.logFile)}, in the run's folder of the temporary directory on the machine that ran the check.`, ''] : [];
+    const details = [`<details><summary>${r.id} ${r.title}: ${r.timedOut ? exitOf(r) : `exit ${r.status}`}</summary>`, '', ...kept, fenced(r.tail), '', '</details>', ''].join('\n');
     const mark = `\n**Cut here: the output of ${r.id} and later checks would take this comment past ${MAX_COMMENT} characters.**\n`;
     if (comment.length + 1 + details.length + mark.length >= MAX_COMMENT) return comment.slice(0, MAX_COMMENT - mark.length - 1) + mark;
     comment += `\n${details}`;
@@ -155,11 +157,11 @@ function listIssues(run, repo) {
 
 /**
  * Runs the exit check. `git(...args)`, `exec(command, { cwd, env })`, `run` (the `gh` runner), `env`, `repo`,
- * `now` and `log` are parameters so that a test passes fakes. Throws when refused; returns the exit code.
+ * `now`, `log` and `tmp` (where the run's folder of kept outputs is made) are parameters so that a test passes fakes. Throws when refused; returns the exit code.
  */
 export function exitCheck(argv, {
   git = (...args) => runCommand('git', args), exec = bash, run = runCommand, env = process.env,
-  repo, now = Date.now, log = console.log,
+  repo, now = Date.now, log = console.log, tmp = tmpdir(),
 } = {}) {
   const modes = argv.filter((a) => a.startsWith('--'));
   const files = argv.filter((a) => !a.startsWith('--'));
@@ -181,12 +183,21 @@ export function exitCheck(argv, {
   const clean = withoutToken(env);
   const startedAt = new Date(now()).toISOString();
 
-  const results = exit.checks.map((c) => {
+  let runDir;
+  const results = exit.checks.map((c, i) => {
     log(`$ ${c.run}`);
     const start = now();
     const r = exec(c.run, { cwd, env: clean, timeout: TIMEOUT });
     const lines = r.output.replace(/\r?\n$/, '').split(/\r?\n/);
-    return { ...c, status: r.status, timedOut: Boolean(r.timedOut), ms: now() - start, tail: lines.slice(-TAIL) };
+    const result = { ...c, status: r.status, timedOut: Boolean(r.timedOut), ms: now() - start, tail: lines.slice(-TAIL) };
+    if (!passed(result)) {
+      runDir ??= mkdtempSync(path.join(tmp, 'exit-check-run-'));
+      result.logFile = `${i + 1}-${c.id.replace(/[^\w.-]/g, '_')}.log`;
+      const file = path.join(runDir, result.logFile);
+      writeFileSync(file, r.output);
+      log(`full output of ${c.id}: ${file}`);
+    }
+    return result;
   });
 
   repo ??= repoFromOrigin(git);
