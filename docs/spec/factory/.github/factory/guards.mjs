@@ -29,13 +29,20 @@ const BANNED = ['**/BannedSymbols.txt', 'BannedSymbols.txt'];
 const PROSE = ['specs/**/*.md'];
 // Articles quote the tag in prose; the tag in code stays guarded. Added suppressions in articles still count (plan 0030, T2).
 const ARTICLES = ['docs/articles/**/*.md'];
+// The two lines dotnet ef generates in migrations, designer files and model snapshots, compared whole after trimming (ADR-0026, amended 2026-12-19).
+const MIGRATIONS = /(^|\/)Migrations\/.*\.cs$/;
+const EF_LINES = ['#nullable disable', '#pragma warning disable 612, 618'];
 
 /** diff: Map<file, { added, removed }> → [{ file, what, line }] */
 export function findGuardChanges(diff) {
   const findings = [];
   for (const [file, change] of diff) {
     if (matchesAny(file, PROSE)) continue;
-    for (const line of change.added) for (const [re, what] of ADDED_PATTERNS) if (re.test(line)) findings.push({ file, what, line: line.trim() });
+    const isMigration = MIGRATIONS.test(file);
+    for (const line of change.added) {
+      if (isMigration && EF_LINES.includes(line.trim())) continue;
+      for (const [re, what] of ADDED_PATTERNS) if (re.test(line)) findings.push({ file, what, line: line.trim() });
+    }
     const isTest = /(^|\/)tests\//.test(file);
     const isArticle = matchesAny(file, ARTICLES);
     for (const line of change.removed) {
