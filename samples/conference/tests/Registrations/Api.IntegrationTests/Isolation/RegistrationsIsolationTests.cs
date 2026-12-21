@@ -33,7 +33,8 @@ public sealed class RegistrationsIsolationTests(RegistrationsApiHost app)
         app.SeedAsync(_tenant, Principal.User(_organiser), services =>
             RowLevelSecurityAssert.AllTenantTablesProtectedAsync(services.GetRequiredService<RegistrationsDbContext>(), _ct));
 
-    // The check above covers the tables the model has; this one names the projection's and the inbox's, so that a model without one fails too.
+    // The check above covers the tables the model has; this one names the projection's, the registrations' and the inbox's, so that a model
+    // without one fails too.
     [Theory]
     [InlineData("session_summaries")]
     [InlineData("registrations")]

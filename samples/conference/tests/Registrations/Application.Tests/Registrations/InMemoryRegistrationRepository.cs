@@ -9,13 +9,16 @@ namespace YAF.Samples.Conference.Registrations.Application.Tests.Registrations;
 internal sealed class InMemoryRegistrationRepository(IAggregateTracker tracker)
     : InMemoryRepository<Registration, RegistrationId>(tracker, registration => registration.Id), IRegistrationRepository
 {
-    public ValueTask<IReadOnlyList<RegistrationId>> ListOpenOfSessionAsync(SessionId sessionId, CancellationToken ct) =>
+    public ValueTask<IReadOnlyList<RegistrationId>> ListOpenOfSessionAsync(
+        SessionId sessionId, RegistrationId? after, int limit, CancellationToken ct) =>
         ValueTask.FromResult<IReadOnlyList<RegistrationId>>(
         [
             .. Stored
                 .Where(registration => registration.SessionId == sessionId
                     && registration.Status is RegistrationStatus.Pending or RegistrationStatus.Confirmed)
                 .Select(registration => registration.Id)
-                .OrderBy(id => id.Value),
+                .Where(id => after is not { } last || id.Value.CompareTo(last.Value) > 0)
+                .OrderBy(id => id.Value)
+                .Take(limit),
         ]);
 }

@@ -24,13 +24,23 @@ internal sealed class RegistrationRepository
     protected override IQueryable<RegistrationData> WithChildren(IQueryable<RegistrationData> source) => source;
 
     /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<RegistrationId>> ListOpenOfSessionAsync(SessionId sessionId, CancellationToken ct)
+    public async ValueTask<IReadOnlyList<RegistrationId>> ListOpenOfSessionAsync(
+        SessionId sessionId, RegistrationId? after, int limit, CancellationToken ct)
     {
         // The tenant's query filter and row-level security keep to the caller's tenant; the index over (tenant_id, session_id, status) serves it.
-        var ids = await _db.Registrations.AsNoTracking()
+        var open = _db.Registrations.AsNoTracking()
             .Where(registration => registration.SessionId == sessionId
-                && (registration.Status == RegistrationStatus.Pending || registration.Status == RegistrationStatus.Confirmed))
+                && (registration.Status == RegistrationStatus.Pending || registration.Status == RegistrationStatus.Confirmed));
+        if (after is { } last)
+        {
+            // The database compares the ids, so a page starts after the last id read however many registrations were cancelled since.
+            var lastId = last.Value;
+            open = open.Where(registration => registration.Id.CompareTo(lastId) > 0);
+        }
+
+        var ids = await open
             .OrderBy(registration => registration.Id)
+            .Take(limit)
             .Select(registration => registration.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);

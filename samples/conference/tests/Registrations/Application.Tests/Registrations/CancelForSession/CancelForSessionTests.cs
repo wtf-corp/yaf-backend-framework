@@ -52,6 +52,21 @@ public sealed class CancelForSessionTests
     }
 
     [Fact]
+    public async Task FanOut_OverMoreThanOnePage_SchedulesEveryRegistrationOnceAsync()
+    {
+        List<RegistrationId> open = [];
+        for (var i = 0; i < (2 * CancelRegistrationsForSessionHandler.PageSize) + 1; i++)
+        {
+            open.Add(await StoreAsync(_session));
+        }
+
+        var result = await FanOutAsync();
+
+        result.ShouldSucceed();
+        _scheduler.Scheduled().Should().Equal(open.OrderBy(id => id.Value).Select(Scheduled));
+    }
+
+    [Fact]
     public async Task FanOut_Twice_SchedulesTheSameJobsWithTheSameKeysAsync()
     {
         var pending = await StoreAsync(_session);

@@ -52,15 +52,45 @@ public sealed class RegistrationRepositoryTests(RegistrationsApiHost app)
         confirmed.Confirm().ShouldSucceed();
         var cancelled = Submit(session);
         cancelled.Cancel("registrations.registration.timed_out").ShouldSucceed();
+        var rejected = Submit(session);
+        rejected.Reject("catalog.session.seat_limit_reached").ShouldSucceed();
         var ofAnotherSession = Submit(SessionId.New());
-        await StoreAsync(pending, confirmed, cancelled, ofAnotherSession).ConfigureAwait(true);
+        await StoreAsync(pending, confirmed, cancelled, rejected, ofAnotherSession).ConfigureAwait(true);
         IReadOnlyList<RegistrationId> open = [];
 
         await app.SeedAsync(_tenant, _organiser, async services =>
-            open = await services.GetRequiredService<IRegistrationRepository>().ListOpenOfSessionAsync(session, _ct).ConfigureAwait(true))
+            open = await services.GetRequiredService<IRegistrationRepository>()
+                .ListOpenOfSessionAsync(session, null, 10, _ct).ConfigureAwait(true))
             .ConfigureAwait(true);
 
         open.Should().BeEquivalentTo([pending.Id, confirmed.Id]);
+    }
+
+    // The fan-out reads the open registrations in pages, each after the last id of the one before; the ids are compared in the database.
+    [Fact]
+    public async Task OpenRegistrations_ArePagedAfterAnIdAsync()
+    {
+        var session = SessionId.New();
+        Registration[] stored = [Submit(session), Submit(session), Submit(session), Submit(session), Submit(session)];
+        await StoreAsync(stored).ConfigureAwait(true);
+        List<IReadOnlyList<RegistrationId>> pages = [];
+
+        await app.SeedAsync(_tenant, _organiser, async services =>
+        {
+            var repository = services.GetRequiredService<IRegistrationRepository>();
+            RegistrationId? after = null;
+            IReadOnlyList<RegistrationId> page;
+            do
+            {
+                page = await repository.ListOpenOfSessionAsync(session, after, 2, _ct).ConfigureAwait(true);
+                pages.Add(page);
+                after = page.Count > 0 ? page[^1] : after;
+            }
+            while (page.Count == 2);
+        }).ConfigureAwait(true);
+
+        pages.Select(page => page.Count).Should().Equal(2, 2, 1);
+        pages.SelectMany(page => page).Should().Equal(stored.Select(registration => registration.Id).OrderBy(id => id.Value));
     }
 
     private static Registration Submit(SessionId session) =>
