@@ -15,14 +15,15 @@ namespace YAF.Samples.Conference.Catalog.Api.IntegrationTests.Sessions;
 
 // The consumer catalog.seat-release of Registrations' ReleaseSeatRequestedV1, the compensation of a registration that timed out (16 §1.1, §3):
 // a request delivered as a broker would deliver it frees the seat of the registration, so the next registration can take it; a release of a
-// seat that is not there succeeds, and a request delivered again changes nothing. Each test acts in a tenant of its own on the collection's
-// host.
+// seat that is not there succeeds, and a request delivered again changes nothing. The consumer runs as the system principal with the user who
+// caused the release as initiator. Each test acts in a tenant of its own on the collection's host.
 [Trait("Category", "Docker")]
 [Collection<CatalogApiHost>]
 public sealed class SeatReleaseTests(CatalogApiHost app)
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = app.NewTenant();
+    private readonly UserId _registrant = UserId.New();
     private readonly Guid _registration = Guid.NewGuid();
 
     [Fact]
@@ -80,10 +81,24 @@ public sealed class SeatReleaseTests(CatalogApiHost app)
             .ConfigureAwait(true)).Should().Equal(1);
     }
 
+    [Fact]
+    public async Task Release_IsStampedWithTheSystemActorAndTheInitiatorAsync()
+    {
+        var session = await StorePublishedAsync(capacity: 1).ConfigureAwait(true);
+        await DeliverAsync(new ReserveSeatRequestedV1(session.Value, _registration)).ConfigureAwait(true);
+
+        await DeliverAsync(new ReleaseSeatRequestedV1(session.Value, _registration)).ConfigureAwait(true);
+
+        (await QueryAsync<Guid>($"SELECT modified_by AS \"Value\" FROM sessions WHERE id = {session.Value}").ConfigureAwait(true))
+            .Should().Equal(_registrant.Value);
+        (await QueryAsync<string>($"SELECT actor || ' ' || initiator AS \"Value\" FROM yaf_audit WHERE entity = 'Seat.IMemento' AND operation = 'delete'")
+                .ConfigureAwait(true)).Should().Equal($"system:consumer:catalog.seat-release user:{_registrant}");
+    }
+
     private async Task DeliverAsync<TEvent>(TEvent request)
         where TEvent : IIntegrationEvent
     {
-        await app.Messaging.DeliverAsync(request, _tenant, new PrincipalRef(PrincipalKind.User, UserId.New()), ct: _ct).ConfigureAwait(true);
+        await app.Messaging.DeliverAsync(request, _tenant, new PrincipalRef(PrincipalKind.User, _registrant), ct: _ct).ConfigureAwait(true);
         await app.Messaging.WaitForIdleAsync(_ct).ConfigureAwait(true);
     }
 
