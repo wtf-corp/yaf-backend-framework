@@ -91,7 +91,7 @@ Each `Api` project has `Requests/*.http` files that exercise every endpoint with
 | Idempotent consumer through the inbox; projection | `Registrations/Application/Sessions/IntegrationEvents/` |
 | Consumer and job running as the system actor with the user as initiator; `[SystemOnly]` command dispatched from a consumer | `Catalog: ReserveSeatOnRegistration` → `ReserveSeat` |
 | Process manager with timeout and compensation | `Registrations/Application/Registrations/RegistrationProcess.cs` |
-| Job with delay and quiet hours; job fan-out | `SendSessionReminder`, `CancelRegistrationsForSession` |
+| Job with delay and quiet hours; job fan-out | `SessionReminder`, `CancelRegistrationsForSession` |
 | Cron job with tenant fan-out | `CloseFinishedSessions` |
 | Cross-tenant elevation (operator report) | `Catalog: CountSessionsAcrossTenants` |
 | Additional tenants in one request | `Catalog: ListSessionsAcrossMyTenants` |
@@ -120,7 +120,7 @@ Each `Api` project has `Requests/*.http` files that exercise every endpoint with
 
 > **Amended 2026-12-17**, by the owner's answers of 2026-12-17 to Q3 and Q4, option (a) of each (`specs/0033-m8-sample-flow/plan.md`, decision log; deviations 1 and 4). M8 builds the rows above as follows:
 >
-> - `SendSessionReminder` is Catalog's job `catalog.send-session-reminder`, scheduled by `PublishSession`. Its handler reminds through an application port, `ISessionReminders`, with the job's id as idempotency key (`07-jobs-and-scheduling.md` §1.1). The sample's implementation of the port writes a log line with ids only: a shortcut, marked `// SAMPLE-ONLY:` with an entry in the sample's ADRs, as §4 allows, since the sample has no channel to remind through before M9 (Q3; deviation 4).
+> - `SessionReminder` is Catalog's job `catalog.send-session-reminder`, scheduled by `PublishSession`. Its handler reminds through an application port, `ISessionReminders`, with the job's id as idempotency key (`07-jobs-and-scheduling.md` §1.1). The sample's implementation of the port writes a log line with ids only: a shortcut, marked `// SAMPLE-ONLY:` with an entry in the sample's ADRs, as §4 allows, since the sample has no channel to remind through before M9 (Q3; deviation 4).
 > - `CancelRegistrationsForSession` is Registrations' job: the consumer of `SessionCancelledV2` schedules it, and it schedules one job per open registration of the session.
 > - Catalog has no process manager and so no `yaf_process_state`; it has `yaf_jobs`, `yaf_cron_occurrences` and `yaf_leases` (Q4; deviation 1).
 > - What of §1.1 and of this map M8 leaves to later milestones: `Idempotency-Key` on `SubmitRegistration`, controllers for `Registrations`, the server-sent notification of a cancelled registration, `GetMyRegistrations` and the user's own `CancelRegistration` with resource-level authorization go to M9; retention of `Registration` to M10 and its erasure to M12; the `.http` files and the test of the README's map to M13; `Conference`, the schedule beyond what `Session` has, slides and the waitlist to the milestones of those concepts.
