@@ -33,6 +33,6 @@ public static class YafArchitectureRules
 
         // ArchUnitNET caches an architecture by the names of its modules alone, so two sets of assemblies with the same names would share
         // the first one's references.
-        return new YafArchitectureRuleSet(new ArchLoader().WithoutArchitectureCache().LoadAssemblies(assemblies).Build());
+        return new YafArchitectureRuleSet(new ArchLoader().WithoutArchitectureCache().LoadAssemblies(assemblies).Build(), [.. assemblies]);
     }
 }

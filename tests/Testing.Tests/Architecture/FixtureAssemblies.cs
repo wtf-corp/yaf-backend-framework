@@ -30,6 +30,40 @@ internal sealed class FixtureAssemblies : IDisposable
             contract is null ? ["System.Runtime"] : ["System.Runtime", contract.Assembly.GetName().Name!],
             (name, attributes, contract));
 
+    // The assembly is named as the namespace. The class implements IIntegrationEvent of YAF.Core and derives from Missing.Base of an
+    // assembly that does not exist, so the runtime cannot load it.
+    public Assembly WriteUnloadableContract(string @namespace, string name)
+    {
+        var identity = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', FormatVersion, "unloadable-contract", @namespace, name)))
+            .AsSpan(0, 16));
+        var path = Path.Combine(s_directory, $"{identity:N}.dll");
+        if (!File.Exists(path))
+        {
+            var metadata = new MetadataBuilder();
+            metadata.AddModule(0, metadata.GetOrAddString(@namespace + ".dll"), metadata.GetOrAddGuid(identity), default, default);
+            metadata.AddAssembly(metadata.GetOrAddString(@namespace), new Version(1, 0, 0, 0), default, default, 0, AssemblyHashAlgorithm.None);
+            metadata.AddTypeDefinition(
+                default, default, metadata.GetOrAddString("<Module>"), default,
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+            var core = metadata.AddAssemblyReference(metadata.GetOrAddString("YAF.Core"), new Version(1, 0, 0, 0), default, default, 0, default);
+            var missing = metadata.AddAssemblyReference(metadata.GetOrAddString("Missing"), new Version(1, 0, 0, 0), default, default, 0, default);
+            var definition = metadata.AddTypeDefinition(
+                TypeAttributes.Public | TypeAttributes.Sealed, metadata.GetOrAddString(@namespace), metadata.GetOrAddString(name),
+                metadata.AddTypeReference(missing, metadata.GetOrAddString("Missing"), metadata.GetOrAddString("Base")),
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+            metadata.AddInterfaceImplementation(
+                definition,
+                metadata.AddTypeReference(core, metadata.GetOrAddString("YAF.Core.Messaging"), metadata.GetOrAddString("IIntegrationEvent")));
+            var image = new BlobBuilder();
+            new ManagedPEBuilder(
+                PEHeaderBuilder.CreateLibraryHeader(), new MetadataRootBuilder(metadata), new BlobBuilder(),
+                deterministicIdProvider: _ => new BlobContentId(identity, 1)).Serialize(image);
+            File.WriteAllBytes(path, image.ToArray());
+        }
+
+        return _context.LoadFromAssemblyPath(path);
+    }
+
     public void Dispose() => _context.Unload();
 
     private Assembly Write(string name, string[] references, (string Name, TypeAttributes Attributes, Type? Contract)? declared)
