@@ -95,6 +95,16 @@ public sealed class ContractRulesTests : IDisposable
     }
 
     [Fact]
+    public void ContractWithAnIdOnlyInALambdaOrAnIterator_IsNoViolation()
+    {
+        var contract = new PosterHung(Guid.CreateVersion7());
+
+        var violations = s_violations.Value;
+
+        violations.Should().NotContain(violation => violation.StartsWith(contract.GetType().FullName!, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void CommandWithAnId_IsNoViolation()
     {
         var command = new CancelBookingCommand(BookingId.New());
