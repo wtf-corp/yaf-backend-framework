@@ -38,7 +38,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TenantId _tenant = TenantId.New();
     private readonly KeyValuePair<string, string?>[] _keys = Instance<CourseContext>.NewRingKeys();
-    private readonly TestClock _clock = new();
+    private readonly StepClock _clock = new();
 
     [Fact]
     public async Task Unsealed_RisesWhileStoppedAndReturnsToZeroAfterSeal()
@@ -121,7 +121,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
 
         // Three intervals without a beat stall the heartbeat; the worker host beats it while the run seals the row written meanwhile.
         await SaveCourseAsync(writer, "After the start");
-        ((FakeTimeProvider)_clock.TimeProvider).Advance(TimeSpan.FromSeconds(15));
+        await _clock.StepAsync(TimeSpan.FromSeconds(15), _ct);
         await Eventually.Async(async () => (await SealsAsync(writer).ConfigureAwait(true)).Should().Be(2), TimeSpan.FromSeconds(30), _ct);
         var live = await services.GetRequiredService<HealthCheckService>()
             .CheckHealthAsync(registration => registration.Tags.Contains(YafHealthTags.Live), _ct);
@@ -139,7 +139,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         var connection = await NewDatabaseAsync();
         using var writer = Writer(connection);
         var liveness = new ConcurrentQueue<HealthStatus>();
-        using var services = ServiceHost(connection, builder => SlowBatches.Register(builder, (FakeTimeProvider)_clock.TimeProvider, liveness));
+        using var services = ServiceHost(connection, builder => SlowBatches.Register(builder, _clock, liveness));
         var host = WorkerHost(services);
         await SaveCoursesAsync(writer, 500);
 
@@ -178,7 +178,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         await Eventually.Async(
             () =>
             {
-                ((FakeTimeProvider)_clock.TimeProvider).Advance(TimeSpan.FromSeconds(5));
+                _clock.Advance(TimeSpan.FromSeconds(5));
                 refusing.Attempts.Should().BeGreaterThanOrEqualTo(2);
                 return Task.CompletedTask;
             },
@@ -230,14 +230,14 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
 
     private async Task<string> NewDatabaseAsync() => (await IsolationHost.CreateAsync(postgres, _ct).ConfigureAwait(true)).ConnectionString;
 
-    private Instance<CourseContext> Writer(string connection) => new(connection, _tenant, _keys, _clock.TimeProvider);
+    private Instance<CourseContext> Writer(string connection) => new(connection, _tenant, _keys, _clock);
 
     // A host whose scopes act as the system principal, as the sealer's do; it keeps the security events recorded in it.
     private Instance<CourseContext> Sealer(string connection) => new(
         connection,
         _tenant,
         _keys,
-        _clock.TimeProvider,
+        _clock,
         services => services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForSystem("audit-sealer", _tenant)));
 
     // The services of AddYafPostgres and AddYafApplication for the course context, as a service registers them; scopes are validated.
@@ -246,7 +246,7 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });
         builder.Configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("ConnectionStrings:courses", connection)]);
         builder.Configuration.AddInMemoryCollection(_keys);
-        builder.Services.AddSingleton(_clock.TimeProvider);
+        builder.Services.AddSingleton<TimeProvider>(_clock);
         builder.Services.AddYafApplication(_ => { });
         builder.AddYafPostgres<CourseContext>("courses");
         configure?.Invoke(builder.Services);
@@ -370,10 +370,10 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
 
     // Makes each of the first two batches of the sealer's first run last three seal intervals on the test clock, the time after which a
     // heartbeat not beaten is stalled, and records liveness as each of them starts.
-    private sealed class SlowBatches(IAuditRowSource inner, HealthCheckService health, FakeTimeProvider clock, ConcurrentQueue<HealthStatus> liveness)
+    private sealed class SlowBatches(IAuditRowSource inner, HealthCheckService health, StepClock clock, ConcurrentQueue<HealthStatus> liveness)
         : IAuditRowSource
     {
-        public static void Register(IServiceCollection services, FakeTimeProvider clock, ConcurrentQueue<HealthStatus> liveness)
+        public static void Register(IServiceCollection services, StepClock clock, ConcurrentQueue<HealthStatus> liveness)
         {
             var source = services.Last(descriptor => descriptor.ServiceType == typeof(IAuditRowSource)).ImplementationFactory!;
             services.AddScoped<IAuditRowSource>(provider =>
@@ -386,10 +386,53 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
             {
                 var report = await health.CheckHealthAsync(registration => registration.Tags.Contains(YafHealthTags.Live), ct).ConfigureAwait(true);
                 liveness.Enqueue(report.Status);
-                clock.Advance(TimeSpan.FromSeconds(15));
+                await clock.StepAsync(TimeSpan.FromSeconds(15), ct).ConfigureAwait(true);
             }
 
             return await inner.NextBatchAsync(maxRows, ct).ConfigureAwait(true);
+        }
+    }
+
+    // The test clock, from the start instant of TestClock. It counts the one-shot timers set since the last periodic timer, after
+    // SingletonWorkerHostTests.CountingClock: the sealer sets its periodic timer inside its run before it first yields, and the worker host
+    // sets a one-shot timer of one tick after each beat while the run goes on. A step the heartbeat has to survive comes only while the host
+    // waits on that timer, and ends once the host has beaten at the new time and set its next one.
+    private sealed class StepClock() : FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
+    {
+        private int _oneShots;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (period == Timeout.InfiniteTimeSpan)
+            {
+                Interlocked.Increment(ref _oneShots);
+            }
+            else
+            {
+                Interlocked.Exchange(ref _oneShots, 0);
+            }
+
+            return timer;
+        }
+
+        public async Task StepAsync(TimeSpan by, CancellationToken ct)
+        {
+            await UntilAsync(() => Volatile.Read(ref _oneShots) >= 1, "the worker host waits on the clock", ct).ConfigureAwait(true);
+            var set = Volatile.Read(ref _oneShots);
+            Advance(by);
+            await UntilAsync(() => Volatile.Read(ref _oneShots) > set, "the worker host waits on the clock again", ct).ConfigureAwait(true);
+        }
+
+        private static async Task UntilAsync(Func<bool> condition, string because, CancellationToken ct)
+        {
+            var started = System.GetTimestamp();
+            while (!condition())
+            {
+                System.GetElapsedTime(started).Should().BeLessThan(TimeSpan.FromSeconds(30), because);
+                ct.ThrowIfCancellationRequested();
+                await Task.Yield();
+            }
         }
     }
 }
