@@ -1,6 +1,6 @@
 # ADR-0048 — Typed ids inside a service, plain guids in what services share
 
-> **Status** Proposed
+> **Status** Accepted, by the owner's decision of 2026-12-21 (`specs/0036-typed-ids/plan.md`, decision log)
 > **Date** 2026-12
 > **Deciders** maintainers
 > **Supersedes** nothing. It sets the scope of "Typed ids" of ADR-0007, whose decision stands
@@ -128,6 +128,8 @@ What this changes outside the repository's own code:
 | Analyzer `YAF2009`, extended by decision 6 (follow-up 4) | The same parameter in a type that implements `IJob`, whatever its accessibility: an `internal` job with a `Guid` id |
 | Proposed, not decided here: a rule in `YAF.Testing.Architecture` that no member of an integration event contract, or of a type nested in one, implements `ITypedId` | That a contract carries no typed id, an app's or YAF.Core's. Today nothing checks it: `contracts.approved.txt` prints `string(uuid)` for a `Guid` and a typed id alike |
 | Review only | That a contract carries no typed id, until the rule above exists; ids declared as properties instead of constructor parameters, which `YAF2009` does not see, in a job too; process state, timeout messages and queued commands; that a `Guid` in an adapter stays in a type private to it; that the mapping is in the first receiving code; `id.Value` in logs and tags |
+
+> **Amended 2026-12-22**, by the owner's decisions of 2026-12-21 (`specs/0036-typed-ids/plan.md`, decision log): the rule proposed above is decided and built. `YafArchitectureRuleSet.Violations()` of `YAF.Testing` reports a member of an integration event contract, or of a type nested in one, whose type implements `ITypedId`, and a type that implements both `IJob` and `IIntegrationEvent` (`spec/15-testing.md` §4, rules 11 and 12); the sample's contracts are held to both. So that a contract carries no typed id is no longer review only, and the cost "Nothing mechanical keeps a typed id out of a contract" no longer holds. Follow-up 1 is done: a job with a typed id builds, so the interim guidance "Until follow-up 1 has merged, a job with a typed id does not build" no longer applies. The rest of the decision is unchanged.
 
 ## Guidance for agents
 
