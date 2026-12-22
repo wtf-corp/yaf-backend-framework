@@ -7,6 +7,7 @@ Illustrative; adapt names. Files are under `Domain/Sessions/` of the Catalog ser
 ```csharp
 [TypedId] public readonly partial record struct SessionId;
 [TypedId] public readonly partial record struct SeatId;
+[TypedId] public readonly partial record struct RegistrationId;   // Catalog's own id for a Registrations aggregate (ADR-0048)
 
 public enum SessionStatus { Draft, Published, Cancelled, Completed }
 public enum SessionTrigger { Publish, Reserve, Cancel, Complete }
@@ -125,11 +126,11 @@ public partial class Session
 public sealed class Seat : Entity<SeatId, Seat, Seat.IMemento>, IOriginator<Seat, Seat.IMemento>
 {
     private Seat(SeatId id) : base(id) { }
-    public Guid RegistrationId { get; private set; }      // another context's id: by value only
+    public RegistrationId RegistrationId { get; private set; }      // another context's aggregate: by id only
 
-    internal static Seat Create(SeatId id, Guid registrationId) => new(id) { RegistrationId = registrationId };
+    internal static Seat Create(SeatId id, RegistrationId registrationId) => new(id) { RegistrationId = registrationId };
 
-    public interface IMemento : IOwnedEntityMemento { Guid RegistrationId { get; set; } }
+    public interface IMemento : IOwnedEntityMemento { RegistrationId RegistrationId { get; set; } }
 
     protected override void SnapshotCore(IMemento m) => m.RegistrationId = RegistrationId;
     protected override void RestoreCore(IMemento m) => RegistrationId = m.RegistrationId;
@@ -142,7 +143,7 @@ public sealed class Seat : Entity<SeatId, Seat, Seat.IMemento>, IOriginator<Seat
 ```csharp
 public partial class Session
 {
-    public Result<SeatId> ReserveSeat(Guid registrationId)
+    public Result<SeatId> ReserveSeat(RegistrationId registrationId)
     {
         var next = Lifecycle.Fire(Status, SessionTrigger.Reserve);
         if (next.IsFailure) return next.Errors.ToArray();
@@ -167,7 +168,7 @@ public sealed class SeatLimitNotExceeded(int taken, int capacity) : IBusinessRul
     public bool IsSatisfied() => taken < capacity;
 }
 
-public sealed record SeatReserved(SessionId SessionId, SeatId SeatId, Guid RegistrationId) : DomainEvent;
+public sealed record SeatReserved(SessionId SessionId, SeatId SeatId, RegistrationId RegistrationId) : DomainEvent;
 
 public sealed class OpenSessions(DateTimeOffset now) : Specification<Session.IMemento>
 {
@@ -185,9 +186,9 @@ public class SessionReserveSeatTests
     public void ReserveSeat_WhenFull_ReturnsFullError()
     {
         var session = SessionMother.Published(capacity: 1);
-        session.ReserveSeat(Guid.CreateVersion7());
+        session.ReserveSeat(RegistrationId.New());
 
-        var result = session.ReserveSeat(Guid.CreateVersion7());
+        var result = session.ReserveSeat(RegistrationId.New());
 
         result.IsFailure.Should().BeTrue();
         result.FirstError.Code.Should().Be(Session.Errors.Full.Code);
@@ -199,7 +200,7 @@ public class SessionReserveSeatTests
     {
         var session = SessionMother.Published(capacity: 2);
 
-        var result = session.ReserveSeat(Guid.CreateVersion7());
+        var result = session.ReserveSeat(RegistrationId.New());
 
         result.IsSuccess.Should().BeTrue();
         session.DomainEvents.OfType<SeatReserved>().Should().ContainSingle();
@@ -221,5 +222,5 @@ Notes:
 - Assert on error **codes**, never on messages.
 - `SessionMother` is a test builder in the test project; test data is synthetic.
 - `FakeSessionMemento` is a plain class implementing `Session.IMemento` in the test project; it needs no EF Core. `MementoAssert` comes from `YAF.Testing`, which a domain test project can reference without pulling in ASP.NET Core or EF Core.
-- Memento members are typed (`Period`, `SessionStatus`); the specification compares them directly. `Seat.RegistrationId` is a `Guid` only because it is another context's id.
+- Memento members are typed (`Period`, `SessionStatus`, `RegistrationId`); the specification compares them directly. `RegistrationId` names an aggregate of the Registrations service, and Catalog declares it in its own domain: a service never reuses another's id type, and only an integration event contract carries the id as a `Guid` (ADR-0048).
 - The storage class is not written by hand: the infrastructure project declares `[MementoData] internal sealed partial class SessionData : Session.IMemento;` and the generator emits the members (`yaf-persistence`).
