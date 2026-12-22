@@ -43,7 +43,7 @@ An endpoint binds, builds a request, calls `IDispatcher.SendAsync`, and maps the
 8. **REQUIRED** Collections return `{ items, hasMore, nextCursor, totalCount }`, never a bare array; `limit` is clamped; unknown query parameters are `400`.
 9. **REQUIRED** Single-resource `GET` returns `ETag` (the aggregate root's version) with `Cache-Control: private, no-cache`, so conditional `GET` works; other responses get `no-store`. Writes honour `If-Match` → `412`.
 10. **REQUIRED** A resource in another tenant is `404`. A tenant id in route or query must equal the resolved tenant unless the endpoint is `[CrossTenant]`.
-11. **REQUIRED** Domain types are never serialized. Requests refuse unknown JSON members.
+11. **REQUIRED** Domain types are never serialized. Requests refuse unknown JSON members. Ids are typed where the endpoint binds a command, a query, their `Input` or a response. An API's own DTO may carry plain ids only if it is `internal` or declares its ids as properties, which `YAF2009` does not report (`02` §3, note of 2026-12-18); the endpoint maps them before it dispatches (ADR-0048).
 12. **REQUIRED** Endpoints are named methods with XML docs (lambdas lose the comments); a change to the API updates the committed `openapi/v1.json`.
 13. **REQUIRED** No custom correlation or trace headers: `traceparent` in, `traceresponse` out.
 14. **REQUIRED** CORS origins are listed explicitly; `*` is refused outside Development. API docs are served only when `ApiDocs:Enabled`; the content security policy is relaxed for the documentation UI in Development only.

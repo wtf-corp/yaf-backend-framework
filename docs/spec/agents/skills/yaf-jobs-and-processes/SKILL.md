@@ -37,7 +37,7 @@ First match wins.
 
 Jobs
 
-1. **REQUIRED** Jobs are records with a stable `[Job("<service>.<name>")]` (at most 189 characters) and a `[JsonSerializable]` entry in a `JsonSerializerContext` of their assembly, from which the payload is written. Payloads are ids and small values, classified like any contract; a `[SecretData]` member is refused when the handlers are registered. The sample's job types are `internal` and carry `Guid` ids that the handler turns into typed ids.
+1. **REQUIRED** Jobs are records with a stable `[Job("<service>.<name>")]` (at most 189 characters) and a `[JsonSerializable]` entry in a `JsonSerializerContext` of their assembly, from which the payload is written. Payloads are ids and small values, classified like any contract; a `[SecretData]` member is refused when the handlers are registered. A job carries its service's typed ids, as a command does (ADR-0048), and may be `public` or `internal`; `YAF2009` reports a raw `Guid` id in a job of either. A job that a test project other than its assembly's own builds is `public`.
 2. **REQUIRED** Schedule with `IJobScheduler.Schedule` inside the current unit of work so a failed command schedules nothing. Use `ScheduleDetachedAsync` only outside any unit of work.
 3. **REQUIRED** A job runs in the tenant it was scheduled in, as the system principal `Principal.System("job:<name>")` (`Actor`); the scheduling user is the `Initiator`, for stamps, audit and correlation only. Never set tenant or principal inside a handler (YAF4004), and never decide access on the initiator: if the work depends on what the user may do **now**, ask `IPrivilegeSource` for the initiator explicitly. A job handler may dispatch requests through `IDispatcher`, and only `[SystemOnly]` ones.
 4. **REQUIRED** Handlers are idempotent: a job can run more than once. Use `JobContext.JobId` as the idempotency key for external calls.
@@ -80,7 +80,7 @@ Job:
 
 ```csharp
 [Job("registrations.cancel-registration-of-cancelled-session")]
-internal sealed record CancelRegistrationOfCancelledSession(Guid RegistrationId) : IJob;
+public sealed record CancelRegistrationOfCancelledSession(RegistrationId RegistrationId) : IJob;
 
 [JsonSerializable(typeof(CancelRegistrationOfCancelledSession))]
 internal sealed partial class CancelForSessionJobsContext : JsonSerializerContext;
@@ -88,11 +88,11 @@ internal sealed partial class CancelForSessionJobsContext : JsonSerializerContex
 internal sealed class CancelRegistrationOfCancelledSessionHandler(IDispatcher dispatcher) : IJobHandler<CancelRegistrationOfCancelledSession>
 {
     public async ValueTask<Result> HandleAsync(CancelRegistrationOfCancelledSession job, JobContext context, CancellationToken ct) =>
-        await dispatcher.SendAsync(new CancelRegistrationCommand(RegistrationId.From(job.RegistrationId), "registrations.registration.session_cancelled"), ct);
+        await dispatcher.SendAsync(new CancelRegistrationCommand(job.RegistrationId, "registrations.registration.session_cancelled"), ct);
 }
 
 // in the fan-out job's handler, once per open registration:
-scheduler.Schedule(new CancelRegistrationOfCancelledSession(registration.Value),
+scheduler.Schedule(new CancelRegistrationOfCancelledSession(registration),
     new JobOptions(DeduplicationKey: $"registrations.cancel-registration-of-cancelled-session:{registration}"));
 ```
 

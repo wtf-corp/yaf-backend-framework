@@ -38,7 +38,7 @@ First match wins.
 
 ## Rules
 
-1. **REQUIRED** Ids are source-generated typed ids, UUIDv7, assigned by the domain at creation (`SessionId.New()`). No "empty until saved" id; no raw `Guid` named `*Id` on public members (YAF2009).
+1. **REQUIRED** Ids are source-generated typed ids, UUIDv7, assigned by the domain at creation (`SessionId.New()`). No "empty until saved" id. An id your service declares is typed in every type the service owns: domain, commands, queries, responses, jobs, process state. It is a plain `Guid` only in an integration event contract and in a DTO or row type private to an adapter, mapped in the first code that receives it (ADR-0048). Your domain declares its own id for another service's aggregate; it never reuses that service's type. YAF2009 reports a raw `Guid` named `id` or `*Id` on a public or protected member of a public type, and in a job (`IJob`) of any accessibility; it skips integration event contracts.
 2. **REQUIRED** Aggregate constructors are `private` or `internal`. Creation goes through `static Result<T> Create(...)` or an `AggregateBuilder<T>` whose `Build()` returns `Result<T>`.
 3. **REQUIRED** No public setters. Collections are exposed as `IReadOnlyCollection<T>` / `IReadOnlyList<T>` (architecture test).
 4. **REQUIRED** State changes only through behaviour methods named in the ubiquitous language. A behaviour that can fail returns `Result` / `Result<T>`; it never throws for a business outcome.
