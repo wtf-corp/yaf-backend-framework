@@ -222,5 +222,5 @@ Notes:
 - Assert on error **codes**, never on messages.
 - `SessionMother` is a test builder in the test project; test data is synthetic.
 - `FakeSessionMemento` is a plain class implementing `Session.IMemento` in the test project; it needs no EF Core. `MementoAssert` comes from `YAF.Testing`, which a domain test project can reference without pulling in ASP.NET Core or EF Core.
-- Memento members are typed (`Period`, `SessionStatus`, `RegistrationId`); the specification compares them directly. `RegistrationId` names an aggregate of the Registrations service, and Catalog declares it in its own domain: a service never reuses another's id type, and only an integration event contract carries the id as a `Guid` (ADR-0048).
+- Memento members are typed (`Period`, `SessionStatus`, `RegistrationId`); the specification compares them directly. `RegistrationId` names an aggregate of the Registrations service, and Catalog declares it in its own domain: a service never reuses another's id type, and only an integration event contract, or a DTO or row type private to an adapter, carries the id as a `Guid` (ADR-0048).
 - The storage class is not written by hand: the infrastructure project declares `[MementoData] internal sealed partial class SessionData : Session.IMemento;` and the generator emits the members (`yaf-persistence`).
