@@ -93,7 +93,7 @@ public sealed class WriteOutsideUnitOfWorkTests(YafPostgreSqlFixture postgres) :
     private static void Publish(Scope scope)
         => scope.Get<IIntegrationEventPublisher>().Publish(new CourseOpenedV1("Domain modelling"), new PublishOptions("course-1"));
 
-    private static void Schedule(Scope scope) => scope.Get<IJobScheduler>().Schedule(new CourseReminder(Guid.CreateVersion7()));
+    private static void Schedule(Scope scope) => scope.Get<IJobScheduler>().Schedule(new CourseReminder(CourseId.New()));
 
     // Runs the write in a query transaction of the scope, as a query handler would.
     private Task<Result> InQueryAsync(Scope scope, Action write)

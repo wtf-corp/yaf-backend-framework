@@ -134,7 +134,7 @@ public sealed class JobSignalTests(YafPostgreSqlFixture postgres) : IClassFixtur
         var result = await scope.Get<IUnitOfWork>().ExecuteAsync(
             async token =>
             {
-                await scope.Get<IJobScheduler>().ScheduleDetachedAsync(new CourseReminder(Guid.CreateVersion7()), null, token).ConfigureAwait(true);
+                await scope.Get<IJobScheduler>().ScheduleDetachedAsync(new CourseReminder(CourseId.New()), null, token).ConfigureAwait(true);
                 afterDetached = _signal.Count;
                 return Result.Failure(CourseErrors.Refused.ToError());
             },
@@ -223,7 +223,7 @@ public sealed class JobSignalTests(YafPostgreSqlFixture postgres) : IClassFixtur
             => _scope.ServiceProvider.GetRequiredService<T>();
 
         // Schedules a reminder of a new course.
-        public void Schedule() => Get<IJobScheduler>().Schedule(new CourseReminder(Guid.CreateVersion7()));
+        public void Schedule() => Get<IJobScheduler>().Schedule(new CourseReminder(CourseId.New()));
 
         public void Dispose()
         {

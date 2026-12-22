@@ -12,9 +12,9 @@ public sealed class JobRegistryTests
     public void TwoTypesWithOneName_AreRefused()
     {
         var registry = new JobRegistry();
-        registry.Add(SampleJobs.Listed(new CloseSession(Guid.Empty)));
+        registry.Add(SampleJobs.Listed(new CloseSession(SessionId.From(Guid.Empty))));
 
-        var add = () => registry.Add(SampleJobs.Listed(new CloseHall(Guid.Empty)));
+        var add = () => registry.Add(SampleJobs.Listed(new CloseHall(HallId.From(Guid.Empty))));
 
         add.Should().Throw<InvalidOperationException>()
             .Which.Message.Should().Contain(nameof(CloseSession)).And.Contain(nameof(CloseHall)).And.Contain("tests.close-session");
@@ -23,7 +23,7 @@ public sealed class JobRegistryTests
     [Fact]
     public void JobTypeWithoutTheAttribute_IsRefused()
     {
-        var add = () => new JobRegistry().Add(SampleJobs.Listed(new Unnamed(Guid.Empty)));
+        var add = () => new JobRegistry().Add(SampleJobs.Listed(new Unnamed(SessionId.From(Guid.Empty))));
 
         add.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain(nameof(Unnamed)).And.Contain("[Job(name)]");
     }
@@ -32,7 +32,7 @@ public sealed class JobRegistryTests
     public void TwoHandlersOfOneJob_AreRefused()
     {
         var registry = new JobRegistry();
-        registry.Add(SampleJobs.Listed(new CloseSession(Guid.Empty)));
+        registry.Add(SampleJobs.Listed(new CloseSession(SessionId.From(Guid.Empty))));
 
         var add = () => registry.Add(JobHandlerRegistration.Create<CloseSession, OtherHandler<CloseSession>>());
 
@@ -55,7 +55,7 @@ public sealed class JobRegistryTests
         var registry = new JobRegistry();
 
         var personal = registry.Add(SampleJobs.Listed(new RemindSpeaker(SyntheticData.Email(1))));
-        var plain = registry.Add(SampleJobs.Listed(new CloseSession(Guid.Empty)));
+        var plain = registry.Add(SampleJobs.Listed(new CloseSession(SessionId.From(Guid.Empty))));
 
         (personal.IsClassified, plain.IsClassified).Should().Be((true, false));
     }
@@ -64,7 +64,7 @@ public sealed class JobRegistryTests
     public void Find_ByNameAndByType()
     {
         var registry = new JobRegistry();
-        var added = registry.Add(SampleJobs.Listed(new CloseSession(Guid.Empty)));
+        var added = registry.Add(SampleJobs.Listed(new CloseSession(SessionId.From(Guid.Empty))));
 
         registry.TryFind("tests.close-session", out var byName).Should().BeTrue();
         registry.TryFind(typeof(CloseSession), out var byType).Should().BeTrue();

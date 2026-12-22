@@ -44,7 +44,7 @@ public sealed class JobsAcceptanceTests
     public async Task CommandThatFails_SchedulesNothing()
     {
         using var app = await StartAsync().ConfigureAwait(true);
-        var command = new ScheduleHandler.Command(new StoreNoteLater(Guid.CreateVersion7()), new JobOptions(app.Clock.Now.AddHours(1)), Fails: true);
+        var command = new ScheduleHandler.Command(new StoreNoteLater(NoteId.New()), new JobOptions(app.Clock.Now.AddHours(1)), Fails: true);
 
         var (result, _) = await SendAsync(app, app.NewTenant(), command).ConfigureAwait(true);
 
@@ -75,8 +75,8 @@ public sealed class JobsAcceptanceTests
         var (first, duplicate) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var options = new JobOptions(app.Clock.Now.AddSeconds(1), DeduplicationKey: "note");
 
-        await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(first), options)).ConfigureAwait(true);
-        var (second, _) = await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(duplicate), options)).ConfigureAwait(true);
+        await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(NoteId.From(first)), options)).ConfigureAwait(true);
+        var (second, _) = await SendAsync(app, tenant, new ScheduleHandler.Command(new StoreNoteLater(NoteId.From(duplicate)), options)).ConfigureAwait(true);
         app.Clock.Advance(TimeSpan.FromSeconds(1));
         await app.Jobs.RunDueAsync(Ct).ConfigureAwait(true);
 

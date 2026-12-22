@@ -1,5 +1,6 @@
 using IntegrationTestApp;
 using IntegrationTestApp.Jobs;
+using IntegrationTestApp.Notes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -212,7 +213,7 @@ public sealed class FactoryJobsTests
     {
         public ValueTask<Result> HandleAsync(Command request, CancellationToken ct)
         {
-            jobs.Schedule(new StoreNoteLater(request.NoteId), request.Options);
+            jobs.Schedule(new StoreNoteLater(NoteId.From(request.NoteId)), request.Options);
             return ValueTask.FromResult(Result.Success());
         }
 

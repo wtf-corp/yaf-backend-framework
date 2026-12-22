@@ -28,7 +28,7 @@ public sealed class JobPayloadProtectionTests : IDisposable
     private static readonly TenantId s_otherTenant = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-000000000002"));
     private static readonly UserId s_user = UserId.From(Guid.Parse("0192aa00-0000-7000-8000-000000000002"));
     private static readonly RemindSpeaker s_classified = new(SyntheticData.Email(1));
-    private static readonly SendReminder s_plain = new(Guid.Parse("0193c000-0000-7000-8000-000000000003"), "Hall A");
+    private static readonly SendReminder s_plain = new(SessionId.From(Guid.Parse("0193c000-0000-7000-8000-000000000003")), "Hall A");
 
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 15, 9, 30, 0, 125, TimeSpan.Zero));
     private readonly InMemoryJobStore _store;

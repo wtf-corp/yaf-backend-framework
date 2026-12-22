@@ -1,5 +1,6 @@
 using IntegrationTestApp;
 using IntegrationTestApp.Jobs;
+using IntegrationTestApp.Notes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
@@ -56,7 +57,7 @@ public sealed class TestAppJobsTests
         var id = Guid.CreateVersion7();
 
         await app.SeedAsync(tenant, Principal.User(UserId.New()), async services =>
-            await services.GetRequiredService<IJobScheduler>().ScheduleDetachedAsync(new StoreNoteLater(id), options: null, Ct).ConfigureAwait(true))
+            await services.GetRequiredService<IJobScheduler>().ScheduleDetachedAsync(new StoreNoteLater(NoteId.From(id)), options: null, Ct).ConfigureAwait(true))
             .ConfigureAwait(true);
 
         await Eventually.Async(
