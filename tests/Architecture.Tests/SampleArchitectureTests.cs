@@ -38,6 +38,17 @@ public sealed class SampleArchitectureTests
         rules.Check();
     }
 
+    // Every shipped rule, the contract rules of ADR-0048 included, over a contracts project (specs/0036-typed-ids/plan.md#T10).
+    [Theory]
+    [InlineData("Conference.Contracts.Catalog")]
+    [InlineData("Conference.Contracts.Registrations")]
+    public void Contracts_KeepTheYafRules(string project)
+    {
+        var rules = YafArchitectureRules.For(ReflectionAssembly.Load(project));
+
+        rules.Check();
+    }
+
     // Read from the declared dependencies: the compiled assembly names another one only once it uses one of its types.
     [Theory]
     [InlineData("Conference.Contracts.Catalog")]
