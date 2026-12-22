@@ -22,7 +22,7 @@ internal sealed class CancelRegistrationsOnSessionCancelled(IJobScheduler schedu
     {
         var session = SessionId.From(e.SessionId);
         scheduler.Schedule(
-            new CancelRegistrationsForSession(session.Value),
+            new CancelRegistrationsForSession(session),
             new JobOptions(DeduplicationKey: $"registrations.cancel-registrations-for-session:{session}"));
         return ValueTask.FromResult(Result.Success());
     }

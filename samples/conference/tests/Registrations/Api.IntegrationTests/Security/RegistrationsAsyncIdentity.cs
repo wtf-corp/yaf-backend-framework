@@ -7,6 +7,7 @@ using YAF.Samples.Conference.Registrations.Application.Attendees.GetAttendee;
 using YAF.Samples.Conference.Registrations.Application.Authorization;
 using YAF.Samples.Conference.Registrations.Application.Registrations.CancelForSession;
 using YAF.Samples.Conference.Registrations.Domain.Attendees;
+using YAF.Samples.Conference.Registrations.Domain.Registrations;
 using YAF.Samples.Conference.Registrations.Infrastructure.Persistence;
 using YAF.Testing;
 using YAF.Testing.Integration.Security;
@@ -28,7 +29,7 @@ public sealed class RegistrationsAsyncIdentity(RegistrationsApiHost host) : Asyn
 
     protected override Permission PermissionRequestPermission => Capabilities.Attendees["view"];
 
-    protected override IJob? CreateJob() => new CancelRegistrationsForSession(Guid.NewGuid());
+    protected override IJob? CreateJob() => new CancelRegistrationsForSession(SessionId.New());
 
     protected override IIntegrationEvent CreateEvent() => new SessionPublishedV1(Guid.NewGuid(), "Event storming", null, 30);
 

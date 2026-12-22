@@ -20,7 +20,7 @@ internal sealed class CancelRegistrationsForSessionHandler(IDispatcher dispatche
 
     public async ValueTask<Result> HandleAsync(CancelRegistrationsForSession job, JobContext context, CancellationToken ct)
     {
-        var session = SessionId.From(job.SessionId);
+        var session = job.SessionId;
         RegistrationId? after = null;
         IReadOnlyList<RegistrationId> page;
         do
@@ -35,7 +35,7 @@ internal sealed class CancelRegistrationsForSessionHandler(IDispatcher dispatche
             foreach (var registration in page)
             {
                 scheduler.Schedule(
-                    new CancelRegistrationOfCancelledSession(registration.Value),
+                    new CancelRegistrationOfCancelledSession(registration),
                     new JobOptions(DeduplicationKey: $"registrations.cancel-registration-of-cancelled-session:{registration}"));
                 after = registration;
             }

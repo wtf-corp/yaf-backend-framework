@@ -43,7 +43,7 @@ internal sealed class PublishSessionHandler(ISessionRepository sessions, IBusine
             if (remindAt < schedule.Start)
             {
                 jobs.Schedule(
-                    new SendSessionReminder.SendSessionReminder(session.Id.Value),
+                    new SendSessionReminder.SessionReminder(session.Id),
                     new JobOptions(NotBefore: remindAt, DeduplicationKey: session.Id.ToString()));
             }
         }

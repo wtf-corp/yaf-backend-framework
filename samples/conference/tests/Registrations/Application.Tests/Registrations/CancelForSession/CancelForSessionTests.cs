@@ -33,7 +33,7 @@ public sealed class CancelForSessionTests
 
         result.ShouldSucceed();
         _scheduler.Scheduled().Should().Equal(
-            (new CancelRegistrationsForSession(_session.Value),
+            (new CancelRegistrationsForSession(_session),
                 new JobOptions(DeduplicationKey: $"registrations.cancel-registrations-for-session:{_session}")));
     }
 
@@ -85,7 +85,7 @@ public sealed class CancelForSessionTests
         var registration = RegistrationId.New();
 
         var result = await new CancelRegistrationOfCancelledSessionHandler(dispatcher).HandleAsync(
-            new CancelRegistrationOfCancelledSession(registration.Value), Context("registrations.cancel-registration-of-cancelled-session"), _ct);
+            new CancelRegistrationOfCancelledSession(registration), Context("registrations.cancel-registration-of-cancelled-session"), _ct);
 
         result.ShouldSucceed();
         dispatcher.Sent.Should().Equal(new CancelRegistrationCommand(registration, "registrations.registration.session_cancelled"));
@@ -94,12 +94,12 @@ public sealed class CancelForSessionTests
     private static JobContext Context(string name) => new(JobId.New(), name, "default", 1);
 
     private static (IJob, JobOptions?) Scheduled(RegistrationId registration) =>
-        (new CancelRegistrationOfCancelledSession(registration.Value),
+        (new CancelRegistrationOfCancelledSession(registration),
             new JobOptions(DeduplicationKey: $"registrations.cancel-registration-of-cancelled-session:{registration}"));
 
     private ValueTask<Result> FanOutAsync() =>
         new CancelRegistrationsForSessionHandler(new FanOutDispatcher(_registrations), _scheduler).HandleAsync(
-            new CancelRegistrationsForSession(_session.Value), Context("registrations.cancel-registrations-for-session"), _ct);
+            new CancelRegistrationsForSession(_session), Context("registrations.cancel-registrations-for-session"), _ct);
 
     // A registration of the session, submitted and then changed as asked.
     private async Task<RegistrationId> StoreAsync(SessionId session, Func<Registration, Result>? change = null)
