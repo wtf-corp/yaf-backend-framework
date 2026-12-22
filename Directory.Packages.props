@@ -88,7 +88,7 @@
          2026-12-12 (specs/0028-messaging-rabbitmq/research.md §1, §3). -->
     <PackageVersion Include="Aspire.Hosting" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.RabbitMQ" Version="17.0.1" />
-    <!-- Transitive pin (ADR-0032 decision 3; ADR-0035 decision 4) against GHSA-r5w3-c3gf-w53h: comes through Aspire.Hosting 17.0.1
+    <!-- Transitive pin (ADR-0032 decision 3; ADR-0045 decision 4) against GHSA-r5w3-c3gf-w53h: comes through Aspire.Hosting 17.0.1
          -> YamlDotNet 18.1.0 (KubernetesClient 19.0.2 asks for 16.3.0); Aspire.Hosting 17.0.2 asks for the same 18.1.0. Patched version from the
          advisory, checked 2026-12-22 (issue #2110). Licence MIT (nuspec). -->
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
