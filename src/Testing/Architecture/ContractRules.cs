@@ -56,7 +56,7 @@ internal static class ContractRules
     }
 
     // The fields and properties of the type and its base types, then of the types nested in it; a compiler-generated backing field is left
-    // to its property.
+    // to its property, and a compiler-generated nested type, such as the closure of a lambda or an iterator, is no part of the contract.
     private static IEnumerable<string> Members(Type type)
     {
         for (var declaring = type; declaring is not null; declaring = declaring.BaseType)
@@ -73,7 +73,8 @@ internal static class ContractRules
             }
         }
 
-        foreach (var member in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic).SelectMany(Members))
+        var nested = type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic).Where(inner => !inner.IsDefined(typeof(CompilerGeneratedAttribute)));
+        foreach (var member in nested.SelectMany(Members))
         {
             yield return member;
         }

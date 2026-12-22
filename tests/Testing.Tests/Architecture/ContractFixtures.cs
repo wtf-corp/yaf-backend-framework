@@ -39,3 +39,14 @@ internal sealed record HallCleaned(string Hall) : IJob, IIntegrationEvent;
 
 // Keeps the rules: a contract with the same members as the job ContractRulesTests.ReopenHall, in a namespace of its own.
 internal sealed record HallReopened(string Hall) : IIntegrationEvent;
+
+// Keeps the rules: plain ids, with a typed id only in a lambda and an iterator, which the compiler keeps in nested classes of its own.
+internal sealed record PosterHung(Guid PresenterId) : IIntegrationEvent
+{
+    public Func<bool> IsPresentedBy(UserId presenter) => () => presenter.Value == PresenterId;
+
+    public IEnumerable<UserId> Presenters()
+    {
+        yield return UserId.From(PresenterId);
+    }
+}
