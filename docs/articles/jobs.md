@@ -22,13 +22,13 @@ The host does not start when the job store is missing, when `Jobs` is not valid,
 
 A job is a record that implements `IJob` and carries `[Job(name)]`. Its handler is an `IJobHandler<TJob>`. The job's name is stored on its row and finds the handler when the row runs, so the type can be renamed or moved and the name cannot: rows already stored keep it. Start it with the service. A name has at most 189 characters, so that the actor `system:job:<name>` fits the actor columns; two job types may not share a name, and a job type has one handler. The attribute is not inherited.
 
-Catalog's reminder, in `Application/Sessions/SendSessionReminder/SendSessionReminder.cs`:
+Catalog's reminder, in `Application/Sessions/SendSessionReminder/SessionReminder.cs`:
 
-[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/SendSessionReminder/SendSessionReminder.cs#job)]
+[!code-csharp[](../../samples/conference/src/Services/Catalog/Application/Sessions/SendSessionReminder/SessionReminder.cs#job)]
 
 **The payload** is the record, stored as JSON from the source-generated `JsonSerializerContext` of the job type's assembly; the sample declares one next to its jobs. Keep it to ids. A payload is at most 1 MiB, and its strings pass the check of command input when the job is scheduled: a control character or invalid Unicode is refused, and nothing is rewritten. A `[SecretData]` member is refused at start. A job type with a `[PersonalData]` or `[SensitivePersonalData]` member is stored encrypted under the key ring of purpose `messaging`, and the host does not start without a current key for it (see [Key rings](data-protection.md#key-rings)).
 
-In the sample every job type is `internal` and carries its ids as plain `Guid`s, which the handler turns into the domain's typed ids. That is what was built: the JSON source generator of a public job cannot reach the typed ids' converters, which are internal to the Domain project. Where ids are typed in general, and whether a job type may be `internal`, is an open question ([#2011](https://github.com/wtf-corp/yaf-backend-framework/issues/2011)).
+In the sample the job types are `public` and carry the domain's typed ids, such as `SessionId` above. Every typed id names `TypedIdJsonConverter<TId>` of YAF.Core, so the JSON source generator of the job's assembly reaches it and the payload holds the id as the guid's string. The handler gets the typed id back, with nothing to convert.
 
 The handler, in `SendSessionReminderHandler.cs`:
 

@@ -10,11 +10,11 @@ namespace YAF.Samples.Conference.Catalog.Application.Sessions.SendSessionReminde
 /// succeeds: there is nothing left to do.
 /// </summary>
 #region job-handler
-internal sealed class SendSessionReminderHandler(ISessionRepository sessions, ISessionReminders reminders) : IJobHandler<SendSessionReminder>
+internal sealed class SendSessionReminderHandler(ISessionRepository sessions, ISessionReminders reminders) : IJobHandler<SessionReminder>
 {
-    public async ValueTask<Result> HandleAsync(SendSessionReminder job, JobContext context, CancellationToken ct)
+    public async ValueTask<Result> HandleAsync(SessionReminder job, JobContext context, CancellationToken ct)
     {
-        var session = await sessions.FindAsync(SessionId.From(job.SessionId), ct).ConfigureAwait(false);
+        var session = await sessions.FindAsync(job.SessionId, ct).ConfigureAwait(false);
         if (session is not { Status: SessionStatus.Published })
         {
             return Result.Success();
