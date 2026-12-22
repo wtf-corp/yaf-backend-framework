@@ -63,6 +63,8 @@ YAF.Core.Ids.TenantId.TenantId() -> void
 YAF.Core.Ids.TenantId.Value.get -> System.Guid
 YAF.Core.Ids.TypedIdAttribute
 YAF.Core.Ids.TypedIdAttribute.TypedIdAttribute() -> void
+YAF.Core.Ids.TypedIdJsonConverter<TId>
+YAF.Core.Ids.TypedIdJsonConverter<TId>.TypedIdJsonConverter() -> void
 YAF.Core.Ids.UserId
 YAF.Core.Ids.UserId.Equals(YAF.Core.Ids.UserId other) -> bool
 YAF.Core.Ids.UserId.UserId() -> void
@@ -209,6 +211,8 @@ override YAF.Core.Ids.MessageId.GetHashCode() -> int
 override YAF.Core.Ids.MessageId.ToString() -> string!
 override YAF.Core.Ids.TenantId.GetHashCode() -> int
 override YAF.Core.Ids.TenantId.ToString() -> string!
+override YAF.Core.Ids.TypedIdJsonConverter<TId>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> TId
+override YAF.Core.Ids.TypedIdJsonConverter<TId>.Write(System.Text.Json.Utf8JsonWriter! writer, TId value, System.Text.Json.JsonSerializerOptions! options) -> void
 override YAF.Core.Ids.UserId.GetHashCode() -> int
 override YAF.Core.Ids.UserId.ToString() -> string!
 override YAF.Core.Optional<T>.Equals(object? obj) -> bool
