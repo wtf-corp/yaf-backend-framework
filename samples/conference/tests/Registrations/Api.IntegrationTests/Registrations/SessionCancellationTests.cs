@@ -106,6 +106,20 @@ public sealed class SessionCancellationTests(RegistrationsApiHost app)
         app.Jobs.Parked.Should().NotContain(job => job.Tenant == _tenant);
     }
 
+    // The stored payloads, as PostgreSQL returns jsonb: the ids are guid strings in format D. Typed ids in the jobs write the same text, so a
+    // job stored before the change is read after it (ADR-0048, follow-up 2).
+    [Fact]
+    public async Task Jobs_AreStoredAsTheIdsGuidStringsAsync()
+    {
+        var session = SessionId.New();
+        var registration = await StoreAsync(session).ConfigureAwait(true);
+
+        await CancelAsync(session).ConfigureAwait(true);
+
+        (await PayloadsAsync(FanOut).ConfigureAwait(true)).Should().Equal($$"""{"sessionId": "{{session.Value:D}}"}""");
+        (await PayloadsAsync(CancelOne).ConfigureAwait(true)).Should().Equal($$"""{"registrationId": "{{registration.Value:D}}"}""");
+    }
+
     // Delivers the cancellation as the broker would, with the organiser as initiator, and runs the jobs it causes.
     private async Task CancelAsync(SessionId session)
     {
@@ -140,6 +154,10 @@ public sealed class SessionCancellationTests(RegistrationsApiHost app)
     // The statuses of the tenant's jobs of the name.
     private Task<IReadOnlyList<string>> JobsAsync(string name) =>
         QueryAsync<string>($"SELECT status AS \"Value\" FROM yaf_jobs WHERE name = {name} ORDER BY created_at");
+
+    // The text of the payloads of the tenant's jobs of the name.
+    private Task<IReadOnlyList<string>> PayloadsAsync(string name) =>
+        QueryAsync<string>($"SELECT payload::text AS \"Value\" FROM yaf_jobs WHERE name = {name} ORDER BY created_at");
 
     // The values the query returns, as the test's tenant reads them with SQL under row-level security.
     private async Task<IReadOnlyList<T>> QueryAsync<T>(FormattableString sql)

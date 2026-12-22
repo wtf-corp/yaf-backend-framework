@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Testing;
@@ -130,6 +131,19 @@ public sealed class SessionReminderTests
             .Which.GetStructuredStateValue("IdempotencyKey").Should().Be(job.Id.ToString());
     }
 
+    // The stored payload, as PostgreSQL returns jsonb: the session's id is the guid string in format D. A typed id in the job writes the same
+    // text, so a reminder stored before the change is read after it (ADR-0048, follow-up 2).
+    [Fact]
+    public async Task Reminder_IsStoredAsTheSessionsGuidStringAsync()
+    {
+        var session = await StoreAsync(new DateTimeOffset(2027, 3, 4, 14, 0, 0, TimeSpan.Zero)).ConfigureAwait(true);
+
+        using var published = await PublishAsync(session).ConfigureAwait(true);
+
+        published.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await PayloadsAsync().ConfigureAwait(true)).Should().Equal($$"""{"sessionId": "{{session.Value:D}}"}""");
+    }
+
     // A time for a reminder outside the quiet hours and at least an hour from now, so that the job is not due before the test moves the clock:
     // the host's runners take a due job by themselves.
     private DateTimeOffset DueInAnHourOrLater() => _app.Services.GetRequiredService<QuietHours>().NotBefore(_app.Clock.Now.AddHours(1));
@@ -199,6 +213,17 @@ public sealed class SessionReminderTests
         await _app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
             jobs = await services.GetRequiredService<IJobAdmin>().ListAsync(null, int.MaxValue, _ct).ConfigureAwait(true)).ConfigureAwait(true);
         return [.. jobs.Where(job => job.Name == Job)];
+    }
+
+    // The text of the payloads of the test's tenant's reminders, read with SQL under row-level security.
+    private async Task<IReadOnlyList<string>> PayloadsAsync()
+    {
+        IReadOnlyList<string> payloads = [];
+        await _app.SeedAsync(_tenant, Principal.User(_organiser), async services =>
+            payloads = await services.GetRequiredService<CatalogDbContext>().Database
+                .SqlQuery<string>($"SELECT payload::text AS \"Value\" FROM yaf_jobs WHERE name = {Job}").ToListAsync(_ct).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        return payloads;
     }
 
     private async Task<string?> CodeOfAsync(HttpResponseMessage response)
