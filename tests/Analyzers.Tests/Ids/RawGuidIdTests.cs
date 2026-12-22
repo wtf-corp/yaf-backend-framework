@@ -175,6 +175,139 @@ public sealed class RawGuidIdTests
         result.Diagnostics.Select(Text).Should().BeEquivalentTo("SessionId", "BookingId");
     }
 
+    [Fact]
+    public async Task InternalJobWithGuidId_ReportsYAF2009()
+    {
+        const string source = """
+            using System;
+            using YAF.Application.Jobs;
+            namespace Probe;
+            [Job("probe.session-reminder")]
+            internal sealed record SessionReminder(Guid SessionId) : IJob;
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF2009");
+        Text(diagnostic).Should().Be("SessionId");
+    }
+
+    [Fact]
+    public async Task PublicJobWithGuidId_ReportsYAF2009Once()
+    {
+        const string source = """
+            using System;
+            using YAF.Application.Jobs;
+            namespace Probe;
+            [Job("probe.session-reminder")]
+            public sealed record SessionReminder(Guid SessionId) : IJob;
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF2009");
+        Text(diagnostic).Should().Be("SessionId");
+    }
+
+    [Fact]
+    public async Task JobThroughABaseRecordWithGuidId_ReportsYAF2009()
+    {
+        const string source = """
+            using System;
+            using YAF.Application.Jobs;
+            namespace Probe;
+            internal abstract record SessionJob : IJob;
+            [Job("probe.session-reminder")]
+            internal sealed record SessionReminder(Guid SessionId) : SessionJob;
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF2009");
+        Text(diagnostic).Should().Be("SessionId");
+    }
+
+    [Fact]
+    public async Task JobPrivateConstructorNullableGuidNamedId_ReportsYAF2009()
+    {
+        const string source = """
+            using System;
+            using YAF.Application.Jobs;
+            namespace Probe;
+            [Job("probe.session-reminder")]
+            internal sealed record SessionReminder : IJob
+            {
+                private SessionReminder(Guid? id) { }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF2009");
+        Text(diagnostic).Should().Be("id");
+    }
+
+    [Fact]
+    public async Task JobWithTypedId_ReportsNothing()
+    {
+        const string source = """
+            using YAF.Application.Jobs;
+            using YAF.Core.Ids;
+            namespace Probe;
+            [TypedId]
+            public readonly partial record struct SessionId;
+            [Job("probe.session-reminder")]
+            internal sealed record SessionReminder(SessionId SessionId) : IJob;
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TypeNestedInAJob_ReportsNothing()
+    {
+        const string source = """
+            using System;
+            using YAF.Application.Jobs;
+            namespace Probe;
+            [Job("probe.session-reminder")]
+            internal sealed record SessionReminder(string Title) : IJob
+            {
+                public sealed record Seat(Guid SeatId);
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        result.Diagnostics.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task JobThatIsAlsoAContractWithGuidId_ReportsYAF2009()
+    {
+        const string source = """
+            using System;
+            using YAF.Application.Jobs;
+            using YAF.Core.Messaging;
+            namespace Probe;
+            [Job("probe.session-booked")]
+            [IntegrationEvent("probe.sessions.session-booked", version: 1)]
+            public sealed record SessionBookedV1(Guid SessionId) : IJob, IIntegrationEvent;
+            """;
+
+        using var result = await RunAsync(source);
+
+        var diagnostic = result.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Id.Should().Be("YAF2009");
+        Text(diagnostic).Should().Be("SessionId");
+    }
+
     private static string Snippet(string type, string member) => $$"""
         using System;
         namespace Probe;
