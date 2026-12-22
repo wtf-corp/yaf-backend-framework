@@ -8,10 +8,9 @@ using YAF.Application.Scheduling;
 using YAF.Domain.ValueObjects;
 using YAF.Samples.Conference.Catalog.Application.Authorization;
 using YAF.Samples.Conference.Catalog.Application.Sessions.PublishSession;
+using YAF.Samples.Conference.Catalog.Application.Sessions.SendSessionReminder;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Testing;
-// The job's name is also the name of its folder's namespace, and that of this project's tests of it.
-using SendSessionReminderJob = YAF.Samples.Conference.Catalog.Application.Sessions.SendSessionReminder.SessionReminder;
 
 namespace YAF.Samples.Conference.Catalog.Application.Tests.Sessions.PublishSession;
 
@@ -103,7 +102,7 @@ public sealed class PublishSessionHandlerTests
         await handler.HandleAsync(new PublishSessionCommand(session.Id), TestContext.Current.CancellationToken);
 
         var (job, options) = _jobs.Scheduled().Should().ContainSingle().Subject;
-        job.Should().Be(new SendSessionReminderJob(session.Id));
+        job.Should().Be(new SessionReminder(session.Id));
         options.Should().Be(new JobOptions(NotBefore: DateTimeOffset.Parse(notBefore, CultureInfo.InvariantCulture), DeduplicationKey: session.Id.ToString()));
     }
 

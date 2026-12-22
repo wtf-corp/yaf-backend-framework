@@ -8,7 +8,7 @@ namespace YAF.Application.Jobs;
 /// <example>
 /// <code language="csharp">
 /// [Job("catalog.send-session-reminder")]
-/// public sealed record SendSessionReminder(SessionId SessionId) : IJob;
+/// public sealed record SessionReminder(SessionId SessionId) : IJob;
 /// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]

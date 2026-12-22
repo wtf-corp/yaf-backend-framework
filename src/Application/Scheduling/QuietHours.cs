@@ -44,7 +44,7 @@ public sealed class QuietHours
     /// <returns><paramref name="at"/>, or the end of the window, in UTC, when <paramref name="at"/> is inside it.</returns>
     /// <example>
     /// <code language="csharp">
-    /// scheduler.Schedule(new SendSessionReminder(session.Id), new JobOptions(NotBefore: quietHours.NotBefore(session.StartsAt.AddHours(-1))));
+    /// scheduler.Schedule(new SessionReminder(session.Id), new JobOptions(NotBefore: quietHours.NotBefore(session.StartsAt.AddHours(-1))));
     /// </code>
     /// </example>
     public DateTimeOffset NotBefore(DateTimeOffset at)

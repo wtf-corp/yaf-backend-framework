@@ -34,7 +34,7 @@ public sealed class JobHandlerRegistration
     /// <returns>The registration.</returns>
     /// <example>
     /// <code language="csharp">
-    /// services.AddSingleton(JobHandlerRegistration.Create&lt;SendSessionReminder, SendSessionReminderHandler&gt;());
+    /// services.AddSingleton(JobHandlerRegistration.Create&lt;SessionReminder, SendSessionReminderHandler&gt;());
     /// </code>
     /// </example>
     public static JobHandlerRegistration Create<TJob, THandler>()

@@ -19,9 +19,9 @@ namespace YAF.Testing.Integration;
 /// </remarks>
 /// <example>
 /// <code>
-/// await client.As(user, tenant).PostAsync($"/api/v1/sessions/{id}/publish", null);   // the command schedules SendSessionReminder for tomorrow
+/// await client.As(user, tenant).PostAsync($"/api/v1/sessions/{id}/publish", null);   // the command schedules SessionReminder for tomorrow
 ///
-/// app.Jobs.Scheduled&lt;SendSessionReminder&gt;().Should().ContainSingle(job => job.Tenant == tenant);
+/// app.Jobs.Scheduled&lt;SessionReminder&gt;().Should().ContainSingle(job => job.Tenant == tenant);
 ///
 /// app.Clock.Advance(TimeSpan.FromDays(1));
 /// await app.Jobs.RunDueAsync();
@@ -68,7 +68,7 @@ public sealed class JobsOperations
     /// <exception cref="InvalidOperationException">The host has no handler of <typeparamref name="T"/>.</exception>
     /// <example>
     /// <code>
-    /// app.Jobs.Scheduled&lt;SendSessionReminder&gt;().Should().ContainSingle(job => job.Tenant == tenant)
+    /// app.Jobs.Scheduled&lt;SessionReminder&gt;().Should().ContainSingle(job => job.Tenant == tenant)
     ///     .Which.NotBefore.Should().Be(app.Clock.Now.AddDays(1));
     /// </code>
     /// </example>

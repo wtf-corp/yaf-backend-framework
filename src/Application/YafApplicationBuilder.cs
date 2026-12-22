@@ -67,7 +67,7 @@ public sealed class YafApplicationBuilder
     /// <example>
     /// <code language="csharp">
     /// builder.Services.AddYafApplication(app => app
-    ///     .AddHandlersFrom&lt;SendSessionReminder&gt;()
+    ///     .AddHandlersFrom&lt;SessionReminder&gt;()
     ///     .AddQuietHours());
     /// </code>
     /// </example>
