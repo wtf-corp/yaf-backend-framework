@@ -129,8 +129,10 @@ The sample's Catalog approves the contracts it publishes:
 - Domain events are records named with a past-tense verb that carry no aggregate type.
 - Handlers, validators, repositories and middleware are `internal sealed`. Middleware in one of YAF's own packages may be public, so that an app can name it when it orders its pipeline; an app assembly such as `YAF.Contoso` is checked like any other.
 - Every request type carries exactly one authorization marker: `[RequiresPermission]`, `[UserScoped]`, `[SystemOnly]` or `[AllowAnonymousRequest]` (see [Markers](authorization.md#markers)).
+- No field or property of an integration event contract, inherited ones included, nor of a type nested in one, carries a typed id, alone, nullable or as a type argument: a contract carries plain ids (ADR-0048). A typed id of an assembly not passed to `For`, such as `UserId` of `YAF.Core`, counts too. A contract that cannot be loaded is a violation, not skipped.
+- No type is both a job and an integration event contract: when a job carries the data of a contract, they are two types.
 
-Only the references that the compiled assembly records count: those whose types it uses. A class is recognised by the YAF contract it implements, a repository by a name ending in `Repository`; abstract classes are not checked.
+Only the references that the compiled assembly records count: those whose types it uses. A class is recognised by the YAF contract it implements, a repository by a name ending in `Repository`; abstract classes are not checked, except as integration event contracts.
 
 ## Log assertions
 

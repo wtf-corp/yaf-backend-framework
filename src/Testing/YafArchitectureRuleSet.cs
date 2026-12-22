@@ -1,3 +1,4 @@
+using System.Reflection;
 using YAF.Testing.Architecture;
 using ArchUnitArchitecture = ArchUnitNET.Domain.Architecture;
 
@@ -9,7 +10,9 @@ namespace YAF.Testing;
 /// <c>YAF.Domain</c> and <c>System.*</c>, and that only test assemblies reference a <c>YAF.Testing</c> package. It also checks the shape of
 /// the classes the assemblies declare: aggregate roots have no public constructor and no public setter; domain events are records named
 /// with a past-tense verb that carry no aggregate type; handlers, validators, repositories and middleware are <c>internal sealed</c>; every request type carries exactly one authorization marker:
-/// <c>[RequiresPermission]</c>, <c>[UserScoped]</c>, <c>[SystemOnly]</c> or <c>[AllowAnonymousRequest]</c>.
+/// <c>[RequiresPermission]</c>, <c>[UserScoped]</c>, <c>[SystemOnly]</c> or <c>[AllowAnonymousRequest]</c>. Last, it checks the integration
+/// event contracts (ADR-0048): no field or property of a contract, nor of a type nested in one, carries a typed id, and no type is both a
+/// job and a contract.
 /// </summary>
 /// <remarks>
 /// A layer is the last part of an assembly's name: <c>.Domain</c>, <c>.Application</c>, <c>.Infrastructure</c> or <c>.Api</c>, from the
@@ -18,16 +21,20 @@ namespace YAF.Testing;
 /// handler interfaces, <c>IValidator&lt;T&gt;</c>, <c>IRequestMiddleware&lt;TRequest, TResult&gt;</c>, <c>IRequest&lt;TResult&gt;</c>,
 /// <c>IStreamQuery&lt;TItem&gt;</c>), and a repository by a name ending
 /// in <c>Repository</c>. A past-tense name ends in <c>ed</c> or in one of a short list of irregular forms. Abstract classes are bases and
-/// are not checked as events, handlers, validators, repositories, middleware or requests. Middleware in one of YAF's own packages may be public, so
+/// are not checked as events, handlers, validators, repositories, middleware or requests. A contract is a type that implements
+/// <c>IIntegrationEvent</c>, also through a base class; only the contracts are loaded, to read their members, and one that cannot be loaded
+/// or read is a violation. Middleware in one of YAF's own packages may be public, so
 /// that an app can name it when it orders its pipeline; an app assembly such as <c>YAF.Contoso</c> is checked like any other.
 /// </remarks>
 public sealed class YafArchitectureRuleSet
 {
     private readonly ArchUnitArchitecture _architecture;
+    private readonly IReadOnlyList<Assembly> _assemblies;
 
-    internal YafArchitectureRuleSet(ArchUnitArchitecture architecture)
+    internal YafArchitectureRuleSet(ArchUnitArchitecture architecture, IReadOnlyList<Assembly> assemblies)
     {
         _architecture = architecture;
+        _assemblies = assemblies;
     }
 
     /// <summary>Asserts that the assemblies break no rule of the set.</summary>
@@ -54,6 +61,8 @@ public sealed class YafArchitectureRuleSet
         .. ShapeRules.InternalSealed(_architecture),
         .. AuthorizationRules.OneMarker(_architecture),
         .. ReferenceRules.TestingReferences(_architecture),
+        .. ContractRules.TypedIds(_architecture, _assemblies),
+        .. ContractRules.JobsAndContracts(_architecture),
     ];
 
     /// <summary>Lists the classes marked <c>[SharedAcrossTenants]</c>, whose tables have no tenant, for review (05 §4).</summary>
