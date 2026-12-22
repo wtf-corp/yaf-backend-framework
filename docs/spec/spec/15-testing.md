@@ -95,6 +95,11 @@ Shared fixtures: one container and one host per xUnit collection; tests isolate 
 9. No reference to `YAF.Testing` or `YAF.Testing.Integration` from non-test assemblies; no reference to `YAF.Testing.Integration`, ASP.NET Core or EF Core from a domain test project.
 10. No type in a non-test assembly named `*Fake*`, `*Stub*`, `*Dev*` unless registered behind an environment check (the dev stand-ins are annotated `[DevelopmentOnly]`, and a startup check enforces it).
 
+> **Amended 2026-12-22**, by ADR-0048, accepted by the owner on 2026-12-21, and the owner's decisions of 2026-12-21 (`specs/0036-typed-ids/plan.md`, decision log): two more rules, reported by `YafArchitectureRuleSet.Violations()` of `YAF.Testing` and applied to the sample.
+>
+> 11. No integration event contract, nor a type nested in one, carries a typed id: no field or property of it, inherited ones included, has a type that implements `ITypedId`, alone, as a nullable or as a type argument, an app's or YAF.Core's (`TenantId`, `UserId`).
+> 12. No type is both a job and an integration event contract: a type that implements both `IJob` and `IIntegrationEvent` is reported. A job and a contract are separate types in namespaces of their own, even when they carry the same data (the owner's decision of 2026-12-21).
+
 ## 5. Security test pack
 
 Run against any `YafWebApplicationFactory`; the service template includes it.
