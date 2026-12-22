@@ -12,7 +12,7 @@ namespace YAF.Application.Jobs;
 /// <example>
 /// <code language="csharp">
 /// [Job("catalog.send-session-reminder")]
-/// public sealed record SendSessionReminder(Guid SessionId) : IJob;
+/// public sealed record SendSessionReminder(SessionId SessionId) : IJob;
 /// </code>
 /// </example>
 public interface IJob;

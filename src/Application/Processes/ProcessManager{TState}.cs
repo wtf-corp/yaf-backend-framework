@@ -16,7 +16,7 @@ namespace YAF.Application.Processes;
 /// public sealed class RegistrationProcess : ProcessManager&lt;RegistrationProcess.State&gt;,
 ///     IStartedBy&lt;RegistrationSubmitted&gt;, IHandles&lt;SeatReservedV1&gt;, IHandlesTimeout&lt;ReservationTimedOut&gt;
 /// {
-///     public sealed class State : ProcessState { public Guid RegistrationId { get; set; } }
+///     public sealed class State : ProcessState { public RegistrationId RegistrationId { get; set; } }
 ///
 ///     protected override void Correlate(ICorrelationBuilder c) => c
 ///         .On&lt;RegistrationSubmitted&gt;(e =&gt; e.RegistrationId)
@@ -24,9 +24,9 @@ namespace YAF.Application.Processes;
 ///
 ///     public ValueTask&lt;Result&gt; HandleAsync(RegistrationSubmitted e, IProcessContext ctx, CancellationToken ct)
 ///     {
-///         Data.RegistrationId = e.RegistrationId.Value;
+///         Data.RegistrationId = e.RegistrationId;
 ///         ctx.Publish(new ReserveSeatRequestedV1(e.SessionId.Value, e.RegistrationId.Value));
-///         ctx.RequestTimeout(new ReservationTimedOut(e.RegistrationId.Value), TimeSpan.FromMinutes(10));
+///         ctx.RequestTimeout(new ReservationTimedOut(e.RegistrationId), TimeSpan.FromMinutes(10));
 ///         return ValueTask.FromResult(Result.Success());
 ///     }
 ///     // other handlers…
