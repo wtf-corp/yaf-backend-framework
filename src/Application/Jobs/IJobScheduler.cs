@@ -15,7 +15,7 @@ namespace YAF.Application.Jobs;
 /// {
 ///     public ValueTask&lt;Result&gt; HandleAsync(SessionPublished domainEvent, CancellationToken ct)
 ///     {
-///         jobs.Schedule(new SendSessionReminder(domainEvent.SessionId.Value), new JobOptions(DeduplicationKey: domainEvent.SessionId.ToString()));
+///         jobs.Schedule(new SendSessionReminder(domainEvent.SessionId), new JobOptions(DeduplicationKey: domainEvent.SessionId.ToString()));
 ///         return ValueTask.FromResult(Result.Success());
 ///     }
 /// }
