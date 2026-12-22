@@ -188,7 +188,7 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
         {
             traceParent = Activity.Current!.Id;
             scope.Get<IJobScheduler>().Schedule(
-                new CourseReminder(course), new JobOptions(notBefore, MaxAttempts: 3, Timeout: TimeSpan.FromSeconds(90)));
+                new CourseReminder(CourseId.From(course)), new JobOptions(notBefore, MaxAttempts: 3, Timeout: TimeSpan.FromSeconds(90)));
         });
 
         result.ShouldSucceed();
@@ -296,7 +296,7 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
         var result = await scope.Get<IUnitOfWork>().ExecuteAsync(
             async token =>
             {
-                await scope.Get<IJobScheduler>().ScheduleDetachedAsync(new CourseReminder(Guid.CreateVersion7()), null, token).ConfigureAwait(true);
+                await scope.Get<IJobScheduler>().ScheduleDetachedAsync(new CourseReminder(CourseId.New()), null, token).ConfigureAwait(true);
                 return Result.Failure(CourseErrors.Refused.ToError());
             },
             _ct);
@@ -456,7 +456,7 @@ public sealed class JobStoreAddTests(YafPostgreSqlFixture postgres) : IClassFixt
 
         // Schedules a reminder of a new course, with the deduplication key when there is one.
         public void Schedule(string? key = null)
-            => Get<IJobScheduler>().Schedule(new CourseReminder(Guid.CreateVersion7()), key is null ? null : new JobOptions(DeduplicationKey: key));
+            => Get<IJobScheduler>().Schedule(new CourseReminder(CourseId.New()), key is null ? null : new JobOptions(DeduplicationKey: key));
 
         public void Dispose()
         {

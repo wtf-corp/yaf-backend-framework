@@ -316,7 +316,7 @@ public sealed class JobNotificationTests(YafPostgreSqlFixture postgres) : IClass
             return await services.GetRequiredService<IUnitOfWork>().ExecuteAsync(
                 _ =>
                 {
-                    services.GetRequiredService<IJobScheduler>().Schedule(new CourseReminder(Guid.CreateVersion7()));
+                    services.GetRequiredService<IJobScheduler>().Schedule(new CourseReminder(CourseId.New()));
                     return ValueTask.FromResult(Result.Success());
                 },
                 _ct).ConfigureAwait(true);

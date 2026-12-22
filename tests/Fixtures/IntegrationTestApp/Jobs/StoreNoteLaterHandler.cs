@@ -9,5 +9,5 @@ namespace IntegrationTestApp.Jobs;
 internal sealed class StoreNoteLaterHandler(IDispatcher dispatcher) : IJobHandler<StoreNoteLater>
 {
     public async ValueTask<Result> HandleAsync(StoreNoteLater job, JobContext context, CancellationToken ct) =>
-        await dispatcher.SendAsync(new StoreNoteCommand(job.NoteId), ct).ConfigureAwait(false);
+        await dispatcher.SendAsync(new StoreNoteCommand(job.NoteId.Value), ct).ConfigureAwait(false);
 }

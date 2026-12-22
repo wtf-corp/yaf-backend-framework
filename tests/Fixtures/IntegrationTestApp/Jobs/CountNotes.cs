@@ -1,3 +1,4 @@
+using IntegrationTestApp.Notes;
 using Microsoft.EntityFrameworkCore;
 using YAF.Application.Authorization;
 using YAF.Application.Scheduling;
@@ -26,7 +27,7 @@ internal sealed class CountNotes(TestAppContext db, ITenantElevation elevation) 
             [.. tenants.Select(TenantId.From)],
             (_, jobs, _) =>
             {
-                jobs.Schedule(new StoreNoteLater(Guid.CreateVersion7()));
+                jobs.Schedule(new StoreNoteLater(NoteId.New()));
                 return ValueTask.CompletedTask;
             },
             ct).ConfigureAwait(false);

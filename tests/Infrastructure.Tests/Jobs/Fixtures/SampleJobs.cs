@@ -19,12 +19,12 @@ internal static class SampleJobs
 }
 
 [Job("tests.close-session")]
-internal sealed record CloseSession(Guid SessionId) : IJob;
+internal sealed record CloseSession(SessionId SessionId) : IJob;
 
 [Job("tests.close-session")]
-internal sealed record CloseHall(Guid HallId) : IJob;
+internal sealed record CloseHall(HallId HallId) : IJob;
 
-internal sealed record Unnamed(Guid SessionId) : IJob;
+internal sealed record Unnamed(SessionId SessionId) : IJob;
 
 [Job("tests.open-door")]
 internal sealed record OpenDoor([property: SecretData] string DoorCode) : IJob;

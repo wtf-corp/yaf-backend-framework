@@ -21,7 +21,7 @@ public sealed class JobSchedulerTests : IDisposable
 {
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("0193b2c4-0000-7000-8000-000000000001"));
     private static readonly UserId s_user = UserId.From(Guid.Parse("0192aa00-0000-7000-8000-000000000002"));
-    private static readonly SendReminder s_job = new(Guid.Parse("0193c000-0000-7000-8000-000000000003"), "Hall A");
+    private static readonly SendReminder s_job = new(SessionId.From(Guid.Parse("0193c000-0000-7000-8000-000000000003")), "Hall A");
 
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 15, 9, 30, 0, 125, TimeSpan.Zero));
     private readonly List<(IUnitOfWork Unit, int RowsAdded)> _committed = [];
@@ -248,7 +248,7 @@ public sealed class JobSchedulerTests : IDisposable
 }
 
 [Job("tests.send-reminder")]
-internal sealed record SendReminder(Guid SessionId, string Hall) : IJob;
+internal sealed record SendReminder(SessionId SessionId, string Hall) : IJob;
 
 // Abstract, so that the generated registry of this assembly does not list it (see SampleJobs).
 internal abstract class SendReminderHandler : IJobHandler<SendReminder>
