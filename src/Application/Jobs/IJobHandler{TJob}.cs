@@ -26,9 +26,9 @@ namespace YAF.Application.Jobs;
 /// </remarks>
 /// <example>
 /// <code language="csharp">
-/// internal sealed class SendSessionReminderHandler(ISessionReadModel sessions, IMailGateway mail) : IJobHandler&lt;SendSessionReminder&gt;
+/// internal sealed class SendSessionReminderHandler(ISessionReadModel sessions, IMailGateway mail) : IJobHandler&lt;SessionReminder&gt;
 /// {
-///     public async ValueTask&lt;Result&gt; HandleAsync(SendSessionReminder job, JobContext context, CancellationToken ct) { … }
+///     public async ValueTask&lt;Result&gt; HandleAsync(SessionReminder job, JobContext context, CancellationToken ct) { … }
 /// }
 /// </code>
 /// </example>

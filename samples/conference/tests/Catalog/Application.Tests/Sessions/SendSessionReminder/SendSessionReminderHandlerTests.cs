@@ -5,8 +5,6 @@ using YAF.Domain.ValueObjects;
 using YAF.Samples.Conference.Catalog.Application.Sessions.SendSessionReminder;
 using YAF.Samples.Conference.Catalog.Domain.Sessions;
 using YAF.Testing;
-// The job's name is also the name of its folder's namespace, and that of these tests.
-using SendSessionReminderJob = YAF.Samples.Conference.Catalog.Application.Sessions.SendSessionReminder.SessionReminder;
 
 namespace YAF.Samples.Conference.Catalog.Application.Tests.Sessions.SendSessionReminder;
 
@@ -60,7 +58,7 @@ public sealed class SendSessionReminderHandlerTests
 
     private ValueTask<Result> HandleAsync(SessionId session) =>
         new SendSessionReminderHandler(_sessions, _reminders)
-            .HandleAsync(new SendSessionReminderJob(session), _context, TestContext.Current.CancellationToken);
+            .HandleAsync(new SessionReminder(session), _context, TestContext.Current.CancellationToken);
 
     private async Task<Session> StoreAsync(bool publish, bool cancel)
     {

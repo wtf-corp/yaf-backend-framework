@@ -10,9 +10,15 @@ namespace YAF.Core.Ids;
 /// in any assembly. A JSON <c>null</c> of a nullable id is handled by the serializer, not by this converter.
 /// </remarks>
 /// <example>
+/// A typed id does not name the converter by hand. For an id declared as
+/// <code language="csharp">
+/// [TypedId]
+/// public readonly partial record struct SessionId;
+/// </code>
+/// the typed-id generator writes the other part of the type, which names this converter and implements <see cref="ITypedId{TSelf}"/>:
 /// <code language="csharp">
 /// [JsonConverter(typeof(TypedIdJsonConverter&lt;SessionId&gt;))]
-/// public readonly partial record struct SessionId;
+/// readonly partial record struct SessionId : ITypedId&lt;SessionId&gt;, IParsable&lt;SessionId&gt; { … }
 /// </code>
 /// </example>
 public sealed class TypedIdJsonConverter<TId> : JsonConverter<TId>

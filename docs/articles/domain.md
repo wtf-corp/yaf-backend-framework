@@ -181,7 +181,7 @@ stateDiagram-v2
 
 ## Rules
 
-1. Ids are typed ids, created by the domain with `New()` when the entity is created. No raw `Guid` named `*Id` on a public member (`YAF2009`), except in an integration event contract.
+1. Ids are typed ids, created by the domain with `New()` when the entity is created. No raw `Guid` named `*Id` on a public or protected member, or on any member of a job whatever its accessibility (`YAF2009`), except in an integration event contract that is no job.
 2. Aggregate constructors are `private` or `internal`. Creation goes through a `Create` factory or an `AggregateBuilder<T>`, both returning `Result<T>`.
 3. No public setters. Collections are exposed read-only.
 4. State changes only through behaviour methods. A behaviour checks first, then mutates, and returns `Result` when it can fail; it never throws for a business outcome.

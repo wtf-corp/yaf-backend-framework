@@ -15,7 +15,7 @@ namespace YAF.Testing;
 ///
 /// await handler.HandleAsync(new SessionPublished(sessionId), ct);
 ///
-/// jobs.Scheduled&lt;SendSessionReminder&gt;().Should().ContainSingle();
+/// jobs.Scheduled&lt;SessionReminder&gt;().Should().ContainSingle();
 /// jobs.Scheduled()[0].Options!.DeduplicationKey.Should().Be(sessionId.ToString());
 /// </code>
 /// </example>
