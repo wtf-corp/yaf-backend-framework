@@ -16,7 +16,7 @@ internal static class TypedIdSource
 
             {{namespaceLine}}
 
-            [global::System.Text.Json.Serialization.JsonConverter(typeof({{name}}.TypedIdJsonConverter))]
+            [global::System.Text.Json.Serialization.JsonConverter(typeof(global::YAF.Core.Ids.TypedIdJsonConverter<{{name}}>))]
             [global::System.ComponentModel.TypeConverter(typeof({{name}}.TypedIdTypeConverter))]
             readonly partial record struct {{name}} : global::YAF.Core.Ids.ITypedId<{{name}}>, global::System.IParsable<{{name}}>
             {
@@ -59,19 +59,6 @@ internal static class TypedIdSource
                 /// <summary>Returns the wrapped guid in format <c>D</c>.</summary>
                 /// <returns>The guid, such as <c>0193a4b5-6c7d-7e8f-9a0b-1c2d3e4f5a6b</c>.</returns>
                 public override string ToString() => Value.ToString("D");
-
-                internal sealed class TypedIdJsonConverter : global::System.Text.Json.Serialization.JsonConverter<{{name}}>
-                {
-                    public override {{name}} Read(
-                        ref global::System.Text.Json.Utf8JsonReader reader,
-                        global::System.Type typeToConvert,
-                        global::System.Text.Json.JsonSerializerOptions options) => new(reader.GetGuid());
-
-                    public override void Write(
-                        global::System.Text.Json.Utf8JsonWriter writer,
-                        {{name}} value,
-                        global::System.Text.Json.JsonSerializerOptions options) => writer.WriteStringValue(value.Value);
-                }
 
                 internal sealed class TypedIdTypeConverter : global::System.ComponentModel.TypeConverter
                 {
