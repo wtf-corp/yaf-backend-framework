@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Json.Serialization;
 using YAF.Analyzers.TypedIds;
 using YAF.Core.Ids;
 
@@ -126,6 +127,19 @@ public sealed class TypedIdGeneratorTests
 
         json.Should().Be($"\"{s_value:D}\"");
         read.Should().Be(id);
+    }
+
+    [Fact]
+    public async Task TypedId_Generated_NamesTheConverterOfYafCore()
+    {
+        using var result = await RunAsync();
+        result.Assembly.Should().NotBeNull("the snippet must compile: {0}", string.Join(Environment.NewLine, result.Diagnostics));
+        var id = result.Assembly!.GetType("Probe.SessionId", throwOnError: true)!;
+
+        var converter = id.GetCustomAttribute<JsonConverterAttribute>()!.ConverterType;
+
+        converter.Should().Be(typeof(TypedIdJsonConverter<>).MakeGenericType(id));
+        id.GetNestedType("TypedIdJsonConverter", BindingFlags.Public | BindingFlags.NonPublic).Should().BeNull();
     }
 
     [Fact]

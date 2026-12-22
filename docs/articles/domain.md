@@ -16,7 +16,7 @@ Every entity has an id type of its own. Declare it as an empty `readonly partial
 
 [!code-csharp[](../../tests/Domain.Tests/Fixtures/OrderLineId.cs#typed-id)]
 
-The generator shipped inside `YAF.Core` emits the rest: the <xref:YAF.Core.Ids.ITypedId%601> implementation, `Guid Value`, `New()`, which creates a UUID version 7, `From(Guid)`, `Parse` and `TryParse`, `ToString()` (the guid in format `D`), a `System.Text.Json` converter and a `TypeConverter` for route and query binding. Nothing specific to a store is generated into the domain project.
+The generator shipped inside `YAF.Core` emits the rest: the <xref:YAF.Core.Ids.ITypedId%601> implementation, `Guid Value`, `New()`, which creates a UUID version 7, `From(Guid)`, `Parse` and `TryParse`, `ToString()` (the guid in format `D`), a `[JsonConverter]` attribute that names <xref:YAF.Core.Ids.TypedIdJsonConverter%601>, public in `YAF.Core` so that a `JsonSerializerContext` of any assembly reaches it, and a `TypeConverter` for route and query binding. Nothing specific to a store is generated into the domain project.
 
 The domain assigns the id when it creates the entity; there is no id that stays empty until the entity is saved. `default` is not a valid id, and the entity constructor rejects it. One id type serves one entity type. The analyzer `YAF2009` reports a raw `Guid` parameter named `id` or `*Id` on a public or protected member, so that the id of one aggregate cannot be passed where another's is expected. An integration event contract, and a type nested in one, is exempt: a contract carries plain ids, which its consumer turns into typed ids.
 
