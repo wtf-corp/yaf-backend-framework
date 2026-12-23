@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using YAF.Persistence.EfCore.Audit;
 using YAF.Persistence.EfCore.Conventions;
 using YAF.Persistence.EfCore.Events;
+using YAF.Persistence.EfCore.Idempotency;
 using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Processes;
@@ -72,6 +73,11 @@ public static class YafModelBuilderExtensions
     /// <c>correlation_key</c>. For another context it maps no such table.
     /// </para>
     /// <para>
+    /// For a context that implements <see cref="IIdempotencyDbContext"/> it maps <see cref="IdempotencyRow"/> to <c>yaf_idempotency</c> (key
+    /// <c>tenant_id</c> and <c>key</c>), tenant-owned with the <c>tenant</c> filter, with an index on <c>expires_at</c>. For another context it
+    /// maps no such table.
+    /// </para>
+    /// <para>
     /// For a context that implements <see cref="ILeasesDbContext"/> it maps <see cref="LeaseRow"/> to <c>yaf_leases</c> (key <c>name</c>),
     /// shared across tenants with no filter. For another context it maps no such table.
     /// </para>
@@ -102,6 +108,7 @@ public static class YafModelBuilderExtensions
         MessagingModel.Apply(modelBuilder, context);
         JobsModel.Apply(modelBuilder, context);
         ProcessModel.Apply(modelBuilder, context);
+        IdempotencyModel.Apply(modelBuilder, context);
         LeasesModel.Apply(modelBuilder, context);
         TenantFilters.Apply(modelBuilder, context);
         modelBuilder.HasAnnotation(YafModelCheckConvention.AppliedAnnotation, true);

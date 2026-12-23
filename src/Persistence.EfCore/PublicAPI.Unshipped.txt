@@ -203,6 +203,31 @@ YAF.Persistence.EfCore.Jobs.CronOccurrenceRow.Status.set -> void
 YAF.Persistence.EfCore.Jobs.IJobStatements
 YAF.Persistence.EfCore.Jobs.IJobStatements.ClaimAsync(YAF.Infrastructure.Jobs.JobClaim! claim, System.DateTimeOffset now, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<YAF.Persistence.EfCore.Jobs.JobRow!>!>!
 YAF.Persistence.EfCore.Jobs.IJobStatements.TryInsert(YAF.Persistence.EfCore.Jobs.JobRow! row) -> bool
+YAF.Persistence.EfCore.Idempotency.IIdempotencyDbContext
+YAF.Persistence.EfCore.Idempotency.IIdempotencyDbContext.IdempotencyKeys.get -> Microsoft.EntityFrameworkCore.DbSet<YAF.Persistence.EfCore.Idempotency.IdempotencyRow!>!
+YAF.Persistence.EfCore.Idempotency.IIdempotencyStatements
+YAF.Persistence.EfCore.Idempotency.IIdempotencyStatements.TryLockAsync(YAF.Core.Ids.TenantId tenant, string! key, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.Classification.get -> string!
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.Classification.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.CreatedAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.CreatedAt.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.ExpiresAt.get -> System.DateTimeOffset
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.ExpiresAt.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.Key.get -> string!
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.Key.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.PayloadHash.get -> System.ReadOnlyMemory<byte>
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.PayloadHash.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.ProtectedKeyId.get -> string?
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.ProtectedKeyId.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.RequestName.get -> string!
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.RequestName.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.Result.get -> System.ReadOnlyMemory<byte>?
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.Result.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.TenantId.get -> System.Guid
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.TenantId.set -> void
+YAF.Persistence.EfCore.Idempotency.IdempotencyRow.IdempotencyRow() -> void
+YAF.Persistence.EfCore.Idempotency.YafIdempotencyPersistenceExtensions
 YAF.Persistence.EfCore.Jobs.IJobsDbContext
 YAF.Persistence.EfCore.Jobs.JobRow
 YAF.Persistence.EfCore.Jobs.JobRow.Attempts.get -> int
@@ -448,6 +473,7 @@ override YAF.Persistence.EfCore.Paging.PagedList<T>.GetHashCode() -> int
 override YAF.Persistence.EfCore.Paging.PagedList<T>.ToString() -> string!
 override YAF.Persistence.EfCore.YafDbContext.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder! configurationBuilder) -> void
 static YAF.Persistence.EfCore.Design.YafDesignTimeServiceCollectionExtensions.AddYafDesignTimeContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static YAF.Persistence.EfCore.Idempotency.YafIdempotencyPersistenceExtensions.AddYafIdempotency<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.Jobs.YafJobsPersistenceExtensions.UseJobs<TContext>(this YAF.Infrastructure.Jobs.YafJobsBuilder! builder) -> YAF.Infrastructure.Jobs.YafJobsBuilder!
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseInbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseOutbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
