@@ -17,6 +17,16 @@ public sealed class ApplicationErrorsTests
     }
 
     [Fact]
+    public void VersionMismatch_IsAPreconditionFailure()
+    {
+        var descriptor = ApplicationErrors.VersionMismatch;
+
+        descriptor.Code.Should().Be("core.concurrency.version_mismatch");
+        descriptor.Kind.Should().Be(ErrorKind.PreconditionFailed);
+        descriptor.MessageTemplate.Should().Be("The resource has changed since you read it. Reload it and try again.");
+    }
+
+    [Fact]
     public void ApplicationErrors_IsInTheNamespaceOfItsFolder() =>
         typeof(ApplicationErrors).Namespace.Should().Be("YAF.Application.Errors");
 }

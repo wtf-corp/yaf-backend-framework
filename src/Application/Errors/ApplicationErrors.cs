@@ -36,6 +36,14 @@ public sealed class ApplicationErrors : IErrorCatalog
     [ErrorCode("core.request.timeout")]
     public static readonly ErrorDescriptor RequestTimeout = Error.Unavailable("The request took too long and was stopped. Try again later.");
 
+    /// <summary>
+    /// The error of a request whose expected version, for example from <c>If-Match</c>, is not the aggregate's current one: the handler
+    /// returns it when <see cref="Domain.AggregateVersion.Matches"/> is <see langword="false"/>. Code
+    /// <c>core.concurrency.version_mismatch</c>, kind <see cref="ErrorKind.PreconditionFailed"/>.
+    /// </summary>
+    [ErrorCode("core.concurrency.version_mismatch")]
+    public static readonly ErrorDescriptor VersionMismatch = Error.PreconditionFailed("The resource has changed since you read it. Reload it and try again.");
+
     private ApplicationErrors()
     {
     }
