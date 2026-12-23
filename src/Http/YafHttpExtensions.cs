@@ -4,6 +4,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,7 @@ using YAF.Http.Authentication;
 using YAF.Http.Authorization;
 using YAF.Http.Headers;
 using YAF.Http.Json;
+using YAF.Http.Limits;
 using YAF.Http.Logging;
 
 namespace YAF.Http;
@@ -54,7 +56,8 @@ public static class YafHttpExtensions
     /// still written. An app that registers its own <see cref="IExternalScopeProvider"/> keeps it, and with it the path in that scope.
     /// </para>
     /// <para>
-    /// Kestrel sends no <c>Server</c> header (<c>08</c> §6).
+    /// Kestrel sends no <c>Server</c> header (<c>08</c> §6). A request body is limited to <c>Http:MaxRequestBodyBytes</c> and a request's
+    /// time to <c>Http:RequestTimeout</c> (<see cref="HttpOptions"/>); an endpoint's own <c>[RequestSizeLimit]</c> or <c>[RequestTimeout]</c> wins.
     /// </para>
     /// </remarks>
     /// <example>
@@ -84,6 +87,9 @@ public static class YafHttpExtensions
         builder.Services.AddSingleton<IPostConfigureOptions<LoggerFilterOptions>, HostingLogFilters>();
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         builder.Services.Configure<KestrelServerOptions>(static options => options.AddServerHeader = false);
+        builder.Services.AddRequestTimeouts();
+        builder.Services.AddOptions<RequestTimeoutOptions>().Configure<IOptions<HttpOptions>>(static (timeouts, http) =>
+            timeouts.DefaultPolicy = new RequestTimeoutPolicy { Timeout = http.Value.RequestTimeout, TimeoutStatusCode = StatusCodes.Status503ServiceUnavailable });
         builder.Services.ConfigureHttpJsonOptions(static options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -155,7 +161,10 @@ public static class YafHttpExtensions
     /// After the exception handler come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
     /// documents included: <c>X-Content-Type-Options: nosniff</c>, <c>Content-Security-Policy</c>, <c>Referrer-Policy</c> and
     /// <c>Permissions-Policy</c>, and <c>Cache-Control: no-store</c>, or <c>private, no-cache</c> on a response with an <c>ETag</c>; a
-    /// response that set its own <c>Cache-Control</c> keeps it. Then it installs authentication, the request's execution context and
+    /// response that set its own <c>Cache-Control</c> keeps it. Then come the request limits: a body larger than
+    /// <see cref="HttpOptions.MaxRequestBodyBytes"/> is <see cref="HttpErrors.MalformedRequest"/>, and a request that runs past
+    /// <see cref="HttpOptions.RequestTimeout"/> is cancelled and answered with <c>503</c> and <c>core.request.timeout</c>, without an error
+    /// log. Then it installs authentication, the request's execution context and
     /// authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
     /// the one that <see cref="TenantResolutionOptions"/> names, its correlation id new and its origin <c>http</c>. A token without a subject
     /// is answered with <c>401</c>, and a tenant that is malformed, differs from the address or holds no grant of the caller with its problem
@@ -207,6 +216,8 @@ public static class YafHttpExtensions
         }
 
         app.UseMiddleware<SecurityHeadersMiddleware>();
+        app.UseRequestTimeouts();
+        app.UseMiddleware<RequestLimitsMiddleware>();
 
         app.UseAuthentication();
         app.UseMiddleware<ExecutionContextMiddleware>();

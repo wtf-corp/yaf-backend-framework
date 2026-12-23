@@ -27,6 +27,8 @@ Encryption:Current:<name> | string | - | -
 Encryption:KeyProvider | string | configuration | -
 Encryption:Keys:<name>:<name> | string | - | secret
 Encryption:SubjectKeyCacheSeconds | int | 60 | -
+Http:MaxRequestBodyBytes | long | 1048576 | -
+Http:RequestTimeout | TimeSpan | 00:00:30 | -
 Http:SecurityHeaders:ContentSecurityPolicy | string | default-src 'none'; frame-ancestors 'none' | required
 Http:SecurityHeaders:PermissionsPolicy | string | accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=() | required
 Http:SecurityHeaders:ReferrerPolicy | string | no-referrer | required

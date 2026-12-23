@@ -1,6 +1,12 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Claims;
 using Http.Tests.Authentication;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
@@ -47,6 +53,44 @@ public sealed class UseYafHttpTests
             response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             response.Headers.GetValues("Content-Security-Policy").Should().Equal("default-src 'none'; frame-ancestors 'none'");
             response.Headers.GetValues("Cache-Control").Should().Equal("no-store");
+        }
+    }
+
+    [Fact]
+    public async Task RequestLimits_ComeBeforeAuthentication()
+    {
+        // The transformation runs inside authentication, for a caller with a valid token, and sees what the limits set on the request.
+        var host = new HttpTestHost(
+            static app => app.MapGet("/declares-nothing", static () => "never"),
+            static services => services.AddYafApplication(static _ => { }).AddHttpContextAccessor()
+                .AddSingleton<IClaimsTransformation>(static provider => new SeenLimits(provider.GetRequiredService<IHttpContextAccessor>())));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/declares-nothing", UriKind.Relative));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", host.Issuer!.CreateToken());
+
+            using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            var seen = (SeenLimits)host.Services.GetRequiredService<IClaimsTransformation>();
+            seen.Timeout.Should().BeTrue();
+            seen.MaxRequestBodySize.Should().Be(1_048_576);
+        }
+    }
+
+    private sealed class SeenLimits(IHttpContextAccessor accessor) : IClaimsTransformation
+    {
+        public bool Timeout { get; private set; }
+
+        public long? MaxRequestBodySize { get; private set; }
+
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            var features = accessor.HttpContext!.Features;
+            Timeout = features.Get<IHttpRequestTimeoutFeature>() is not null;
+            MaxRequestBodySize = features.Get<IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize;
+            return Task.FromResult(principal);
         }
     }
 }
