@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -13,6 +14,7 @@ using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
+using YAF.Http.Json;
 using YAF.Http.Logging;
 
 namespace YAF.Http;
@@ -29,7 +31,10 @@ public static class YafHttpExtensions
     /// <see cref="HttpOptions"/> from the section <c>Http</c> and <see cref="ProblemDetailsOptions"/> from <c>Http:ProblemDetails</c>, and
     /// sets the JSON of minimal API requests and responses: camelCase property names, enums as their names, and smart enumerations as their
     /// <see cref="Enumeration{TSelf}.Code"/> through <see cref="EnumerationJsonConverterFactory"/>. A request body is read strictly: a member
-    /// the target type does not have, a property given twice or nesting deeper than 32 levels is a malformed request. An
+    /// the target type does not have, a property given twice or nesting deeper than 32 levels is a malformed request. A member of type
+    /// <see cref="YAF.Core.Optional{T}"/> binds a JSON Merge Patch body, of <c>application/merge-patch+json</c> or <c>application/json</c>: a
+    /// missing member is not supplied, <see langword="null"/> is a supplied <see langword="null"/>, and a written optional is its value, or
+    /// left out when not supplied. An
     /// <see cref="IProblemDetailsMapper"/> the app registered before the call is kept, and the rest is registered all the same. Calling it
     /// again changes nothing.
     /// </summary>
@@ -81,6 +86,9 @@ public static class YafHttpExtensions
             options.SerializerOptions.MaxDepth = 32;
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
             options.SerializerOptions.Converters.Add(new EnumerationJsonConverterFactory());
+            options.SerializerOptions.Converters.Add(new OptionalJsonConverterFactory());
+            options.SerializerOptions.TypeInfoResolver = (options.SerializerOptions.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver())
+                .WithAddedModifier(OptionalJsonConverterFactory.SkipUnsupplied);
         });
         return builder;
     }
