@@ -7,6 +7,7 @@ using YAF.Application.Configuration;
 using YAF.Http;
 using YAF.Http.Logging;
 using YAF.Infrastructure;
+using YAF.Infrastructure.Idempotency;
 using YAF.Infrastructure.Jobs;
 using YAF.Infrastructure.Jobs.Cron;
 using YAF.Infrastructure.Messaging;
@@ -56,6 +57,7 @@ internal static class ReferenceHost
         builder.Services.AddYafOptions<MessagingOptions>("Messaging");
         builder.Services.AddYafOptions<OutboxOptions>("Outbox");
         builder.Services.AddYafOptions<InboxOptions>("Inbox");
+        builder.Services.AddYafOptions<IdempotencyOptions>("Idempotency");
         builder.Services.AddYafOptions<RabbitMqTransportOptions>("Messaging:RabbitMq");
         builder.Services.AddYafOptions<JobsOptions>("Jobs");
         builder.Services.AddYafOptions<CronOptions>("Cron", reloadable: true);

@@ -101,6 +101,14 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 |---|---|---|---|---|---|---|
 | `Http:ProblemDetails:TypeBaseUri` | Uri | `urn:yaf:error:` | yes | no | no | Gets or sets the absolute URI that the error code is appended to, giving the `type` of a problem document (key `Http:ProblemDetails:TypeBaseUri`). The default is `urn:yaf:error:`; with `https://errors.example.com/` the error `catalog.session.full` has the type `https://errors.example.com/catalog.session.full`. A relative URI fails startup. |
 
+## `Idempotency`
+
+`YAF.Infrastructure.Idempotency.IdempotencyOptions` in `YAF.Infrastructure`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Idempotency:Retention` | TimeSpan | `1.00:00:00` | no | no | no | Gets or sets how long the stored result of an idempotent command is kept, and its key refused for another request (key `Idempotency:Retention`). The default is 24 hours; a positive time span. |
+
 ## `Inbox`
 
 `YAF.Infrastructure.Messaging.Consuming.InboxOptions` in `YAF.Infrastructure`, fixed at startup.
