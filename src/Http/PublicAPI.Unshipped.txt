@@ -142,3 +142,7 @@ static readonly YAF.Http.HttpErrors.MalformedRequest -> YAF.Core.Results.ErrorDe
 static readonly YAF.Http.HttpErrors.MalformedTenant -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.TenantMismatch -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.Unhandled -> YAF.Core.Results.ErrorDescriptor!
+YAF.Http.Cors.YafCorsOptions
+YAF.Http.Cors.YafCorsOptions.AllowedOrigins.get -> System.Collections.Generic.IList<string!>!
+YAF.Http.Cors.YafCorsOptions.YafCorsOptions() -> void
+YAF.Http.YafHttpBuilder.AddCors() -> YAF.Http.YafHttpBuilder!

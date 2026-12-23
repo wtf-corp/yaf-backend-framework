@@ -61,6 +61,14 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 | `Authorization:PrivilegeCache:MaxEntries` | int | `10000` | no | no | no | Gets or sets how many principal and tenant pairs the cache holds (key `Authorization:PrivilegeCache:MaxEntries`). When it is full, the oldest entry goes. The default is 10 000; a value that is not a whole number of at least 1 fails startup. |
 | `Authorization:PrivilegeCache:StaleOnError` | TimeSpan | `00:00:30` | no | no | no | Gets or sets how long after `Lifetime` cached grants still answer while the `IPrivilegeSource` fails (key `Authorization:PrivilegeCache:StaleOnError`). Beyond it a failed lookup denies. The default is 30 seconds; a value that is not a time span of zero or more fails startup. |
 
+## `Cors`
+
+`YAF.Http.Cors.YafCorsOptions` in `YAF.Http`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `Cors:AllowedOrigins` | list of string | `[]` | no | no | no | Gets the origins whose cross-origin calls are allowed (key `Cors:AllowedOrigins`), each a scheme, host and optional port such as `https://app.example.com`. Empty by default: no origin is allowed until listed. `*` allows every origin and fails startup outside Development. Any other entry, such as one with a path or a trailing slash, fails startup. Credentials are never allowed, whatever is listed. |
+
 ## `Cron`
 
 `YAF.Infrastructure.Jobs.Cron.CronOptions` in `YAF.Infrastructure`, reloadable.

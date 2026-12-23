@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using YAF.Application.Configuration;
 using YAF.Application.Security.Protection;
 using YAF.Http.Authentication;
+using YAF.Http.Cors;
 
 namespace YAF.Http;
 
@@ -49,6 +50,28 @@ public sealed class YafHttpBuilder
             _builder.Services.AddYafKeyPurpose(KeyPurposes.ApiKeyPepper);
         }
 
+        return this;
+    }
+
+    /// <summary>
+    /// Allows cross-origin calls from the origins of <see cref="YafCorsOptions"/>, bound from the section <c>Cors</c>, with any method and
+    /// header and never with credentials. No origin is allowed until one is listed in <c>Cors:AllowedOrigins</c>; a call or preflight from
+    /// any other origin gets no CORS header. <see cref="YafHttpExtensions.UseYafHttp"/> answers a preflight before authentication. Calling it
+    /// again changes nothing. Without it a preflight gets no CORS header.
+    /// </summary>
+    /// <remarks>
+    /// <c>*</c> in <c>Cors:AllowedOrigins</c> allows every origin in Development and fails startup in any other environment, with an
+    /// <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> naming the key (<c>08</c> §7 item 6).
+    /// </remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// builder.AddYafHttp(http => http.AddAuthentication().AddCors());
+    /// </code>
+    /// </example>
+    /// <returns>The same builder, for chaining.</returns>
+    public YafHttpBuilder AddCors()
+    {
+        CorsSetup.Register(_builder);
         return this;
     }
 }

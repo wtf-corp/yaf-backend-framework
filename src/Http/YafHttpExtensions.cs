@@ -16,6 +16,7 @@ using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
+using YAF.Http.Cors;
 using YAF.Http.Headers;
 using YAF.Http.Json;
 using YAF.Http.Limits;
@@ -175,7 +176,8 @@ public static class YafHttpExtensions
     /// response that set its own <c>Cache-Control</c> keeps it. Then come the request limits: a body larger than
     /// <see cref="HttpOptions.MaxRequestBodyBytes"/> is <see cref="HttpErrors.MalformedRequest"/>, and a request that runs past
     /// <see cref="HttpOptions.RequestTimeout"/> is cancelled and answered with <c>503</c> and <c>core.request.timeout</c>, without an error
-    /// log. Then it installs authentication, the request's execution context and
+    /// log. When <see cref="YafHttpBuilder.AddCors"/> has run, CORS comes next: a preflight from an origin of
+    /// <see cref="YafCorsOptions.AllowedOrigins"/> is answered there, before authentication. Then it installs authentication, the request's execution context and
     /// authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
     /// the one that <see cref="TenantResolutionOptions"/> names, its correlation id new and its origin <c>http</c>. A token without a subject
     /// is answered with <c>401</c>, and a tenant that is malformed, differs from the address or holds no grant of the caller with its problem
@@ -232,6 +234,7 @@ public static class YafHttpExtensions
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseRequestTimeouts();
         app.UseMiddleware<RequestLimitsMiddleware>();
+        CorsSetup.Use(app);
 
         app.UseAuthentication();
         app.UseMiddleware<ExecutionContextMiddleware>();

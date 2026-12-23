@@ -132,6 +132,72 @@ public sealed class UseYafHttpTests
         }
     }
 
+    [Fact]
+    public async Task Cors_ComesAfterSecurityHeadersAndBeforeAuthentication()
+    {
+        // A preflight with a valid token to an endpoint that declares nothing: CORS answers it, with the security headers, and neither
+        // authentication's transformation nor authorization sees it.
+        var host = new HttpTestHost(
+            static app => app.MapGet("/declares-nothing", static () => "never"),
+            static services => services.AddYafApplication(static _ => { }).AddSingleton<IClaimsTransformation>(static _ => new Transformed()),
+            static builder =>
+            {
+                builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Cors:AllowedOrigins:0"] = "https://app.example.test" });
+                builder.AddYafHttp(static http => http.AddCors());
+            });
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+            using var request = Preflight("https://app.example.test");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", host.Issuer!.CreateToken());
+
+            using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            response.Headers.GetValues("Access-Control-Allow-Origin").Should().Equal("https://app.example.test");
+            response.Headers.GetValues("Content-Security-Policy").Should().Equal("default-src 'none'; frame-ancestors 'none'");
+            ((Transformed)host.Services.GetRequiredService<IClaimsTransformation>()).Ran.Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task WithoutAddCors_APreflightGetsNoCorsHeader()
+    {
+        var host = new HttpTestHost(
+            static app => app.MapGet("/declares-nothing", static () => "never"),
+            static services => services.AddYafApplication(static _ => { }),
+            static builder => builder.Configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Cors:AllowedOrigins:0"] = "https://app.example.test" }));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+            using var request = Preflight("https://app.example.test");
+
+            using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            response.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse();
+        }
+    }
+
+    private static HttpRequestMessage Preflight(string origin)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Options, new Uri("/declares-nothing", UriKind.Relative));
+        request.Headers.Add("Origin", origin);
+        request.Headers.Add("Access-Control-Request-Method", "GET");
+        return request;
+    }
+
+    private sealed class Transformed : IClaimsTransformation
+    {
+        public bool Ran { get; private set; }
+
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            Ran = true;
+            return Task.FromResult(principal);
+        }
+    }
+
     private sealed class SeenAddress(IHttpContextAccessor accessor) : IClaimsTransformation
     {
         public string? Address { get; private set; }
