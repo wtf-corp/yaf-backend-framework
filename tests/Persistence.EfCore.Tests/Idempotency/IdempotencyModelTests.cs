@@ -102,6 +102,17 @@ public sealed class IdempotencyModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Store_OfAResultWithoutAValue_StoresNull()
+    {
+        var store = new EfIdempotencyStore(_context, new FakeStatements(), _clock.TimeProvider, Options.Create(new IdempotencyOptions()));
+        _context.UnitOfWorkTransaction = await _context.Database.BeginTransactionAsync(_ct);
+
+        await store.StoreAsync(_tenant, "k-1", "CancelCourse", new byte[] { 1 }, new StoredIdempotencyResult(null, "Public", null), _ct);
+
+        _context.ChangeTracker.Entries<IdempotencyRow>().Should().ContainSingle().Which.Entity.Result.Should().BeNull();
+    }
+
+    [Fact]
     public void AddYafIdempotency_ThrowsForAContextWithoutTheInterface()
     {
         var act = () => Register<PlainContext>();

@@ -65,7 +65,9 @@ internal sealed class EfIdempotencyStore(
 
         row.RequestName = requestName;
         row.PayloadHash = payloadHash.ToArray();
-        row.Result = result.Value?.ToArray();
+
+        // Copied, so that the row does not share the caller's buffer; a Result without a value stays null, never an empty bytea.
+        row.Result = result.Value is { } value ? value.ToArray() : (ReadOnlyMemory<byte>?)null;
         row.Classification = result.Classification;
         row.ProtectedKeyId = result.ProtectedKeyId;
         row.CreatedAt = now;
