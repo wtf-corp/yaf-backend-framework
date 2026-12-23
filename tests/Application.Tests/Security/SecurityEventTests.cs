@@ -15,6 +15,7 @@ public sealed class SecurityEventTests
         constants.Should().BeEquivalentTo(new Dictionary<string, string?>
         {
             ["AuthnFailed"] = "authn.failed",
+            ["AuthnThrottled"] = "authn.throttled",
             ["AuthzDenied"] = "authz.denied",
             ["AuthzPrivilegedUsed"] = "authz.privileged_used",
             ["AuthzUndeclaredRequest"] = "authz.undeclared_request",
@@ -39,6 +40,12 @@ public sealed class SecurityEventTests
     public void JobsParked_IsNamedAsTheSpecificationNamesIt()
     {
         SecurityEventTypes.JobsParked.Should().Be("jobs.parked");
+    }
+
+    [Fact]
+    public void AuthnThrottled_IsNamedAsTheSpecificationNamesIt()
+    {
+        SecurityEventTypes.AuthnThrottled.Should().Be("authn.throttled");
     }
 
     [Fact]
