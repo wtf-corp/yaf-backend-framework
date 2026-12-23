@@ -158,6 +158,18 @@ public sealed class DependencyTests
         references.Should().NotBeEmpty().And.OnlyContain(name => IsAllowedForHttpMinimalApis(name));
     }
 
+    // ADR-0003's row for YAF.Http and its style packages, which the controllers package shares with YAF.Http.MinimalApis. The declared
+    // dependencies are read too: a reference the code does not use leaves no trace in the assembly.
+    [Fact]
+    public void HttpControllers_ReferencesOnlyAllowList()
+    {
+        var references = ReflectionAssembly.Load("YAF.Http.Controllers").GetReferencedAssemblies().Select(reference => reference.Name!);
+        var declared = DeclaredDependencies("YAF.Http.Controllers");
+
+        references.Should().NotBeEmpty().And.OnlyContain(name => IsAllowedForHttpMinimalApis(name));
+        declared.Should().Contain("YAF.Http").And.OnlyContain(name => IsAllowedForHttpMinimalApis(name));
+    }
+
     [Fact]
     public void TestingIntegration_ReferencesOnlyAllowList()
     {
