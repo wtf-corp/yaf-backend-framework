@@ -855,3 +855,25 @@ YAF.Application.IVersionedResponse.Version.get -> YAF.Domain.AggregateVersion
 YAF.Application.Pipeline.RequiresIfMatchAttribute
 YAF.Application.Pipeline.RequiresIfMatchAttribute.RequiresIfMatchAttribute() -> void
 static readonly YAF.Application.Errors.ApplicationErrors.VersionMismatch -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Pipeline.IdempotentAttribute
+YAF.Application.Pipeline.IdempotentAttribute.IdempotentAttribute() -> void
+YAF.Application.Idempotency.IdempotencyClaim
+YAF.Application.Idempotency.IdempotencyClaim.IsInProgress.get -> bool
+YAF.Application.Idempotency.IdempotencyClaim.IsReused.get -> bool
+YAF.Application.Idempotency.IdempotencyClaim.Stored.get -> YAF.Application.Idempotency.StoredIdempotencyResult?
+static YAF.Application.Idempotency.IdempotencyClaim.InProgress.get -> YAF.Application.Idempotency.IdempotencyClaim!
+static YAF.Application.Idempotency.IdempotencyClaim.None.get -> YAF.Application.Idempotency.IdempotencyClaim!
+static YAF.Application.Idempotency.IdempotencyClaim.Replay(YAF.Application.Idempotency.StoredIdempotencyResult! stored) -> YAF.Application.Idempotency.IdempotencyClaim!
+static YAF.Application.Idempotency.IdempotencyClaim.Reused.get -> YAF.Application.Idempotency.IdempotencyClaim!
+YAF.Application.Idempotency.IdempotencyErrors
+static readonly YAF.Application.Idempotency.IdempotencyErrors.InProgress -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Idempotency.IdempotencyErrors.KeyReused -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Application.Idempotency.IdempotencyErrors.TenantRequired -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Idempotency.IIdempotencyStore
+YAF.Application.Idempotency.IIdempotencyStore.ClaimAsync(YAF.Core.Ids.TenantId tenant, string! key, string! requestName, System.ReadOnlyMemory<byte> payloadHash, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Application.Idempotency.IdempotencyClaim!>
+YAF.Application.Idempotency.IIdempotencyStore.StoreAsync(YAF.Core.Ids.TenantId tenant, string! key, string! requestName, System.ReadOnlyMemory<byte> payloadHash, YAF.Application.Idempotency.StoredIdempotencyResult! result, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
+YAF.Application.Idempotency.StoredIdempotencyResult
+YAF.Application.Idempotency.StoredIdempotencyResult.Classification.get -> string!
+YAF.Application.Idempotency.StoredIdempotencyResult.ProtectedKeyId.get -> string?
+YAF.Application.Idempotency.StoredIdempotencyResult.StoredIdempotencyResult(System.ReadOnlyMemory<byte>? value, string! classification, string? protectedKeyId) -> void
+YAF.Application.Idempotency.StoredIdempotencyResult.Value.get -> System.ReadOnlyMemory<byte>?
