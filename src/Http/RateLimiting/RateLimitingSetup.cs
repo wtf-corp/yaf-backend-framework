@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using YAF.Application.Configuration;
@@ -15,7 +16,8 @@ namespace YAF.Http.RateLimiting;
 
 // 08 §6 rows Rate limit and Rejection, with the platform's limiter (ASP.NET Core 11.0.1, research §4). The global limiter partitions an
 // authenticated caller by its kind and id, from the execution context that runs before it, and an anonymous one by its client address; the
-// named policy yaf.per-tenant partitions by the context's tenant. An endpoint with DisableRateLimiting skips both.
+// named policy yaf.per-tenant partitions by the context's tenant. An endpoint with DisableRateLimiting skips both. Each partition asks the
+// IRateLimitStore, in memory per instance unless the app registers its own.
 internal static class RateLimitingSetup
 {
     private const string Section = "RateLimiting";
@@ -37,21 +39,22 @@ internal static class RateLimitingSetup
         builder.Services.AddYafOptions<RateLimitingOptions>(Section, reloadable: true)
             .Validate(static options => options.PerPrincipal.PermitsPerMinute is not null, $"{Section}:PerPrincipal:PermitsPerMinute must be set.")
             .Validate(static options => options.PerAddress.PermitsPerMinute is not null, $"{Section}:PerAddress:PermitsPerMinute must be set.");
+        builder.Services.TryAddSingleton<IRateLimitStore, InMemoryRateLimitStore>();
         builder.Services.AddRateLimiter();
         // 10 §1 rule 6: the limits are reloadable. Each request reads the current ones, and a partition's key holds its limit, so that a
         // changed limit starts a new bucket. The policy per tenant exists when its limit is set at startup, which the startup check relies
         // on; a reload that unsets it keeps the limit read at startup instead of leaving those endpoints unlimited.
-        builder.Services.AddOptions<RateLimiterOptions>().Configure<IOptionsMonitor<RateLimitingOptions>>(static (limiter, monitor) =>
+        builder.Services.AddOptions<RateLimiterOptions>().Configure<IOptionsMonitor<RateLimitingOptions>, IRateLimitStore>(static (limiter, monitor, store) =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             limiter.OnRejected = RejectAsync;
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => Caller(context) is { } principal
-                ? Bucket($"principal:{principal}", monitor.CurrentValue.PerPrincipal.PermitsPerMinute!.Value)
-                : Bucket($"address:{context.Connection.RemoteIpAddress?.ToString() ?? None}", monitor.CurrentValue.PerAddress.PermitsPerMinute!.Value));
+                ? Partition(store, $"principal:{principal}", monitor.CurrentValue.PerPrincipal.PermitsPerMinute!.Value)
+                : Partition(store, $"address:{context.Connection.RemoteIpAddress?.ToString() ?? None}", monitor.CurrentValue.PerAddress.PermitsPerMinute!.Value));
             if (monitor.CurrentValue.PerTenant.PermitsPerMinute is { } atStartup)
             {
                 limiter.AddPolicy(YafRateLimitPolicies.PerTenant, context =>
-                    Bucket(Current(context).TenantId?.ToString() ?? None, monitor.CurrentValue.PerTenant.PermitsPerMinute ?? atStartup));
+                    Partition(store, $"tenant:{Current(context).TenantId?.ToString() ?? None}", monitor.CurrentValue.PerTenant.PermitsPerMinute ?? atStartup));
             }
         });
         builder.Services.AddTransient<IStartupFilter, PerTenantCheck>();
@@ -77,15 +80,10 @@ internal static class RateLimitingSetup
         var actor => $"{actor.Kind}:{actor.Name}",
     };
 
-    // A token bucket of the minute's permits that gets them back one at a time, evenly over the minute.
-    private static RateLimitPartition<string> Bucket(string key, int permits) =>
-        RateLimitPartition.GetTokenBucketLimiter($"{key}:{permits}", _ => new TokenBucketRateLimiterOptions
-        {
-            TokenLimit = permits,
-            TokensPerPeriod = 1,
-            ReplenishmentPeriod = TimeSpan.FromMinutes(1) / permits,
-            QueueLimit = 0,
-        });
+    // The partition's limiter, which asks the store with the current limit. The platform keys it by partition and limit, so that a changed
+    // limit gets a limiter of its own; the store keys its counters the same way.
+    private static RateLimitPartition<string> Partition(IRateLimitStore store, string key, int permits) =>
+        RateLimitPartition.Get($"{key}:{permits}", _ => new StoreRateLimiter(store, key, permits));
 
     // 08 §6 row Rejection: 429 with Retry-After in whole seconds from the lease, and the problem document of HttpErrors.RateLimited.
     private static async ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken ct)
