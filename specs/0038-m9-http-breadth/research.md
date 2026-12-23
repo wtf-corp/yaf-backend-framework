@@ -59,3 +59,11 @@ Recorded so the next plans need not look again; nothing in this plan uses them.
 
 - `TypedResults.ServerSentEvents<T>(IAsyncEnumerable<T>, string?)` and the overload over `IAsyncEnumerable<System.Net.ServerSentEvents.SseItem<T>>` exist; `SseItem<T>` has `Data`, `EventType`, `EventId`, `ReconnectionInterval` (`GET /notifications`, plan 0039).
 - `Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider` is public; `EphemeralXmlRepository` is internal. `KeyManagementOptions.XmlRepository` and `.XmlEncryptor` are public. How to tell ephemeral keys apart at startup is left to plan 0040, which must read the source of `KeyManagementOptionsSetup` for 11.0.
+
+## 9. Trace response (`08` §3 row "Tracing", T57)
+
+Verified on 2026-12-23 against the installed shared framework 11.0.1 and the sources named.
+
+- The platform writes no `traceresponse`. The string, in UTF-8 or UTF-16, occurs in no assembly of `Microsoft.AspNetCore.App` 11.0.1 or `Microsoft.NETCore.App` 11.0.1 (a byte search of every `*.dll`); `traceparent` occurs in `Microsoft.Net.Http.Headers.dll` (`HeaderNames.TraceParent`) and `System.Diagnostics.DiagnosticSource.dll` (the propagator). `HostingApplicationDiagnostics` (dotnet/aspnetcore, `src/Hosting/Hosting/src/Internal/HostingApplicationDiagnostics.cs`, main) reads the incoming headers through the propagator and sets `IHttpActivityFeature`; it writes no response header.
+- The request's `Activity` exists only when an `ActivitySource` listener, an enabled `DiagnosticListener` or logging at `Critical` asks for one (`ActivityCreator.IsActivityCreated` in the same file), so T57 writes nothing when there is none.
+- No W3C recommendation defines `traceresponse`: Trace Context Level 1 (REC) and the Level 2 drafts of 2022-09-29, 2023-04-06 and 2024-03-28 define only `traceparent` and `tracestate`; the working group's 2025 charter lists response headers as future work. YAF therefore uses the format of `traceparent` (`00-<trace id>-<span id>-<flags>`), with the span of the server's `Activity`.
