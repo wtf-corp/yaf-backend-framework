@@ -205,6 +205,38 @@ public sealed class ExecutionContextTests
     }
 
     [Fact]
+    public void IdempotencyKey_ComesFromTheSeed()
+    {
+        var accessor = new ExecutionContextScope();
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http") { IdempotencyKey = "order-42" };
+
+        using (accessor.Begin(seed))
+        {
+            accessor.Current.IdempotencyKey.Should().Be("order-42");
+        }
+    }
+
+    [Fact]
+    public void Seed_WithoutAKey_HasNone()
+    {
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http");
+        var copy = seed with { IdempotencyKey = "order-42" } with { IdempotencyKey = null };
+
+        seed.IdempotencyKey.Should().BeNull();
+        copy.IdempotencyKey.Should().BeNull();
+    }
+
+    [Fact]
+    public void Seed_RefusesAnEmptyKey()
+    {
+        var seed = new ExecutionContextSeed(s_tenant, Principal.User(s_user), null, s_correlation, "http");
+
+        var keyed = () => seed with { IdempotencyKey = string.Empty };
+
+        keyed.Should().Throw<ArgumentException>().WithParameterName("IdempotencyKey");
+    }
+
+    [Fact]
     public void AddYafApplication_RegistersTheScopedAccessor()
     {
         using var provider = Build(new ServiceCollection());

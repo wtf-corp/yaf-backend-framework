@@ -28,6 +28,15 @@ public sealed record ExecutionContextSeed(TenantId? TenantId, Principal Actor, P
         }
     } = s_noTenants;
 
+    /// <summary>Gets the idempotency key the client sent with the request, taken as sent; <see langword="null"/> when there is none.</summary>
+    /// <remarks>Only an entry point that receives such a key sets it, such as the HTTP middleware for a <c>POST</c> with an <c>Idempotency-Key</c> header. Its format is checked later in the pipeline, not here.</remarks>
+    /// <exception cref="ArgumentException">The value is the empty string.</exception>
+    public string? IdempotencyKey
+    {
+        get;
+        init => field = value is { Length: 0 } ? throw new ArgumentException("An idempotency key is not empty; leave it null when there is none.", nameof(IdempotencyKey)) : value;
+    }
+
     private static TenantId Empty => Core.Ids.TenantId.From(Guid.Empty);
 
     private static TenantId? NotEmpty(TenantId? tenant, string paramName) =>

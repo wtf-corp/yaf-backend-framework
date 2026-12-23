@@ -157,6 +157,8 @@ YAF.Application.Context.ExecutionContextSeed.CorrelationId.init -> void
 YAF.Application.Context.ExecutionContextSeed.Deconstruct(out YAF.Core.Ids.TenantId? TenantId, out YAF.Application.Context.Principal! Actor, out YAF.Application.Context.PrincipalRef? Initiator, out YAF.Core.Ids.CorrelationId CorrelationId, out string! Origin) -> void
 YAF.Application.Context.ExecutionContextSeed.Equals(YAF.Application.Context.ExecutionContextSeed? other) -> bool
 YAF.Application.Context.ExecutionContextSeed.ExecutionContextSeed(YAF.Core.Ids.TenantId? TenantId, YAF.Application.Context.Principal! Actor, YAF.Application.Context.PrincipalRef? Initiator, YAF.Core.Ids.CorrelationId CorrelationId, string! Origin) -> void
+YAF.Application.Context.ExecutionContextSeed.IdempotencyKey.get -> string?
+YAF.Application.Context.ExecutionContextSeed.IdempotencyKey.init -> void
 YAF.Application.Context.ExecutionContextSeed.Initiator.get -> YAF.Application.Context.PrincipalRef?
 YAF.Application.Context.ExecutionContextSeed.Initiator.init -> void
 YAF.Application.Context.ExecutionContextSeed.Origin.get -> string!
