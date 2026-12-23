@@ -17,7 +17,9 @@ namespace YAF.Http.Authentication;
 /// the right form whose stored key the <see cref="IApiKeyStore"/> finds, whose secret <see cref="ApiKeys.Verify"/> accepts and that has not
 /// expired authenticates as the stored key's owner (<see cref="ApiKeyIdentity"/>). Any other is refused: it records <c>authn.failed</c>
 /// (<c>09</c> §8) with the kind of the failure as its reason and writes log event 3002 with the key id, never the key, and the challenge
-/// is a <c>401</c> problem document with <see cref="AuthorizationErrors.Unauthenticated"/>, which does not say which check failed.
+/// is a <c>401</c> problem document with <see cref="AuthorizationErrors.Unauthenticated"/>, which does not say which check failed. Each
+/// refusal counts against the client address in the <see cref="FailedCredentialThrottle"/>; over its limit a key is refused before it is
+/// parsed or looked up, and the challenge is <c>429</c> <see cref="HttpErrors.CredentialsThrottled"/> with <c>Retry-After</c>.
 /// </summary>
 /// <remarks>Resolved per request, with <see cref="ApiKeys"/> over the scoped key ring. Stored keys come through the
 /// <see cref="ApiKeyCache"/>; the secret and the expiry are checked on every request.</remarks>
@@ -29,11 +31,15 @@ internal sealed partial class ApiKeyAuthenticationHandler(
     IApiKeyStore store,
     ApiKeyCache cache,
     ISecurityEventRecorder recorder,
+    FailedCredentialThrottle throttle,
     TimeProvider timeProvider)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
 {
     /// <summary>The header that carries the key.</summary>
     public const string Header = "X-Api-Key";
+
+    // Set when this request's key was refused unchecked; the handler is created per request.
+    private TimeSpan? _throttled;
 
     /// <inheritdoc/>
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -42,6 +48,12 @@ internal sealed partial class ApiKeyAuthenticationHandler(
         if (values.Count == 0)
         {
             return AuthenticateResult.NoResult();
+        }
+
+        if (throttle.Check(Context, recorder) is { } retryAfter)
+        {
+            _throttled = retryAfter;
+            return AuthenticateResult.Fail("The client is over the limit of refused credentials.");
         }
 
         if (values.Count != 1 || !ApiKeys.TryParse(values[0], out var keyId, out var secret))
@@ -83,6 +95,12 @@ internal sealed partial class ApiKeyAuthenticationHandler(
     /// <inheritdoc/>
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
     {
+        if (_throttled is { } retryAfter)
+        {
+            await FailedCredentialThrottle.ChallengeAsync(Context, retryAfter).ConfigureAwait(false);
+            return;
+        }
+
         var mapper = Context.RequestServices.GetRequiredService<IProblemDetailsMapper>();
         await TypedResults.Problem(mapper.Map([AuthorizationErrors.Unauthenticated.ToError()], Context)).ExecuteAsync(Context).ConfigureAwait(false);
     }
@@ -97,6 +115,7 @@ internal sealed partial class ApiKeyAuthenticationHandler(
             Reason = failure,
         });
         RefusalLog.AuthnFailed(Logger, keyId, failure);
+        throttle.Count(Context);
         return AuthenticateResult.Fail("The API key was refused.");
     }
 

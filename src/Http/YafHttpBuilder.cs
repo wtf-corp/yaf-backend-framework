@@ -25,6 +25,10 @@ public sealed class YafHttpBuilder
     /// request whose token fails any check is not authenticated. Calling it again changes nothing.
     /// It also binds <see cref="ApiKeyAuthOptions"/> to the section <c>Auth:ApiKey</c> and, when <c>Auth:ApiKey:Enabled</c> is
     /// <see langword="true"/>, requires a usable key of the <see cref="KeyPurposes.ApiKeyPepper"/> ring at startup.
+    /// It installs failed-credential throttling, with or without <see cref="AddRateLimiting"/>: each refused token or API key counts against
+    /// the client address, and over <see cref="RateLimitingOptions.FailedCredentials"/> (5 per minute, from the section <c>RateLimiting</c>)
+    /// a request that presents a credential is answered with <c>429</c>, a <c>Retry-After</c> header and the problem document of
+    /// <see cref="HttpErrors.CredentialsThrottled"/> before the credential is checked.
     /// </summary>
     /// <remarks>
     /// The settings that choose the schemes, <c>Auth:Jwt:Authority</c>, <c>Auth:Jwt:Audiences</c>, <c>Auth:Jwt:Providers</c>,
@@ -46,6 +50,7 @@ public sealed class YafHttpBuilder
     {
         var registration = JwtBearerSetup.Register(_builder);
         _builder.Services.AddYafOptions<ApiKeyAuthOptions>(ApiKeySection);
+        FailedCredentialThrottle.Register(_builder.Services);
         if (registration.ApiKeys)
         {
             _builder.Services.AddYafKeyPurpose(KeyPurposes.ApiKeyPepper);

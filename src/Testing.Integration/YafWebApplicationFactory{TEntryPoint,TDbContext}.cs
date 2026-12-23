@@ -61,6 +61,12 @@ namespace YAF.Testing.Integration;
 /// The app gets <c>Messaging:Transport</c> <c>InMemory</c> and <c>Messaging:Topology</c> <c>Provision</c>, so that its messages stay in its
 /// process; <see cref="Messaging"/> reads and drives them.
 /// </para>
+/// <para>
+/// The factory lifts the rate limits (15 §3.2): it sets <c>RateLimiting:PerPrincipal:PermitsPerMinute</c>,
+/// <c>RateLimiting:PerAddress:PermitsPerMinute</c> and <c>RateLimiting:FailedCredentials:PermitsPerMinute</c> to 1 000 000, after the
+/// app's own sources, so that the tests of a shared app are not limited by each other. A test that needs a limit sets the key in a host
+/// of its own, built with <see cref="WebApplicationFactory{TEntryPoint}.WithWebHostBuilder"/>, whose source comes later and wins.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -87,6 +93,14 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
     where TEntryPoint : class
     where TDbContext : YafDbContext
 {
+    // 15 §3.2: a large value, not a switch.
+    private static readonly KeyValuePair<string, string?>[] s_liftedLimits =
+    [
+        KeyValuePair.Create<string, string?>("RateLimiting:PerPrincipal:PermitsPerMinute", "1000000"),
+        KeyValuePair.Create<string, string?>("RateLimiting:PerAddress:PermitsPerMinute", "1000000"),
+        KeyValuePair.Create<string, string?>("RateLimiting:FailedCredentials:PermitsPerMinute", "1000000"),
+    ];
+
     private readonly YafPostgreSqlFixture _postgres = new();
     private readonly RecordingSink _securityEvents = new();
     private readonly ConcurrentDictionary<TenantId, byte> _issuedTenants = new();
@@ -204,6 +218,7 @@ public partial class YafWebApplicationFactory<TEntryPoint, TDbContext>(string co
             KeyValuePair.Create($"Postgres:Roles:{connectionName}:Maintenance", _database?.MaintenanceRole),
             .. AuthConfiguration(),
             .. MessagingConfiguration(),
+            .. s_liftedLimits,
         ]));
 
         // Also as settings, which the app sees while its Program runs: AddAuthentication decides on its bearer schemes from them there, and

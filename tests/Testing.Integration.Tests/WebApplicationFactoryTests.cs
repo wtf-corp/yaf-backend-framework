@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
+using YAF.Http.RateLimiting;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Testing.Integration;
 
@@ -206,6 +208,33 @@ public sealed class WebApplicationFactoryTests
 
         ring.CurrentKeyId.Should().Be("app");
         Convert.ToBase64String(ring.Keys.Single(key => key.Id == "app").Material.Span).Should().Be(own);
+    }
+
+    // 15 §3.2: the shared hosts lift the limits, so that TokenAttacks and ApiKeyAttacks keep answering 401. The app calls only
+    // AddAuthentication, which binds the limits for failed-credential throttling.
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task Limits_AreLiftedByDefault()
+    {
+        using var factory = await StartAsync().ConfigureAwait(true);
+
+        var limits = factory.Services.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue;
+
+        (limits.PerPrincipal.PermitsPerMinute, limits.PerAddress.PermitsPerMinute, limits.FailedCredentials.PermitsPerMinute)
+            .Should().Be((1_000_000, 1_000_000, 1_000_000));
+    }
+
+    [Fact]
+    [Trait("Category", "Docker")]
+    public async Task ALimitSetByTheTest_Wins()
+    {
+        using var factory = await StartAsync().ConfigureAwait(true);
+        using var limited = factory.WithWebHostBuilder(static builder => builder.ConfigureAppConfiguration(static configuration =>
+            configuration.AddInMemoryCollection([KeyValuePair.Create<string, string?>("RateLimiting:FailedCredentials:PermitsPerMinute", "5")])));
+
+        var limits = limited.Services.GetRequiredService<IOptionsMonitor<RateLimitingOptions>>().CurrentValue;
+
+        (limits.FailedCredentials.PermitsPerMinute, limits.PerAddress.PermitsPerMinute).Should().Be((5, 1_000_000));
     }
 
     private static async Task<Dictionary<string, byte[]>> CurrentKeysAsync(YafWebApplicationFactory<Program, TestAppContext> factory)

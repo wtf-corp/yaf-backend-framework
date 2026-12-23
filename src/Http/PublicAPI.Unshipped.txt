@@ -152,6 +152,7 @@ YAF.Http.RateLimiting.RateLimitDecision
 YAF.Http.RateLimiting.RateLimitDecision.IsAllowed.get -> bool
 YAF.Http.RateLimiting.RateLimitDecision.RetryAfter.get -> System.TimeSpan?
 YAF.Http.RateLimiting.RateLimitingOptions
+YAF.Http.RateLimiting.RateLimitingOptions.FailedCredentials.get -> YAF.Http.RateLimiting.RateLimitRule!
 YAF.Http.RateLimiting.RateLimitingOptions.PerAddress.get -> YAF.Http.RateLimiting.RateLimitRule!
 YAF.Http.RateLimiting.RateLimitingOptions.PerPrincipal.get -> YAF.Http.RateLimiting.RateLimitRule!
 YAF.Http.RateLimiting.RateLimitingOptions.PerTenant.get -> YAF.Http.RateLimiting.RateLimitRule!
@@ -163,6 +164,7 @@ YAF.Http.RateLimiting.RateLimitRule.RateLimitRule() -> void
 YAF.Http.RateLimiting.YafRateLimitPolicies
 YAF.Http.YafHttpBuilder.AddRateLimiting() -> YAF.Http.YafHttpBuilder!
 const YAF.Http.RateLimiting.YafRateLimitPolicies.PerTenant = "yaf.per-tenant" -> string!
+static readonly YAF.Http.HttpErrors.CredentialsThrottled -> YAF.Core.Results.ErrorDescriptor!
 static readonly YAF.Http.HttpErrors.RateLimited -> YAF.Core.Results.ErrorDescriptor!
 static YAF.Http.RateLimiting.RateLimitDecision.Allowed.get -> YAF.Http.RateLimiting.RateLimitDecision!
 static YAF.Http.RateLimiting.RateLimitDecision.Refused(System.TimeSpan retryAfter) -> YAF.Http.RateLimiting.RateLimitDecision!
