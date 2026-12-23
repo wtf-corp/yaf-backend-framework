@@ -17,6 +17,7 @@ Auth:StepUp:RequiredAmr | list of string | [] | required
 Authorization:PrivilegeCache:Lifetime | TimeSpan | 00:01:00 | -
 Authorization:PrivilegeCache:MaxEntries | int | 10000 | -
 Authorization:PrivilegeCache:StaleOnError | TimeSpan | 00:00:30 | -
+Cors:AllowedOrigins | list of string | [] | -
 Cron:CatchUpWindow | TimeSpan | 01:00:00 | reloadable
 Cron:Jobs:<name>:Enabled | bool | true | reloadable
 Cron:Jobs:<name>:Schedule | string | - | reloadable

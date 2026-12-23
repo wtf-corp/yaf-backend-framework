@@ -62,7 +62,7 @@ internal static class ReferenceHost
         builder.Services.AddYafOptions<JobsOptions>("Jobs");
         builder.Services.AddYafOptions<CronOptions>("Cron", reloadable: true);
         builder.AddYafPostgres<ReferenceDbContext>("reference");
-        builder.AddYafHttp(static http => http.AddAuthentication());
+        builder.AddYafHttp(static http => http.AddAuthentication().AddCors());
         builder.AddYafHttpLogging();
         return builder.Services;
     }
