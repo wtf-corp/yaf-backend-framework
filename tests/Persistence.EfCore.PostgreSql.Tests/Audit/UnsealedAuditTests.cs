@@ -396,21 +396,25 @@ public sealed class UnsealedAuditTests(YafPostgreSqlFixture postgres) : IClassFi
     // The test clock, from the start instant of TestClock. It counts the one-shot timers set since the last periodic timer, after
     // SingletonWorkerHostTests.CountingClock: the sealer sets its periodic timer inside its run before it first yields, and the worker host
     // sets a one-shot timer of one tick after each beat while the run goes on. A step the heartbeat has to survive comes only while the host
-    // waits on that timer, and ends once the host has beaten at the new time and set its next one.
+    // waits on that timer, and ends once the host has beaten at the new time and set its next one. It counts only one-shot timers due in
+    // at most the host's tick of 5 s: the lease lock sets its own, a renewal delay of 10 s and an expiry of 30 s, and a renewal after the
+    // step must not end the step before the host has set its timer.
     private sealed class StepClock() : FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
     {
+        private static readonly TimeSpan s_hostTick = TimeSpan.FromSeconds(5);
+
         private int _oneShots;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             var timer = base.CreateTimer(callback, state, dueTime, period);
-            if (period == Timeout.InfiniteTimeSpan)
-            {
-                Interlocked.Increment(ref _oneShots);
-            }
-            else
+            if (period != Timeout.InfiniteTimeSpan)
             {
                 Interlocked.Exchange(ref _oneShots, 0);
+            }
+            else if (dueTime <= s_hostTick)
+            {
+                Interlocked.Increment(ref _oneShots);
             }
 
             return timer;
