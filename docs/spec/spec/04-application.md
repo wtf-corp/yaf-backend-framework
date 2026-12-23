@@ -101,6 +101,8 @@ Default pipeline, outermost first:
 
 > **Amended 2026-12-15**, by the owner's answers of 2026-12-15 (`specs/0032-jobs-cron-processes/plan.md`, T15; `18-build-plan.md` §2): `[NoTransaction]` is `NoTransactionAttribute` in `YAF.Application.Pipeline`. On a command it makes `UnitOfWorkMiddleware` pass the request on without a unit of work (§6); on a query it changes nothing. Step 7 keeps its place, so `pipeline.approved.txt` does not change.
 
+> **Amended 2026-12-23**, by the owner's answers of 2026-12-23 to Q3 and Q4, option (a) of each (`specs/0038-m9-http-breadth/plan.md`, decision log; deviation 3): row 8 runs after `UnitOfWorkMiddleware`, so the claim, the handler and the stored result share one transaction. It claims the key with an advisory lock and a row of `(tenant, key)`, stores only successes, and fails with the codes `core.idempotency.*`, as §6 says (amendment of 2026-12-23).
+
 Rules:
 
 - Middleware are resolved per request from DI (scoped), are generic or request-specific, and MUST be safe to run twice (the unit of work may retry the inner part on a transient store failure).
@@ -201,6 +203,15 @@ after commit: signal the outbox relay (best effort)
 
 > **Amended 2026-12-15**, by the owner's answers of 2026-12-15 (`specs/0032-jobs-cron-processes/plan.md`, T15): a command marked `[NoTransaction]` (§3) does not reach `IUnitOfWork.ExecuteAsync`: `UnitOfWorkMiddleware` calls the next step directly.
 
+> **Amended 2026-12-23**, by the owner's answers of 2026-12-23 to Q3 and Q4, option (a) of each, and the owner's decision of 2026-12-23 on `[Idempotent]` with `[NoTransaction]` (`specs/0038-m9-http-breadth/plan.md`, decision log; deviation 3). The bullet "Idempotency has its own table" reads as follows:
+>
+> - **The claim's lock.** `IdempotencyMiddleware` first takes `pg_try_advisory_xact_lock` on the tenant and the key, through the provider's statement behind a seam (`IIdempotencyStatements`). Held by another transaction means a request with that key is running: `409` `core.idempotency.in_progress` at once, with `Retry-After: 1` over HTTP (Q3). Two requests with one key do not serialise; where this section and `08` §3 contradicted each other, `08` §3, the more specific section, holds.
+> - **The row.** Then the row of `(tenant, key)` in `yaf_idempotency` (`05` §2), with the request name, the one telemetry uses, and the payload hash: SHA-256 over the actor's kind and id and the request serialized with the options of `06` §5. No row: the handler runs, and when it succeeds the store adds the row in the command's transaction, so it commits with the change or not at all. A row with the same request name and hash: the stored result is returned without the handler (`yaf.idempotency.replayed`). Any other row: `409` `core.idempotency.key_reused` (`yaf.idempotency.conflicts`), so another actor's request under the key never gets that actor's result.
+> - **Only successes are stored**, since a failure rolls the transaction back, and the row with it. A key with no tenant in the context fails with `400` `core.idempotency.tenant_required`.
+> - **Protection** (Q4). A stored result whose type has a classified member is encrypted with the key ring of purpose `idempotency` (`09` §6). The ring is required at start only when an `[Idempotent]` command's result type has a classified member.
+> - **Startup.** A host with an `[Idempotent]` command and no `IIdempotencyStore` fails the start naming `AddYafIdempotency`. A request marked both `[Idempotent]` and `[NoTransaction]` fails the start naming the request type: `UnitOfWorkMiddleware` passes a `[NoTransaction]` command on without a transaction, and the claim's lock, the row and the rollback all need one.
+> - Rows are removed after `Idempotency:Retention` (24 hours) by the framework cron job `yaf.idempotency.purge` (`18-build-plan.md` §2).
+
 ## 7. Execution context
 
 One immutable object replaces separate providers and custom headers:
@@ -259,6 +270,8 @@ internal interface IExecutionContextScopeFactory        // framework entry point
 
   > **Amended 2026-12-04**, by the owner's decisions of 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log Q5; deviation 8): the permission check asks the privilege source, so elevation cannot be synchronous. It is `await using (await elevation.CrossTenantAsync("reason", ct))`, with `ValueTask<IAsyncDisposable> CrossTenantAsync(string reason, CancellationToken ct)` on `ITenantElevation`. A refusal throws `ElevationDeniedException`, which the exception boundary turns into `core.authorization.forbidden`.
 - Every outbox row, job row and message carries tenant, initiator (the producing operation's user, if any), correlation id and trace context. The consumer or runner builds its context from them as in the table above: tenant and correlation are taken over, the initiator is kept for audit, the actor is always its own system principal. The broker is thus trusted for the tenant id and the initiator, and a forged envelope cannot obtain a user's rights (`09-security.md`).
+
+> **Amended 2026-12-23**, by the owner's decision of 2026-12-23 on deviation 5 (`specs/0038-m9-http-breadth/plan.md`, decision log; deviation 5): over HTTP, `IdempotencyKey` is read from the header `Idempotency-Key` on `POST` only and taken into the context as sent when the context begins. `UseYafHttp` checks it after authorization (`08-http.md` §1): 1 to 128 visible ASCII characters, else `400` `core.idempotency.malformed_key`, so `401`, `403` and `429` come first. The key is in the context of every such request; only an `[Idempotent]` command uses it, and such a command sent without a key runs as any other.
 
 ## 8. Authorization model
 

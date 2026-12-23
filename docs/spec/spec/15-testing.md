@@ -123,6 +123,14 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 
 > **Amended 2026-12-04**, by the plan approved on 2026-12-01 (`specs/0018-identity-tenancy/plan.md`, decision log, the planner's rows; deviation 14): the helper of `05-persistence.md` §4 is `RowLevelSecurityAssert.AllTenantTablesProtectedAsync(db, ct)` in this namespace. It queries the database, so it is asynchronous and carries the `Async` suffix.
 
+> **Amended 2026-12-23**, by the owner's answers of 2026-12-23 (`specs/0038-m9-http-breadth/plan.md`, test strategy and decision log). As M9's first plan builds them:
+>
+> - `TransportSecurity` (`TransportSecurity<,>`) and `Limits` (`Limits<,>`) check what their rows list, against any `YafWebApplicationFactory`; the repository runs them on the test app. `Limits` asks for a refusal, not a status: an oversized body is `400` `core.request.malformed`, the mapping of `BadHttpRequestException`.
+> - `StartupGuards` gains the case of CORS `*` outside Development, skipped with a reason in a host without `AddCors()`. A host without `UseYafHttp` is not one of its cases: the suite starts the app's own `Program`, which cannot be built without `UseYafHttp` from outside; the startup filter's own tests in `tests/Http.Tests` cover it.
+> - `ApiKeyAttacks` gains the throttling case: after five failed credentials a request is refused without lookup, with `authn.throttled` (`09-security.md` §3).
+> - `ErrorLeaks` comes with M15: it needs a forced database error in any host (`18-build-plan.md` §2).
+> - `YafWebApplicationFactory` lifts the limits (§3.2): its configuration sets `RateLimiting:PerPrincipal`, `:PerAddress` and `:FailedCredentials` `:PermitsPerMinute` to 1 000 000, after the app's own sources. A case that needs a limit sets the key in a host of its own (`WithWebHostBuilder`), whose source comes later. It is a large value, not a switch.
+
 ## 6. Suites in the repository
 
 | Project | Content |
@@ -140,6 +148,8 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 Categories (traits) select what runs where: default (no Docker), `Docker`, `Broker:<name>`, `Templates`, `E2E`.
 
 > **Amended 2026-12-12**, by the owner's amendment of 2026-12-12 (`specs/0028-messaging-rabbitmq/plan.md`, decision log, answering Q2 and Q3; deviations 5 and 11): `tests/Conformance.RabbitMq.Tests`, the RabbitMQ adapter's tests and the sample's in-process tests across both services take their broker from Testcontainers, through `YafRabbitMqFixture` in `YAF.Testing.Integration`, beside `YafPostgreSqlFixture` (image `rabbitmq:4.4`, a password generated per fixture). There is no `YAF.Testing.Aspire`. The sample's end-to-end tests come with M7: `samples/conference/tests/EndToEnd` starts the sample's AppHost with RabbitMQ through `Aspire.Hosting.Testing` and drives the APIs over HTTP (`14-dev-host-and-templates.md` §1), with categories `E2E` and `Docker`.
+
+> **Amended 2026-12-23**, by the owner's answers of 2026-12-23 (`specs/0038-m9-http-breadth/plan.md`, decision log): `HttpParity<TEntryPoint, TDbContext>` (`08-http.md` §7 item 1) is in `YAF.Testing.Integration.Http`, over the routes of `HttpParityRoutes`, a published route table. A shipped package carries no test use cases, so the test application of those routes is in the repository's fixtures, `tests/Fixtures/ParityApp` (use cases, context, migrations), and each style hosts it in a project of its own beside it (`ParityApp.MinimalApis`, `ParityApp.Controllers`). `tests/Http.Parity.Tests` runs the suite against both. A later style adds a host and a derived class, and no expectation changes.
 
 ## 7. Quality gates
 

@@ -74,6 +74,14 @@ Sections of packages planned for a later release (`Messaging:AwsSqs`, `Storage:A
 > - A row `QuietHours` (`QuietHoursOptions`, in `YAF.Application`): `QuietHours:Start`, `QuietHours:End` and `QuietHours:TimeZone`, with no default zone (`07-jobs-and-scheduling.md` §2).
 > - Row `Audit` has no `VerifySchedule`. The schedule of chain verification is `Cron:Jobs:yaf.audit.verify` (default `0 17 * * * *`), its one key; this replaces what the amendment above says of `VerifySchedule`.
 
+> **Amended 2026-12-23**, by the owner's answers of 2026-12-23 (`specs/0038-m9-http-breadth/plan.md`, "Public API, schema and error-code delta"). M9's first plan binds these keys of rows `Http`, `Cors`, `RateLimiting` and `Idempotency`:
+>
+> - Row `Http` (`HttpOptions`): `Http:MaxRequestBodyBytes` (1 048 576), `Http:RequestTimeout` (30 s), `Http:TrustedProxies` and `Http:TrustedNetworks` (empty), `Http:SecurityHeaders:ContentSecurityPolicy` (`default-src 'none'; frame-ancestors 'none'`), `Http:SecurityHeaders:ReferrerPolicy` (`no-referrer`), `Http:SecurityHeaders:PermissionsPolicy` (`accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()`), `Http:RequireIfMatch` (`false`).
+> - Row `Cors`: `Cors:AllowedOrigins` (empty), bound by `YafCorsOptions` in `YAF.Http.Cors`, the name the plan's delta declares.
+> - Row `RateLimiting` (`RateLimitingOptions`, in `YAF.Http.RateLimiting`): `RateLimiting:PerPrincipal:PermitsPerMinute` (300), `RateLimiting:PerAddress:PermitsPerMinute` (60), `RateLimiting:PerTenant:PermitsPerMinute` (unset: the named policy is off), `RateLimiting:FailedCredentials:PermitsPerMinute` (5).
+> - Row `Idempotency` (`IdempotencyOptions`, in `YAF.Infrastructure.Idempotency`): `Idempotency:Retention` (24 h). The framework cron job `yaf.idempotency.purge` (default `0 45 3 * * *`) is rescheduled under the existing `Cron:Jobs:<name>`.
+> - `ApiDocs` comes with plan 0039 (`18-build-plan.md` §2).
+
 Connection strings use `ConnectionStrings:<name>`; under Aspire they are injected by the AppHost. Three may exist per database:
 
 | Name | Role | Used by |

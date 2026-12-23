@@ -79,6 +79,8 @@ Two schemes, composed under one policy scheme:
 
 Required extension points, checked at startup (`UseYafHttp` refuses to start without them): `IPrivilegeSource`; `IApiKeyStore` when API keys are enabled.
 
+> **Amended 2026-12-23**, by the owner's answer of 2026-12-23 to Q7, option (a), and the owner's decision of 2026-12-23 on deviation 8 (`specs/0038-m9-http-breadth/plan.md`, decision log; deviation 8). Failed-credential throttling (`08-http.md` §6, `RateLimiting:FailedCredentials`, 5 per minute per client address in a fixed window) counts every refusal of a presented credential: the five refusals of the API key handler (`Malformed`, `UnknownKey`, `UnknownPepperKey`, `InvalidSecret`, `Expired`) and every bearer token that fails validation, whatever the reason. "Refused without lookup" means: over the limit, a request with a credential is refused before the token is validated or the key looked up, with `429` `core.authentication.throttled` and `Retry-After`, so the caller learns when to try again (Q7). A request without a credential is not counted; one without a remote address counts in one shared partition. `AddAuthentication()` installs the throttle, with or without `AddRateLimiting()`: the bearer half runs in the handler's `OnMessageReceived` event, the API key half before `IApiKeyStore`.
+
 ## 4. Authorization
 
 Specified in `04-application.md` §8 and `08-http.md` §2. Summary of guarantees:
@@ -127,6 +129,8 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 
 > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q8; deviation 1): the contracts `IKeyRing` and `IKeyProvider` are declared in `YAF.Application`, with the other ports of `04-application.md` §10. The key ring's implementation, `ICryptoSuite` and the lookup hasher stay in `YAF.Infrastructure`. `YAF.Http` hashes API keys with the `api-key-pepper` ring through that contract, without a reference to `YAF.Infrastructure` (`05-persistence.md` §6).
 
+> **Amended 2026-12-23**, by the owner's answer of 2026-12-23 to Q4, option (a) (`specs/0038-m9-http-breadth/plan.md`, decision log): a further purpose, `idempotency`, with its own ring, as audit and messaging have theirs. It encrypts a stored idempotency result whose type has a classified member (`04-application.md` §6). The ring is required at start only when an `[Idempotent]` command's result type has a classified member.
+
 ## 7. Input and output handling
 
 - Binding: strict JSON (`08-http.md` §3). Size, depth and collection-length limits (`[MaxItems]` validator rule; default cap 1 000 items per collection member).
@@ -165,6 +169,8 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 Fields: id, time (UTC from `TimeProvider`), type, severity, tenant, actor, initiator, origin, client address (truncated per `Privacy:IpTruncation`), correlation id, trace id, outcome, resource, reason, data (classified, redacted).
 
 > **Amended 2026-12-09**, by the owner's decisions of 2026-12-09 (`specs/0027-messaging-core/plan.md`, Q5, confirmed in the owner's approving review of the plan; deviation 8): the row `outbox.discarded` is added. It is the audit entry of a discarded outbox row (`06-messaging.md` §3.1).
+
+> **Amended 2026-12-23**, by the owner's answer of 2026-12-23 to Q7, option (a) (`specs/0038-m9-http-breadth/plan.md`, decision log): `authn.throttled` is recorded once per client address per window of the failed-credential limit (§3), with the address truncated as `authn.failed` records it.
 
 Incident support in 1.0 is the raw material: the security events above, the sinks, and a query API over security events and read audit (`11-privacy-and-compliance.md` §7). An incident register with reporting-deadline reminders (`IIncidentRegister`) is planned for a later release; reporting itself is a human process.
 
