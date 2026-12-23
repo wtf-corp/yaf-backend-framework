@@ -34,6 +34,20 @@ public sealed class RequestLimitsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ABodyOverOneMegabyte_WithoutAContentLength_IsRefused()
+    {
+        var host = await StartAsync();
+        // JsonContent declares no length, so HttpClient sends the body chunked, and the server finds the excess only while reading.
+        using var body = JsonContent.Create(new string('a', OneMegabyte));
+
+        using var response = await host.Client.PostAsync(new Uri("/echo", UriKind.Relative), body, TestContext.Current.CancellationToken);
+
+        body.Headers.ContentLength.Should().BeNull();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await CodeAsync(response)).Should().Be("core.request.malformed");
+    }
+
+    [Fact]
     public async Task RequestSizeLimitOnTheEndpoint_Wins()
     {
         var host = await StartAsync();
