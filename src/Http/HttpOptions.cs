@@ -31,6 +31,20 @@ public sealed class HttpOptions
     [Range(typeof(TimeSpan), "00:00:00.001", "49.17:02:47")]
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Gets the addresses of the proxies whose <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> headers are trusted (key
+    /// <c>Http:TrustedProxies</c>), such as <c>10.0.0.5</c>. Empty by default: with this and <see cref="TrustedNetworks"/> empty, no forwarded
+    /// header is taken from any sender, loopback included. An entry that is not an IP address fails startup.
+    /// </summary>
+    public IList<string> TrustedProxies { get; } = [];
+
+    /// <summary>
+    /// Gets the networks, in CIDR notation such as <c>10.0.0.0/8</c>, of the proxies whose <c>X-Forwarded-For</c> and
+    /// <c>X-Forwarded-Proto</c> headers are trusted (key <c>Http:TrustedNetworks</c>). Empty by default, as <see cref="TrustedProxies"/> is.
+    /// An entry that is not a network in CIDR notation fails startup.
+    /// </summary>
+    public IList<string> TrustedNetworks { get; } = [];
+
     /// <summary>Gets the policies of the security headers that every response carries (section <c>Http:SecurityHeaders</c>).</summary>
     [ValidateObjectMembers]
     public SecurityHeadersOptions SecurityHeaders { get; } = new();

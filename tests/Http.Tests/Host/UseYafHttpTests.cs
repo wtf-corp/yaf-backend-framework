@@ -37,6 +37,29 @@ public sealed class UseYafHttpTests
     }
 
     [Fact]
+    public async Task ForwardedHeaders_ComeBeforeAuthentication()
+    {
+        // The transformation runs inside authentication, for a caller with a valid token, and sees the address the trusted proxy forwarded.
+        var host = new HttpTestHost(
+            static app => app.MapGet("/declares-nothing", static () => "never"),
+            static services => services.AddYafApplication(static _ => { }).AddHttpContextAccessor()
+                .AddSingleton<IClaimsTransformation>(static provider => new SeenAddress(provider.GetRequiredService<IHttpContextAccessor>())),
+            static builder => builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Http:TrustedProxies:0"] = "127.0.0.1" }));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/declares-nothing", UriKind.Relative));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", host.Issuer!.CreateToken());
+            request.Headers.Add("X-Forwarded-For", "203.0.113.7");
+
+            using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            ((SeenAddress)host.Services.GetRequiredService<IClaimsTransformation>()).Address.Should().Be("203.0.113.7");
+        }
+    }
+
+    [Fact]
     public async Task SecurityHeaders_ComeBeforeAuthentication()
     {
         // The endpoint declares nothing, so an anonymous caller is challenged by authorization; the headers enclose that step too.
@@ -76,6 +99,17 @@ public sealed class UseYafHttpTests
             var seen = (SeenLimits)host.Services.GetRequiredService<IClaimsTransformation>();
             seen.Timeout.Should().BeTrue();
             seen.MaxRequestBodySize.Should().Be(1_048_576);
+        }
+    }
+
+    private sealed class SeenAddress(IHttpContextAccessor accessor) : IClaimsTransformation
+    {
+        public string? Address { get; private set; }
+
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            Address = accessor.HttpContext!.Connection.RemoteIpAddress?.ToString();
+            return Task.FromResult(principal);
         }
     }
 
