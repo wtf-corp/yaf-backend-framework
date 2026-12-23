@@ -17,8 +17,9 @@ public static class YafControllerServiceCollectionExtensions
     /// of <see cref="HttpErrors.MalformedRequest"/>, as in minimal APIs. Calling it again changes nothing.
     /// </summary>
     /// <remarks>
-    /// Call <c>AddYafHttp</c> too, and map the controllers after <c>UseYafHttp</c>. The settings are copied from the minimal API options
-    /// when MVC's are first read, so the app's own changes to the minimal API options hold for both styles.
+    /// Call <c>AddYafHttp</c> too, and map the controllers after <c>UseYafHttp</c>. When MVC's options are first read, the naming policy,
+    /// the handling of unmapped members and duplicate properties, the maximum depth, the type info resolver and the converters are copied
+    /// from the minimal API options; other settings are not. A missing member binds as in minimal APIs: MVC infers no required member.
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -39,7 +40,8 @@ public static class YafControllerServiceCollectionExtensions
             return registered.Builder;
         }
 
-        var builder = services.AddControllers();
+        // No [Required] inferred from a non-nullable member: a missing member binds as in minimal APIs, and the validator decides.
+        var builder = services.AddControllers(static options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
         services.AddSingleton(new Registered(builder));
         services.AddOptions<MvcJsonOptions>().Configure<IOptions<HttpJsonOptions>>(static (mvc, http) =>
         {

@@ -32,6 +32,18 @@ public sealed class ControllerJsonTests : IAsyncLifetime
             .And.Be(JsonElement.Parse(await BodyAsync(minimal)).GetProperty("code").GetString());
     }
 
+    [Fact]
+    public async Task AMissingMember_BindsAsInMinimalApis()
+    {
+        const string Body = """{"id":7}""";
+
+        using var controller = await SendAsync(HttpMethod.Post, "/controller/sessions", Body);
+        using var minimal = await SendAsync(HttpMethod.Post, "/minimal/sessions", Body);
+
+        controller.StatusCode.Should().Be(HttpStatusCode.OK).And.Be(minimal.StatusCode);
+        (await BodyAsync(controller)).Should().Be(await BodyAsync(minimal));
+    }
+
     [Theory]
     [InlineData("{}", "none")]
     [InlineData("""{"title":null}""", "null")]
