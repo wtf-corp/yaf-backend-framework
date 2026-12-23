@@ -11,6 +11,7 @@ YAF.Domain.AggregateRoot<TId, TSelf, TMemento>.Version.get -> YAF.Domain.Aggrega
 YAF.Domain.AggregateVersion
 YAF.Domain.AggregateVersion.AggregateVersion() -> void
 YAF.Domain.AggregateVersion.Equals(YAF.Domain.AggregateVersion other) -> bool
+YAF.Domain.AggregateVersion.Matches(YAF.Domain.AggregateVersion expected) -> bool
 YAF.Domain.AggregateVersion.Value.get -> System.Guid
 YAF.Domain.DomainErrors
 YAF.Domain.Entity<TId, TSelf, TMemento>
