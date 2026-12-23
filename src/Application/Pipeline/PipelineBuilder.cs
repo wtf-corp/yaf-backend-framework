@@ -42,13 +42,15 @@ public sealed class PipelineBuilder
     /// Appends the built-in steps, outermost first: <see cref="TelemetryMiddleware{TRequest, TResult}"/>,
     /// <see cref="ExceptionBoundaryMiddleware{TRequest, TResult}"/>, <see cref="TimeoutMiddleware{TRequest, TResult}"/> and
     /// <see cref="AuthorizationMiddleware{TRequest, TResult}"/> for every request, <see cref="InputGuardMiddleware{TRequest, TResult}"/> for commands, <see cref="ValidationMiddleware{TRequest, TResult}"/> for
-    /// every request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for commands and
-    /// <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries.
+    /// every request, then <see cref="UnitOfWorkMiddleware{TRequest, TResult}"/> for commands,
+    /// <see cref="QueryTransactionMiddleware{TRequest, TResult}"/> for queries and, inside the unit of work, the idempotency step for commands.
     /// </summary>
     /// <remarks>
     /// The authorization step refuses a request type without an authorization marker, so every request sent through these steps declares one
     /// and runs in an execution context that satisfies it (<c>04</c> §3, <c>09</c> §1 S1). The input guard then refuses a command with a
-    /// control character or invalid Unicode in any of its strings (<c>04</c> §3 step 5, <c>09</c> §7).
+    /// control character or invalid Unicode in any of its strings (<c>04</c> §3 step 5, <c>09</c> §7). The idempotency step replays or
+    /// stores the result of a command marked <see cref="IdempotentAttribute"/> sent with a key, in the command's transaction (<c>04</c> §3
+    /// step 8, §6); it passes every other request on.
     /// </remarks>
     /// <returns>This builder.</returns>
     /// <exception cref="InvalidOperationException">This builder is scoped to commands or to queries.</exception>
@@ -60,7 +62,8 @@ public sealed class PipelineBuilder
         .ForCommands(commands => commands.Use(typeof(InputGuardMiddleware<,>)))
         .Use(typeof(ValidationMiddleware<,>))
         .ForCommands(commands => commands.Use(typeof(UnitOfWorkMiddleware<,>)))
-        .ForQueries(queries => queries.Use(typeof(QueryTransactionMiddleware<,>)));
+        .ForQueries(queries => queries.Use(typeof(QueryTransactionMiddleware<,>)))
+        .ForCommands(commands => commands.Use(typeof(IdempotencyMiddleware<,>)));
 
     /// <summary>Appends a middleware as the innermost step so far.</summary>
     /// <param name="middleware">The middleware type, open generic or closed.</param>

@@ -6,3 +6,4 @@
 6. ValidationMiddleware (all)
 7. UnitOfWorkMiddleware (commands)
 8. QueryTransactionMiddleware (queries)
+9. IdempotencyMiddleware (commands)
