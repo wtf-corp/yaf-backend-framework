@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Routing;
@@ -80,6 +81,8 @@ public static class YafHttpExtensions
         }
 
         builder.Services.AddSingleton(new Registered());
+        builder.Services.AddSingleton<PipelineRecord>();
+        builder.Services.AddTransient<IStartupFilter, PipelineStartupFilter>();
         builder.Services.AddYafOptions<HttpOptions>(HttpSection)
             .Validate(options => options.ValidationStatusCode is 400 or 422, $"{HttpSection}:ValidationStatusCode must be 400 or 422.")
             .Validate(static options => options.TrustedProxies.All(ForwardedHeadersSetup.IsAddress),
@@ -163,6 +166,11 @@ public static class YafHttpExtensions
     /// (an <see cref="IApplicationBuilder"/>) before mapping endpoints, so that it encloses them. A request the client cancelled closes with
     /// 499 and no error log.
     /// <para>
+    /// The pipeline is built by this method only. The host does not start, with an <see cref="InvalidOperationException"/> whose message
+    /// names each fault, when <see cref="AddYafHttp(IHostApplicationBuilder)"/> ran and this method did not, when this method was called more
+    /// than once, or when the app called the platform's <c>UseAuthentication</c> or <c>UseAuthorization</c> before it.
+    /// </para>
+    /// <para>
     /// When <see cref="YafHttpLoggingExtensions.AddYafHttpLogging"/> has run, HTTP logging comes first, so that every response is logged, and
     /// a step inside the exception handler writes the request's held-back log records when it ends with a status of 500 or above.
     /// Next come the forwarded headers: <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> set the client's address and the scheme only
@@ -214,31 +222,48 @@ public static class YafHttpExtensions
         ArgumentNullException.ThrowIfNull(app);
 
         RequiredExtensionPoints.Check(app.ApplicationServices);
+        var record = app.ApplicationServices.GetRequiredService<PipelineRecord>();
+        if (!record.Begin(app))
+        {
+            return app;
+        }
 
         var logging = YafHttpLoggingExtensions.IsAdded(app.ApplicationServices);
         if (logging)
         {
             app.UseHttpLogging();
+            record.Add("HttpLogging");
         }
 
         ForwardedHeadersSetup.Use(app);
+        record.Add("ForwardedHeaders");
 
         // The middleware requires a fallback handler; YafExceptionHandler answers every exception, so the fallback never runs.
         app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
+        record.Add("ExceptionHandler");
         if (logging)
         {
             app.UseMiddleware<LogBufferFlushMiddleware>();
+            record.Add("LogBufferFlush");
         }
 
         TransportSecuritySetup.Use(app);
+        record.Add("TransportSecurity");
         app.UseMiddleware<SecurityHeadersMiddleware>();
+        record.Add("SecurityHeaders");
         app.UseRequestTimeouts();
+        record.Add("RequestTimeouts");
         app.UseMiddleware<RequestLimitsMiddleware>();
+        record.Add("RequestLimits");
         CorsSetup.Use(app);
+        record.Add("Cors");
 
         app.UseAuthentication();
+        record.Add("Authentication");
         app.UseMiddleware<ExecutionContextMiddleware>();
+        record.Add("ExecutionContext");
         app.UseAuthorization();
+        record.Add("Authorization");
         return app;
     }
 
