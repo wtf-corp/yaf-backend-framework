@@ -23,6 +23,7 @@
     <ProjectReference Include="../../src/Core/Core.csproj" />
     <ProjectReference Include="../../src/Domain/Domain.csproj" />
     <ProjectReference Include="../../src/Http/Http.csproj" />
+    <ProjectReference Include="../../src/Http.Controllers/Http.Controllers.csproj" />
     <ProjectReference Include="../../src/Http.MinimalApis/Http.MinimalApis.csproj" />
     <ProjectReference Include="../../src/Infrastructure/Infrastructure.csproj" />
     <ProjectReference Include="../../src/Messaging.RabbitMq/Messaging.RabbitMq.csproj" />

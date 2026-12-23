@@ -1,0 +1,10 @@
+#nullable enable
+YAF.Http.Controllers.YafControllerBase
+YAF.Http.Controllers.YafControllerBase.Send(YAF.Application.IRequest<YAF.Core.Results.Result>! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!
+YAF.Http.Controllers.YafControllerBase.Send<T>(YAF.Application.IRequest<YAF.Core.Results.Result<T>>! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!
+YAF.Http.Controllers.YafControllerBase.SendAccepted<T>(YAF.Application.IRequest<YAF.Core.Results.Result<T>>! request, string! routeName, System.Func<T, object?>! routeValues, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!
+YAF.Http.Controllers.YafControllerBase.SendCreated<T>(YAF.Application.IRequest<YAF.Core.Results.Result<T>>! request, string! routeName, System.Func<T, object?>! routeValues, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!
+YAF.Http.Controllers.YafControllerBase.SendNoContent(YAF.Application.IRequest<YAF.Core.Results.Result>! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.IActionResult!>!
+YAF.Http.Controllers.YafControllerBase.YafControllerBase(YAF.Application.IDispatcher! dispatcher) -> void
+YAF.Http.Controllers.YafControllerServiceCollectionExtensions
+static YAF.Http.Controllers.YafControllerServiceCollectionExtensions.AddYafControllers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IMvcBuilder!
