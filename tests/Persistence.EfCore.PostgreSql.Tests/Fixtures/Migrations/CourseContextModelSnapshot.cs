@@ -17,7 +17,7 @@ partial class CourseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216155558_CourseLeases";
+    public override string LastMigrationId => "20261223214050_CourseIdempotency";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -649,6 +649,58 @@ partial class CourseContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id", "OccurredAt");
 
                 b.ToTable("yaf_security_events");
+            });
+
+        modelBuilder.Entity("YAF.Persistence.EfCore.Idempotency.IdempotencyRow", b =>
+            {
+                b.Property<Guid>("TenantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tenant_id");
+
+                b.Property<string>("Key")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("key");
+
+                b.Property<string>("Classification")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("classification");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<byte[]>("PayloadHash")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("payload_hash");
+
+                b.Property<string>("ProtectedKeyId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("protected_key_id");
+
+                b.Property<string>("RequestName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("request_name");
+
+                b.Property<byte[]>("Result")
+                    .HasColumnType("bytea")
+                    .HasColumnName("result");
+
+                b.HasKey("TenantId", "Key");
+
+                b.HasIndex(new[] { "ExpiresAt" }, "ix_yaf_idempotency_expires_at");
+
+                b.ToTable("yaf_idempotency");
             });
 
         modelBuilder.Entity("YAF.Persistence.EfCore.Jobs.CronOccurrenceRow", b =>
