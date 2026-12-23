@@ -92,6 +92,10 @@ YAF.Http.Headers.SecurityHeadersOptions.SecurityHeadersOptions() -> void
 YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void
+YAF.Http.HttpOptions.MaxRequestBodyBytes.get -> long
+YAF.Http.HttpOptions.MaxRequestBodyBytes.set -> void
+YAF.Http.HttpOptions.RequestTimeout.get -> System.TimeSpan
+YAF.Http.HttpOptions.RequestTimeout.set -> void
 YAF.Http.HttpOptions.SecurityHeaders.get -> YAF.Http.Headers.SecurityHeadersOptions!
 YAF.Http.HttpOptions.ValidationStatusCode.get -> int
 YAF.Http.HttpOptions.ValidationStatusCode.set -> void

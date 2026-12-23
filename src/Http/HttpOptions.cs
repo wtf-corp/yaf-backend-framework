@@ -16,6 +16,21 @@ public sealed class HttpOptions
     [Range(100, 599)]
     public int ValidationStatusCode { get; set; } = 400;
 
+    /// <summary>
+    /// Gets or sets the largest request body in bytes (key <c>Http:MaxRequestBodyBytes</c>). The default is 1 048 576 (1 MB). A larger body
+    /// is refused with <c>400</c> and <c>core.request.malformed</c>; an endpoint's own <c>[RequestSizeLimit]</c> wins. At least 1.
+    /// </summary>
+    [Range(1, long.MaxValue)]
+    public long MaxRequestBodyBytes { get; set; } = 1_048_576;
+
+    /// <summary>
+    /// Gets or sets how long a request may run (key <c>Http:RequestTimeout</c>, a time span such as <c>00:00:30</c>). The default is
+    /// 30 seconds. A request still running then is cancelled and answered with <c>503</c> and <c>core.request.timeout</c>; an endpoint's
+    /// own <c>[RequestTimeout]</c> wins. Between 1 millisecond and 49.17:02:47.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:00.001", "49.17:02:47")]
+    public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Gets the policies of the security headers that every response carries (section <c>Http:SecurityHeaders</c>).</summary>
     [ValidateObjectMembers]
     public SecurityHeadersOptions SecurityHeaders { get; } = new();
