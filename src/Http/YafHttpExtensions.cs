@@ -23,6 +23,7 @@ using YAF.Http.Json;
 using YAF.Http.Limits;
 using YAF.Http.Logging;
 using YAF.Http.Pipeline;
+using YAF.Http.RateLimiting;
 
 namespace YAF.Http;
 
@@ -185,8 +186,8 @@ public static class YafHttpExtensions
     /// <see cref="HttpOptions.MaxRequestBodyBytes"/> is <see cref="HttpErrors.MalformedRequest"/>, and a request that runs past
     /// <see cref="HttpOptions.RequestTimeout"/> is cancelled and answered with <c>503</c> and <c>core.request.timeout</c>, without an error
     /// log. When <see cref="YafHttpBuilder.AddCors"/> has run, CORS comes next: a preflight from an origin of
-    /// <see cref="YafCorsOptions.AllowedOrigins"/> is answered there, before authentication. Then it installs authentication, the request's execution context and
-    /// authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
+    /// <see cref="YafCorsOptions.AllowedOrigins"/> is answered there, before authentication. Then it installs authentication, the request's execution context,
+    /// the rate limiter when <see cref="YafHttpBuilder.AddRateLimiting"/> has run, and authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
     /// the one that <see cref="TenantResolutionOptions"/> names, its correlation id new and its origin <c>http</c>. A token without a subject
     /// is answered with <c>401</c>, and a tenant that is malformed, differs from the address or holds no grant of the caller with its problem
     /// document. These steps run after routing, which a <c>WebApplication</c> puts first, so that the tenant is checked against the selected
@@ -262,6 +263,8 @@ public static class YafHttpExtensions
         record.Add("Authentication");
         app.UseMiddleware<ExecutionContextMiddleware>();
         record.Add("ExecutionContext");
+        RateLimitingSetup.Use(app);
+        record.Add("RateLimiter");
         app.UseAuthorization();
         record.Add("Authorization");
         return app;

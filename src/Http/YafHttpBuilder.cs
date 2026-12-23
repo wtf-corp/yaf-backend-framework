@@ -3,6 +3,7 @@ using YAF.Application.Configuration;
 using YAF.Application.Security.Protection;
 using YAF.Http.Authentication;
 using YAF.Http.Cors;
+using YAF.Http.RateLimiting;
 
 namespace YAF.Http;
 
@@ -72,6 +73,33 @@ public sealed class YafHttpBuilder
     public YafHttpBuilder AddCors()
     {
         CorsSetup.Register(_builder);
+        return this;
+    }
+
+    /// <summary>
+    /// Limits the requests of each caller with the limits of <see cref="RateLimitingOptions"/>, bound from the section <c>RateLimiting</c>:
+    /// an authenticated caller by its id (<see cref="RateLimitingOptions.PerPrincipal"/>, 300 per minute), an anonymous one by its client
+    /// address (<see cref="RateLimitingOptions.PerAddress"/>, 60 per minute); requests without a remote address share one limit. An
+    /// endpoint can ask for the policy <see cref="YafRateLimitPolicies.PerTenant"/> with <c>RequireRateLimiting</c>, which limits its tenant
+    /// as well, and can skip every limit with <c>DisableRateLimiting()</c>. A request over a limit is answered with <c>429</c>, a
+    /// <c>Retry-After</c> header in whole seconds and the problem document of <see cref="HttpErrors.RateLimited"/>.
+    /// <see cref="YafHttpExtensions.UseYafHttp"/> installs the limiter after the execution context and before authorization. Calling it
+    /// again changes nothing. Without it no request is limited.
+    /// </summary>
+    /// <remarks>
+    /// The counters are in memory, per instance. An endpoint that asks for <see cref="YafRateLimitPolicies.PerTenant"/> while
+    /// <c>RateLimiting:PerTenant:PermitsPerMinute</c> is not set fails startup with an <see cref="System.InvalidOperationException"/> naming
+    /// the key and the endpoints; a limit below 1 fails it with an <see cref="Microsoft.Extensions.Options.OptionsValidationException"/>.
+    /// </remarks>
+    /// <example>
+    /// <code language="csharp">
+    /// builder.AddYafHttp(http => http.AddAuthentication().AddRateLimiting());
+    /// </code>
+    /// </example>
+    /// <returns>The same builder, for chaining.</returns>
+    public YafHttpBuilder AddRateLimiting()
+    {
+        RateLimitingSetup.Register(_builder);
         return this;
     }
 }

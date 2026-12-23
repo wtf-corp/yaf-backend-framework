@@ -4,7 +4,7 @@ namespace YAF.Http;
 
 /// <summary>
 /// The errors that <c>YAF.Http</c> itself reports: for a request its endpoint did not answer because an exception escaped it, and for a
-/// request whose tenant or token is refused before it reaches the endpoint.
+/// request whose tenant or token is refused, or that is over a rate limit, before it reaches the endpoint.
 /// </summary>
 public sealed class HttpErrors : IErrorCatalog
 {
@@ -44,6 +44,13 @@ public sealed class HttpErrors : IErrorCatalog
     /// </summary>
     [ErrorCode("core.authentication.invalid_token")]
     public static readonly ErrorDescriptor InvalidToken = Error.Unauthenticated("The credentials were not accepted.");
+
+    /// <summary>
+    /// The error of a request over a rate limit of <see cref="RateLimiting.RateLimitingOptions"/>, answered with <c>429</c> and a
+    /// <c>Retry-After</c> header: code <c>core.request.rate_limited</c>, kind <see cref="ErrorKind.RateLimited"/>.
+    /// </summary>
+    [ErrorCode("core.request.rate_limited")]
+    public static readonly ErrorDescriptor RateLimited = Error.RateLimited("Too many requests. Try again later.");
 
     private HttpErrors()
     {

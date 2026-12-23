@@ -212,6 +212,16 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 | `QuietHours:Start` | TimeOnly? | - | yes | no | no | Gets or sets the local time the window starts at, inclusive (key `QuietHours:Start`), such as `22:00`. Required. |
 | `QuietHours:TimeZone` | string | - | yes | no | no | Gets or sets the IANA time zone of `Start` and `End` (key `QuietHours:TimeZone`), such as `Europe/Berlin`. Required, and a zone the host knows. |
 
+## `RateLimiting`
+
+`YAF.Http.RateLimiting.RateLimitingOptions` in `YAF.Http`, fixed at startup.
+
+| Key | Type | Default | Required | Secret | Reloadable | Description |
+|---|---|---|---|---|---|---|
+| `RateLimiting:PerAddress:PermitsPerMinute` | int? | `60` | no | no | no | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
+| `RateLimiting:PerPrincipal:PermitsPerMinute` | int? | `300` | no | no | no | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
+| `RateLimiting:PerTenant:PermitsPerMinute` | int? | - | no | no | no | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
+
 ## `Redaction:Hmac`
 
 `YAF.Infrastructure.Redaction.RedactionOptions` in `YAF.Infrastructure`, fixed at startup.

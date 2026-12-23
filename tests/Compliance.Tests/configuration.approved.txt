@@ -70,6 +70,9 @@ Persistence:DisableRowLevelSecurity | bool | false | required
 QuietHours:End | TimeOnly? | - | required
 QuietHours:Start | TimeOnly? | - | required
 QuietHours:TimeZone | string | - | required
+RateLimiting:PerAddress:PermitsPerMinute | int? | 60 | -
+RateLimiting:PerPrincipal:PermitsPerMinute | int? | 300 | -
+RateLimiting:PerTenant:PermitsPerMinute | int? | - | -
 Redaction:Hmac:Key | string | - | secret
 Redaction:Hmac:KeyId | int? | - | -
 Security:AcknowledgedUnsafe | list of string | [] | required
