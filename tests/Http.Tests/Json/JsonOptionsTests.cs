@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 
 namespace Http.Tests.Json;
@@ -33,12 +34,23 @@ public sealed class JsonOptionsTests : IAsyncLifetime
         session.GetProperty("status").GetRawText().Should().Be("\"Published\"");
     }
 
+    // ASP.NET Core's web defaults are camelCase already, so the host starts from options without a naming policy: the names are camelCase
+    // only because AddYafHttp, which runs after configure, sets it (#603 item 32).
     [Fact]
     public async Task Properties_AreCamelCase()
     {
-        var session = await GetSessionAsync();
+        var host = new HttpTestHost(
+            Map,
+            static services => services.AddYafApplication(static _ => { }),
+            static builder => builder.Services.ConfigureHttpJsonOptions(static options => options.SerializerOptions.PropertyNamingPolicy = null));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
 
-        session.EnumerateObject().Select(property => property.Name).Should().Equal("sessionTitle", "format", "status");
+            var session = await host.Client.GetFromJsonAsync<JsonElement>(new Uri("/session", UriKind.Relative), TestContext.Current.CancellationToken);
+
+            session.EnumerateObject().Select(property => property.Name).Should().Equal("sessionTitle", "format", "status");
+        }
     }
 
     [Fact]
