@@ -91,6 +91,9 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 
 | Key | Type | Default | Required | Secret | Reloadable | Description |
 |---|---|---|---|---|---|---|
+| `Http:SecurityHeaders:ContentSecurityPolicy` | string | `default-src 'none'; frame-ancestors 'none'` | yes | no | no | Gets or sets the value of the `Content-Security-Policy` header (key `Http:SecurityHeaders:ContentSecurityPolicy`). The default is `default-src 'none'; frame-ancestors 'none'`: a response may load nothing and be framed by nothing. |
+| `Http:SecurityHeaders:PermissionsPolicy` | string | `accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()` | yes | no | no | Gets or sets the value of the `Permissions-Policy` header (key `Http:SecurityHeaders:PermissionsPolicy`). The default, `accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()`, allows none of these features. |
+| `Http:SecurityHeaders:ReferrerPolicy` | string | `no-referrer` | yes | no | no | Gets or sets the value of the `Referrer-Policy` header (key `Http:SecurityHeaders:ReferrerPolicy`). The default is `no-referrer`. |
 | `Http:ValidationStatusCode` | int | `400` | no | no | no | Gets or sets the status of a problem document whose errors are all `Validation` (key `Http:ValidationStatusCode`). The default is 400; 422 is the one other value allowed, any other value fails startup. |
 
 ## `Http:ProblemDetails`

@@ -81,9 +81,18 @@ YAF.Http.Authorization.RequirePermissionAttribute.GetRequirements() -> System.Co
 YAF.Http.Authorization.RequirePermissionAttribute.Permission.get -> string!
 YAF.Http.Authorization.RequirePermissionAttribute.RequirePermissionAttribute(string! feature, string! permission) -> void
 YAF.Http.Authorization.YafEndpointConventionBuilderExtensions
+YAF.Http.Headers.SecurityHeadersOptions
+YAF.Http.Headers.SecurityHeadersOptions.ContentSecurityPolicy.get -> string!
+YAF.Http.Headers.SecurityHeadersOptions.ContentSecurityPolicy.set -> void
+YAF.Http.Headers.SecurityHeadersOptions.PermissionsPolicy.get -> string!
+YAF.Http.Headers.SecurityHeadersOptions.PermissionsPolicy.set -> void
+YAF.Http.Headers.SecurityHeadersOptions.ReferrerPolicy.get -> string!
+YAF.Http.Headers.SecurityHeadersOptions.ReferrerPolicy.set -> void
+YAF.Http.Headers.SecurityHeadersOptions.SecurityHeadersOptions() -> void
 YAF.Http.HttpErrors
 YAF.Http.HttpOptions
 YAF.Http.HttpOptions.HttpOptions() -> void
+YAF.Http.HttpOptions.SecurityHeaders.get -> YAF.Http.Headers.SecurityHeadersOptions!
 YAF.Http.HttpOptions.ValidationStatusCode.get -> int
 YAF.Http.HttpOptions.ValidationStatusCode.set -> void
 YAF.Http.HttpResultMapper
