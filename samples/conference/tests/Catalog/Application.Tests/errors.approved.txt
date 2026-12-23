@@ -32,6 +32,9 @@ core.date_range.end_before_start | Validation | A date range cannot end before i
 core.dependency.unavailable | Unavailable | A service this request needs is not available. Try again later.
 core.email_address.invalid | Validation | The email address is not valid.
 core.enumeration.unknown_code | Validation | '{Code}' is not a code of {Enumeration}.
+core.idempotency.in_progress | Conflict | A request with this idempotency key is still running. Try again shortly.
+core.idempotency.key_reused | Conflict | This idempotency key was already used for a different request.
+core.idempotency.tenant_required | Validation | An idempotency key can only be used with a tenant.
 core.input.invalid_characters | Validation | The text contains characters that are not allowed.
 core.jobs.abandon | Failure | The job gave up and is not tried again.
 core.jobs.duplicate_open | Conflict | Another job with the same deduplication key is pending or running.
