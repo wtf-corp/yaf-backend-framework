@@ -16,4 +16,12 @@ public readonly record struct AggregateVersion
     /// <param name="value">The stored token.</param>
     /// <returns>The version with <paramref name="value"/> as its token.</returns>
     public static AggregateVersion From(Guid value) => new(value);
+
+    /// <summary>
+    /// Compares this version, the stored one, with the version a client sent, for example in <c>If-Match</c>. An aggregate that was
+    /// never saved matches no client's version.
+    /// </summary>
+    /// <param name="expected">The version the client expects the aggregate to have.</param>
+    /// <returns><see langword="true"/> when this aggregate was saved and its token is the one in <paramref name="expected"/>.</returns>
+    public bool Matches(AggregateVersion expected) => Value != Guid.Empty && Value == expected.Value;
 }
