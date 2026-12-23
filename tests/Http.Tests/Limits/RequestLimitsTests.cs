@@ -71,7 +71,7 @@ public sealed class RequestLimitsTests : IAsyncDisposable
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
         (await CodeAsync(response)).Should().Be("core.request.timeout");
-        host.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        host.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning && !IsHttpsPortWarning(entry));
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class RequestLimitsTests : IAsyncDisposable
         await host.StopAsync();
 
         status.Should().Be(StatusCodes.Status499ClientClosedRequest);
-        host.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        host.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning && !IsHttpsPortWarning(entry));
     }
 
     public async ValueTask DisposeAsync()
@@ -112,6 +112,11 @@ public sealed class RequestLimitsTests : IAsyncDisposable
             await host.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    // The one warning these checks leave out (the owner's decision on #2147): the host runs in Production over plain HTTP with no
+    // HTTPS port, so the redirect middleware warns that it cannot redirect.
+    private static bool IsHttpsPortWarning(LogEntry entry) =>
+        entry.Category == "Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware" && entry.EventId.Name == "FailedToDeterminePort";
 
     private static async Task<HttpResponseMessage> PostAsync(HttpTestHost host, string path, int bytes)
     {

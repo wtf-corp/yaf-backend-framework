@@ -81,7 +81,7 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
         await sending.Awaiting(task => task).Should().ThrowAsync<OperationCanceledException>();
         await _host.StopAsync();
 
-        _host.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        _host.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning && !IsHttpsPortWarning(entry));
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
         var traceId = (await ProblemAsync(response)).GetProperty("traceId").GetString();
         await _host.StopAsync();
 
-        var logged = _host.Logs.Entries.Should().ContainSingle(entry => entry.Level >= LogLevel.Warning).Subject;
+        var logged = _host.Logs.Entries.Should().ContainSingle(entry => entry.Level >= LogLevel.Warning && !IsHttpsPortWarning(entry)).Subject;
         _host.Logs.Entries.Should().ContainSingle(entry => entry.Exception != null).Which.Should().BeSameAs(logged);
         (logged.Category, logged.Level, logged.EventId.Id, logged.EventId.Name)
             .Should().Be(("YAF.Http.YafExceptionHandler", LogLevel.Error, 3001, "Unhandled"));
@@ -104,6 +104,11 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
     public ValueTask InitializeAsync() => _host.StartAsync();
 
     public ValueTask DisposeAsync() => _host.DisposeAsync();
+
+    // The one warning these checks leave out (the owner's decision on #2147): the host runs in Production over plain HTTP with no
+    // HTTPS port, so the redirect middleware warns that it cannot redirect.
+    private static bool IsHttpsPortWarning(LogEntry entry) =>
+        entry.Category == "Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware" && entry.EventId.Name == "FailedToDeterminePort";
 
     private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken).ConfigureAwait(false);
