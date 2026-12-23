@@ -87,7 +87,8 @@ public sealed class YafHttpBuilder
     /// again changes nothing. Without it no request is limited.
     /// </summary>
     /// <remarks>
-    /// The counters are in memory, per instance. An endpoint that asks for <see cref="YafRateLimitPolicies.PerTenant"/> while
+    /// The counters are in memory, per instance. The limits are reloadable; a reload that unsets
+    /// <c>RateLimiting:PerTenant:PermitsPerMinute</c> keeps the limit read at startup. An endpoint that asks for <see cref="YafRateLimitPolicies.PerTenant"/> while
     /// <c>RateLimiting:PerTenant:PermitsPerMinute</c> is not set fails startup with an <see cref="System.InvalidOperationException"/> naming
     /// the key and the endpoints; a limit below 1 fails it with an <see cref="Microsoft.Extensions.Options.OptionsValidationException"/>.
     /// </remarks>

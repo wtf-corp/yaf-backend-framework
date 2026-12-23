@@ -214,13 +214,13 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 
 ## `RateLimiting`
 
-`YAF.Http.RateLimiting.RateLimitingOptions` in `YAF.Http`, fixed at startup.
+`YAF.Http.RateLimiting.RateLimitingOptions` in `YAF.Http`, reloadable.
 
 | Key | Type | Default | Required | Secret | Reloadable | Description |
 |---|---|---|---|---|---|---|
-| `RateLimiting:PerAddress:PermitsPerMinute` | int? | `60` | no | no | no | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
-| `RateLimiting:PerPrincipal:PermitsPerMinute` | int? | `300` | no | no | no | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
-| `RateLimiting:PerTenant:PermitsPerMinute` | int? | - | no | no | no | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
+| `RateLimiting:PerAddress:PermitsPerMinute` | int? | `60` | no | no | yes | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
+| `RateLimiting:PerPrincipal:PermitsPerMinute` | int? | `300` | no | no | yes | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
+| `RateLimiting:PerTenant:PermitsPerMinute` | int? | - | no | no | yes | Gets or sets the requests a partition may make per minute (key `<section>:PermitsPerMinute`), at least 1. A request over the limit is answered with `429`, a `Retry-After` header and `RateLimited`. `null` only where the rule may be off, as `PerTenant`; anything below 1 fails startup. |
 
 ## `Redaction:Hmac`
 

@@ -139,7 +139,24 @@ public sealed class RateLimitingTests : IAsyncDisposable
         again.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         host.Services.GetServices<YafOptionsSection>().Should()
             .ContainSingle(static section => section.OptionsType == typeof(RateLimitingOptions))
-            .Which.Should().Be(new YafOptionsSection(typeof(RateLimitingOptions), "RateLimiting", Reloadable: false));
+            .Which.Should().Be(new YafOptionsSection(typeof(RateLimitingOptions), "RateLimiting", Reloadable: true));
+    }
+
+    [Fact]
+    public async Task AReloadedLimit_TakesEffect()
+    {
+        // 10 §1 rule 6: rate limits are reloadable. A changed limit applies to a partition that already spent its permits.
+        var host = await StartAsync([("RateLimiting:PerAddress:PermitsPerMinute", "1")]);
+        using var first = await SendAsync(host, "/open");
+        using var refused = await SendAsync(host, "/open");
+        var configuration = (IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>();
+        configuration["RateLimiting:PerAddress:PermitsPerMinute"] = "3";
+
+        configuration.Reload();
+        using var afterReload = await SendAsync(host, "/open");
+
+        (first.StatusCode, refused.StatusCode).Should().Be((HttpStatusCode.OK, HttpStatusCode.TooManyRequests));
+        afterReload.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

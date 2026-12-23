@@ -34,22 +34,24 @@ internal static class RateLimitingSetup
         }
 
         builder.Services.AddSingleton(new Added());
-        builder.Services.AddYafOptions<RateLimitingOptions>(Section)
+        builder.Services.AddYafOptions<RateLimitingOptions>(Section, reloadable: true)
             .Validate(static options => options.PerPrincipal.PermitsPerMinute is not null, $"{Section}:PerPrincipal:PermitsPerMinute must be set.")
             .Validate(static options => options.PerAddress.PermitsPerMinute is not null, $"{Section}:PerAddress:PermitsPerMinute must be set.");
         builder.Services.AddRateLimiter();
-        builder.Services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitingOptions>>(static (limiter, options) =>
+        // 10 §1 rule 6: the limits are reloadable. Each request reads the current ones, and a partition's key holds its limit, so that a
+        // changed limit starts a new bucket. The policy per tenant exists when its limit is set at startup, which the startup check relies
+        // on; a reload that unsets it keeps the limit read at startup instead of leaving those endpoints unlimited.
+        builder.Services.AddOptions<RateLimiterOptions>().Configure<IOptionsMonitor<RateLimitingOptions>>(static (limiter, monitor) =>
         {
-            var limits = options.Value;
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             limiter.OnRejected = RejectAsync;
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => Caller(context) is { } principal
-                ? Bucket($"principal:{principal}", limits.PerPrincipal)
-                : Bucket($"address:{context.Connection.RemoteIpAddress?.ToString() ?? None}", limits.PerAddress));
-            if (limits.PerTenant.PermitsPerMinute is not null)
+                ? Bucket($"principal:{principal}", monitor.CurrentValue.PerPrincipal.PermitsPerMinute!.Value)
+                : Bucket($"address:{context.Connection.RemoteIpAddress?.ToString() ?? None}", monitor.CurrentValue.PerAddress.PermitsPerMinute!.Value));
+            if (monitor.CurrentValue.PerTenant.PermitsPerMinute is { } atStartup)
             {
                 limiter.AddPolicy(YafRateLimitPolicies.PerTenant, context =>
-                    Bucket(Current(context).TenantId?.ToString() ?? None, limits.PerTenant));
+                    Bucket(Current(context).TenantId?.ToString() ?? None, monitor.CurrentValue.PerTenant.PermitsPerMinute ?? atStartup));
             }
         });
         builder.Services.AddTransient<IStartupFilter, PerTenantCheck>();
@@ -76,17 +78,14 @@ internal static class RateLimitingSetup
     };
 
     // A token bucket of the minute's permits that gets them back one at a time, evenly over the minute.
-    private static RateLimitPartition<string> Bucket(string key, RateLimitRule rule)
-    {
-        var permits = rule.PermitsPerMinute!.Value;
-        return RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
+    private static RateLimitPartition<string> Bucket(string key, int permits) =>
+        RateLimitPartition.GetTokenBucketLimiter($"{key}:{permits}", _ => new TokenBucketRateLimiterOptions
         {
             TokenLimit = permits,
             TokensPerPeriod = 1,
             ReplenishmentPeriod = TimeSpan.FromMinutes(1) / permits,
             QueueLimit = 0,
         });
-    }
 
     // 08 §6 row Rejection: 429 with Retry-After in whole seconds from the lease, and the problem document of HttpErrors.RateLimited.
     private static async ValueTask RejectAsync(OnRejectedContext rejected, CancellationToken ct)

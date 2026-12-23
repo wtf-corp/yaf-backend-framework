@@ -4,7 +4,8 @@ namespace YAF.Http.RateLimiting;
 
 /// <summary>
 /// The rate limits of a service (<c>08</c> §6). Bound from the section <c>RateLimiting</c> by <see cref="YafHttpBuilder.AddRateLimiting"/>,
-/// validated at startup. Counters are in memory, per instance.
+/// validated at startup and reloadable: a changed limit applies from the next request, and one that fails validation is rejected and the
+/// previous limits stay. Counters are in memory, per instance.
 /// </summary>
 public sealed class RateLimitingOptions
 {
