@@ -129,7 +129,7 @@ Specified in `05-persistence.md` §4 (query filters, row-level security, roles, 
 
 > **Amended 2026-12-07**, by the owner's decisions of 2026-12-07 (`specs/0023-data-protection-audit/plan.md`, decision log Q8; deviation 1): the contracts `IKeyRing` and `IKeyProvider` are declared in `YAF.Application`, with the other ports of `04-application.md` §10. The key ring's implementation, `ICryptoSuite` and the lookup hasher stay in `YAF.Infrastructure`. `YAF.Http` hashes API keys with the `api-key-pepper` ring through that contract, without a reference to `YAF.Infrastructure` (`05-persistence.md` §6).
 
-> **Amended 2026-12-23**, by the owner's answer of 2026-12-23 to Q4, option (a) (`specs/0038-m9-http-breadth/plan.md`, decision log): a further purpose, `idempotency`, with its own ring, as audit and messaging have theirs. It encrypts a stored idempotency result whose type has a classified member (`04-application.md` §6). The ring is required at start only when an `[Idempotent]` command's result type has a classified member.
+> **Amended 2026-12-23**, by the owner's answer of 2026-12-23 to Q4, option (a) (`specs/0038-m9-http-breadth/plan.md`, decision log): a further purpose, `idempotency`, with its own ring, as audit and messaging have theirs. It encrypts a stored idempotency result whose type has a classified member (`04-application.md` §6). The ring is required at start only when an `[Idempotent]` command's result type has a classified member. ADR-0011's list of key rings by purpose gains `idempotency`; the ADR itself is not edited.
 
 ## 7. Input and output handling
 

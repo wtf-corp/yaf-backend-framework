@@ -125,7 +125,7 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 
 > **Amended 2026-12-23**, by the owner's answers of 2026-12-23 (`specs/0038-m9-http-breadth/plan.md`, test strategy and decision log). As M9's first plan builds them:
 >
-> - `TransportSecurity` (`TransportSecurity<,>`) and `Limits` (`Limits<,>`) check what their rows list, against any `YafWebApplicationFactory`; the repository runs them on the test app. `Limits` asks for a refusal, not a status: an oversized body is `400` `core.request.malformed`, the mapping of `BadHttpRequestException`.
+> - `TransportSecurity` (`TransportSecurity<,>`) and `Limits` (`Limits<,>`) check what their rows list, against any `YafWebApplicationFactory`; the repository runs them on the test app. `Limits` asks for a refusal, not a status: an oversized body is `400` `core.request.malformed`, the mapping of `BadHttpRequestException`. Its case of a huge page size is skipped with a reason in a host with no `[ListQuery]` endpoint (plan 0038 T52): it has no list to page.
 > - `StartupGuards` gains the case of CORS `*` outside Development, skipped with a reason in a host without `AddCors()`. A host without `UseYafHttp` is not one of its cases: the suite starts the app's own `Program`, which cannot be built without `UseYafHttp` from outside; the startup filter's own tests in `tests/Http.Tests` cover it.
 > - `ApiKeyAttacks` gains the throttling case: after five failed credentials a request is refused without lookup, with `authn.throttled` (`09-security.md` §3).
 > - `ErrorLeaks` comes with M15: it needs a forced database error in any host (`18-build-plan.md` §2).

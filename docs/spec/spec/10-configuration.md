@@ -80,6 +80,7 @@ Sections of packages planned for a later release (`Messaging:AwsSqs`, `Storage:A
 > - Row `Cors`: `Cors:AllowedOrigins` (empty), bound by `YafCorsOptions` in `YAF.Http.Cors`, the name the plan's delta declares.
 > - Row `RateLimiting` (`RateLimitingOptions`, in `YAF.Http.RateLimiting`): `RateLimiting:PerPrincipal:PermitsPerMinute` (300), `RateLimiting:PerAddress:PermitsPerMinute` (60), `RateLimiting:PerTenant:PermitsPerMinute` (unset: the named policy is off), `RateLimiting:FailedCredentials:PermitsPerMinute` (5).
 > - Row `Idempotency` (`IdempotencyOptions`, in `YAF.Infrastructure.Idempotency`): `Idempotency:Retention` (24 h). The framework cron job `yaf.idempotency.purge` (default `0 45 3 * * *`) is rescheduled under the existing `Cron:Jobs:<name>`.
+> - Row `Encryption`: the purposes also include `idempotency`, required only when an `[Idempotent]` command's result type has a classified member (`09-security.md` §6).
 > - `ApiDocs` comes with plan 0039 (`18-build-plan.md` §2).
 
 Connection strings use `ConnectionStrings:<name>`; under Aspire they are injected by the AppHost. Three may exist per database:
