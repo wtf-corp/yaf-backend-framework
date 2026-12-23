@@ -25,6 +25,12 @@ app.Run();
 
 `UseYafHttp()` installs, in this order: forwarded headers (trusted proxies from configuration only) → exception handler (`IExceptionHandler` producing problem details) → HSTS and HTTPS redirection (outside Development) → security headers → request limits and timeouts → CORS → authentication → **execution context** → rate limiter → authorization → idempotency-key capture. `YAF.Http` does not inspect or rewrite request bodies beyond JSON binding: the character check on input and the handling of `[Markup]` members happen in the application pipeline (`04-application.md` §3), and `YAF.Http` references no HTML sanitizer. Calling the pieces individually is possible; `IStartupFilter` validates that required pieces are present and ordered, and fails startup otherwise.
 
+> **Amended 2026-12-23**, by the owner's answer of 2026-12-23 to Q5, option (a), and the owner's decision of 2026-12-23 on deviation 5 (`specs/0038-m9-http-breadth/plan.md`, decision log; deviations 4 and 5). `UseYafHttp()` installs, in this order: HTTP logging when added → forwarded headers → exception handler, with the log buffer flush → HSTS and the HTTPS redirect outside Development → security headers → `traceresponse` → request body limit and request timeouts → CORS when added → authentication, with failed-credential throttling (`09` §3) → execution context, which takes the idempotency key unchecked → rate limiter when added → authorization → `If-Match` required (§3) → idempotency key check → collection query check (§3).
+>
+> - The idempotency key is captured with the execution context, whose member it is and which is immutable once begun (`04` §7). Its format is checked in the step after authorization, so a malformed key is refused after the rate limiter and authorization, and nothing reads the key before.
+> - `traceresponse` is written when the response starts, in the format of `traceparent`, with the trace id, span id and flags of the request's `Activity`; no header when there is none.
+> - Only `UseYafHttp` is public; the pieces are not offered one by one, which replaces "Calling the pieces individually is possible". The startup filter refuses a host whose app called `UseAuthentication` or `UseAuthorization` before `UseYafHttp`, a host that calls `UseYafHttp` twice, and a host that called `AddYafHttp` and never `UseYafHttp`.
+
 ## 2. One mapping from results to responses
 
 `YAF.Http` provides the style-neutral pieces:
@@ -77,6 +83,13 @@ The reference sample exposes `Catalog` with minimal APIs and `Registrations` wit
 | Tracing | `traceparent` accepted and echoed as `traceresponse`; no custom correlation or activity headers |
 | Tenant | `X-Tenant-Id` header **or** a route segment `/tenants/{tenantId}/…` **or** a token claim, chosen by `TenantResolutionOptions` (default: header, validated against grants). A tenant id that appears in route or query MUST equal the resolved tenant unless the endpoint is marked `[CrossTenant]`. The marker only switches off that equality check and shows in the authorization inventory; it grants nothing. The handler still sees only the resolved tenant's data unless it opens a cross-tenant elevation (`04-application.md` §7), which has its own permission and audit |
 
+> **Amended 2026-12-23**, by the owner's answers of 2026-12-23 to Q2, Q3 and Q6, option (a) of each, and the owner's decision of 2026-12-23 on deviation 7 (`specs/0038-m9-http-breadth/plan.md`, decision log; deviations 2, 3, 6 and 7):
+>
+> - **Concurrency.** `[RequiresIfMatch]` marks the request type, not the aggregate (Q2), and is read at the edge with the authorization marker. An endpoint that dispatches a `[RequiresIfMatch]` request with `PUT`, `PATCH` or `DELETE` refuses a request without `If-Match` before binding, with `412` `core.request.if_match_required`; `Http:RequireIfMatch` requires the header on every `PUT`, `PATCH` and `DELETE` that dispatches a request. `ETag` is the version's `Guid` in the format `"N"`, quoted and strong, on a `200` of a `GET` or `HEAD` whose value implements `IVersionedResponse`; `If-None-Match` with that tag or `*` gives `304` with the `ETag` and no body. A weak or malformed `If-Match` is `400` `core.request.malformed`. The comparison itself is the handler's (`05` §3).
+> - **Idempotency, replay.** A replay maps the stored success value again; it does not return a stored status and body (deviation 7). Only the handler's success value is stored (`yaf_idempotency.result`), and on replay each style's mapper answers from it as it answered the first time: status, `Location` and body come from the mapper again. The pipeline step runs in `YAF.Application`, inside the unit of work, and knows no HTTP response; storing the value keeps one store for every entry point and both styles. A replay can therefore differ from the first answer when the mapping depends on something other than the value, such as a `Location` built from a route that changed in between. The owner accepted this on 2026-12-23.
+> - **Idempotency, in progress.** A second request with a key whose first request is still running is refused at once with `409` `core.idempotency.in_progress` and `Retry-After: 1`; it does not wait for the first (Q3; `04` §6).
+> - **Collections.** Unknown query parameters and sort fields are refused on list endpoints declared with `[ListQuery]`, which also names the sort whitelist (Q6). `[ListQuery(Sort = ["title", "startsAt"], Filters = ["status"])]` on a controller action, or `.WithMetadata(new ListQueryAttribute(…))` on a minimal API route, declares the query a list accepts: `limit`, `after`, `sort` and the filters. Any other query name is `400` `core.request.unknown_query_parameter`; a sort field outside the list is `400` `core.request.unknown_sort_field`; a `limit` that is not a number is `400` `core.request.malformed`, and a large one is clamped by `Cursor` (`05` §3).
+
 ## 4. Framework endpoints
 
 | Endpoint | Access | Returns |
@@ -113,6 +126,8 @@ The reference sample exposes `Catalog` with minimal APIs and `Registrations` wit
 | Forwarded headers | Only from `Http:TrustedProxies` / `TrustedNetworks`; nothing trusted by default | |
 
 Rate limit counters are in memory per instance by default; `IRateLimitStore` is the extension point for a shared store.
+
+> **Amended 2026-12-23**, by the owner's decision of 2026-12-23 on deviation 8 (`specs/0038-m9-http-breadth/plan.md`, decision log; deviation 8): row "Failed credentials" counts every refusal of a presented credential, not only unknown API keys and invalid tokens: all five refusals of the API key handler (`Malformed`, `UnknownKey`, `UnknownPepperKey`, `InvalidSecret`, `Expired`) and every bearer token that fails validation. A wrong secret for a known key id is the guess an attacker repeats. A client that sends an expired or malformed credential five times in a minute is therefore throttled as a guesser is; the owner accepted this on 2026-12-23. What "refused without lookup" answers is in `09` §3.
 
 ## 7. Acceptance criteria
 
