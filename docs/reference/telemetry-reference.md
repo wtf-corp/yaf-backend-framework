@@ -50,6 +50,8 @@ Sources and meters follow the OpenTelemetry semantic conventions of `https://ope
 | `yaf.audit.seal.lag` | gauge | `s` | `YAF.Persistence.EfCore` |
 | `yaf.audit.chain.verified` | counter | - | `YAF.Persistence.EfCore` |
 | `yaf.audit.chain.broken` | counter | - | `YAF.Persistence.EfCore` |
+| `yaf.idempotency.replayed` | counter | - | `YAF.Application` |
+| `yaf.idempotency.conflicts` | counter | - | `YAF.Application` |
 | `yaf.outbox.pending` | gauge | - | `YAF.Infrastructure` |
 | `yaf.outbox.lag` | gauge | `s` | `YAF.Infrastructure` |
 | `yaf.outbox.published` | counter | - | `YAF.Infrastructure` |

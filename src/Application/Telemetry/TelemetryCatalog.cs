@@ -87,6 +87,12 @@ public static class TelemetryCatalog
     /// <summary>Counter: audit chains found broken.</summary>
     public const string AuditChainBrokenMetric = "yaf.audit.chain.broken";
 
+    /// <summary>Counter: results of idempotent commands replayed for a repeated key, by request name.</summary>
+    public const string IdempotencyReplayedMetric = "yaf.idempotency.replayed";
+
+    /// <summary>Counter: idempotency keys refused as reused by another request, payload or actor (<c>core.idempotency.key_reused</c>), by request name.</summary>
+    public const string IdempotencyConflictsMetric = "yaf.idempotency.conflicts";
+
     /// <summary>Gauge: outbox rows not yet published, by context.</summary>
     public const string OutboxPendingMetric = "yaf.outbox.pending";
 
@@ -351,6 +357,8 @@ public static class TelemetryCatalog
         new("metric", AuditSealLagMetric, PersistenceEfCoreSource, instrument: "gauge", unit: "s"),
         new("metric", AuditChainVerifiedMetric, PersistenceEfCoreSource, instrument: "counter"),
         new("metric", AuditChainBrokenMetric, PersistenceEfCoreSource, instrument: "counter"),
+        new("metric", IdempotencyReplayedMetric, ApplicationSource, instrument: "counter"),
+        new("metric", IdempotencyConflictsMetric, ApplicationSource, instrument: "counter"),
         new("metric", OutboxPendingMetric, InfrastructureSource, instrument: "gauge"),
         new("metric", OutboxLagMetric, InfrastructureSource, instrument: "gauge", unit: "s"),
         new("metric", OutboxPublishedMetric, InfrastructureSource, instrument: "counter"),

@@ -23,6 +23,8 @@ metric yaf.audit.unsealed gauge -
 metric yaf.audit.seal.lag gauge s
 metric yaf.audit.chain.verified counter -
 metric yaf.audit.chain.broken counter -
+metric yaf.idempotency.replayed counter -
+metric yaf.idempotency.conflicts counter -
 metric yaf.outbox.pending gauge -
 metric yaf.outbox.lag gauge s
 metric yaf.outbox.published counter -
