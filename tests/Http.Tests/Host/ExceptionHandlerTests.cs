@@ -67,7 +67,8 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
                 ("core.request.unhandled", ErrorKind.Failure),
                 ("core.tenant.malformed", ErrorKind.Validation),
                 ("core.tenant.mismatch", ErrorKind.Validation),
-                ("core.authentication.invalid_token", ErrorKind.Unauthenticated));
+                ("core.authentication.invalid_token", ErrorKind.Unauthenticated),
+                ("core.request.rate_limited", ErrorKind.RateLimited));
     }
 
     [Fact]

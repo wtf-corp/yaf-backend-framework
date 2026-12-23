@@ -146,3 +146,16 @@ YAF.Http.Cors.YafCorsOptions
 YAF.Http.Cors.YafCorsOptions.AllowedOrigins.get -> System.Collections.Generic.IList<string!>!
 YAF.Http.Cors.YafCorsOptions.YafCorsOptions() -> void
 YAF.Http.YafHttpBuilder.AddCors() -> YAF.Http.YafHttpBuilder!
+YAF.Http.RateLimiting.RateLimitingOptions
+YAF.Http.RateLimiting.RateLimitingOptions.PerAddress.get -> YAF.Http.RateLimiting.RateLimitRule!
+YAF.Http.RateLimiting.RateLimitingOptions.PerPrincipal.get -> YAF.Http.RateLimiting.RateLimitRule!
+YAF.Http.RateLimiting.RateLimitingOptions.PerTenant.get -> YAF.Http.RateLimiting.RateLimitRule!
+YAF.Http.RateLimiting.RateLimitingOptions.RateLimitingOptions() -> void
+YAF.Http.RateLimiting.RateLimitRule
+YAF.Http.RateLimiting.RateLimitRule.PermitsPerMinute.get -> int?
+YAF.Http.RateLimiting.RateLimitRule.PermitsPerMinute.set -> void
+YAF.Http.RateLimiting.RateLimitRule.RateLimitRule() -> void
+YAF.Http.RateLimiting.YafRateLimitPolicies
+YAF.Http.YafHttpBuilder.AddRateLimiting() -> YAF.Http.YafHttpBuilder!
+const YAF.Http.RateLimiting.YafRateLimitPolicies.PerTenant = "yaf.per-tenant" -> string!
+static readonly YAF.Http.HttpErrors.RateLimited -> YAF.Core.Results.ErrorDescriptor!

@@ -41,14 +41,14 @@ public sealed class UseYafHttpTests
     [Fact]
     public async Task Order_IsTheDocumentedOne()
     {
-        // 08 §1, with every optional piece built so far: HTTP logging and CORS.
+        // 08 §1, with every optional piece built so far: HTTP logging, CORS and rate limiting.
         var host = new HttpTestHost(
             static app => app.MapGet("/declares-nothing", static () => "never"),
             static services => services.AddYafApplication(static _ => { }),
             static builder =>
             {
                 builder.AddYafHttpLogging();
-                builder.AddYafHttp(static http => http.AddCors());
+                builder.AddYafHttp(static http => http.AddCors().AddRateLimiting());
             });
         await using (host.ConfigureAwait(true))
         {
@@ -66,6 +66,7 @@ public sealed class UseYafHttpTests
                 "Cors",
                 "Authentication",
                 "ExecutionContext",
+                "RateLimiter",
                 "Authorization");
         }
     }
