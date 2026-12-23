@@ -166,7 +166,10 @@ public static class YafHttpExtensions
     /// a step inside the exception handler writes the request's held-back log records when it ends with a status of 500 or above.
     /// Next come the forwarded headers: <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> set the client's address and the scheme only
     /// on a request from <see cref="HttpOptions.TrustedProxies"/> or <see cref="HttpOptions.TrustedNetworks"/>; with both empty, the default,
-    /// they are taken from no sender, loopback included. After the exception handler come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
+    /// they are taken from no sender, loopback included. After the exception handler, outside Development only, an HTTPS response carries
+    /// <c>Strict-Transport-Security: max-age=31536000; includeSubDomains</c>, except for <c>localhost</c>, <c>127.0.0.1</c> and <c>[::1]</c>,
+    /// and an HTTP request is redirected to HTTPS with <c>307</c>, to the port the platform finds (<c>HTTPS_PORT</c> or the server's HTTPS
+    /// address); with no such port it is not redirected. Then come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
     /// documents included: <c>X-Content-Type-Options: nosniff</c>, <c>Content-Security-Policy</c>, <c>Referrer-Policy</c> and
     /// <c>Permissions-Policy</c>, and <c>Cache-Control: no-store</c>, or <c>private, no-cache</c> on a response with an <c>ETag</c>; a
     /// response that set its own <c>Cache-Control</c> keeps it. Then come the request limits: a body larger than
@@ -225,6 +228,7 @@ public static class YafHttpExtensions
             app.UseMiddleware<LogBufferFlushMiddleware>();
         }
 
+        TransportSecuritySetup.Use(app);
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseRequestTimeouts();
         app.UseMiddleware<RequestLimitsMiddleware>();

@@ -80,6 +80,36 @@ public sealed class UseYafHttpTests
     }
 
     [Fact]
+    public async Task HttpsRedirect_ComesAfterForwardedHeadersAndBeforeAuthentication()
+    {
+        // The endpoint declares nothing: an anonymous HTTP request is redirected before authorization challenges it, and one the trusted
+        // proxy forwards as HTTPS is not redirected and reaches that challenge.
+        var host = new HttpTestHost(
+            static app => app.MapGet("/declares-nothing", static () => "never"),
+            static services => services.AddYafApplication(static _ => { }),
+            static builder => builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Http:TrustedProxies:0"] = "127.0.0.1",
+                ["HTTPS_PORT"] = "8443",
+            }));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+            using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+            using var client = new HttpClient(handler) { BaseAddress = host.Client.BaseAddress };
+            using var forwarded = new HttpRequestMessage(HttpMethod.Get, new Uri("/declares-nothing", UriKind.Relative));
+            forwarded.Headers.Add("X-Forwarded-For", "203.0.113.7");
+            forwarded.Headers.Add("X-Forwarded-Proto", "https");
+
+            using var plain = await client.GetAsync(new Uri("/declares-nothing", UriKind.Relative), TestContext.Current.CancellationToken);
+            using var https = await client.SendAsync(forwarded, TestContext.Current.CancellationToken);
+
+            plain.StatusCode.Should().Be(HttpStatusCode.TemporaryRedirect);
+            https.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+    }
+
+    [Fact]
     public async Task RequestLimits_ComeBeforeAuthentication()
     {
         // The transformation runs inside authentication, for a caller with a valid token, and sees what the limits set on the request.
