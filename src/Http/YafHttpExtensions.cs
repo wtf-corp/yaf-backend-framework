@@ -20,6 +20,7 @@ using YAF.Http.Headers;
 using YAF.Http.Json;
 using YAF.Http.Limits;
 using YAF.Http.Logging;
+using YAF.Http.Pipeline;
 
 namespace YAF.Http;
 
@@ -44,7 +45,8 @@ public static class YafHttpExtensions
     /// </summary>
     /// <remarks>
     /// Both options are validated when the host starts: a <c>Http:ValidationStatusCode</c> other than 400 or 422, or a
-    /// <c>Http:ProblemDetails:TypeBaseUri</c> that is not an absolute URI, fails startup with an
+    /// <c>Http:ProblemDetails:TypeBaseUri</c> that is not an absolute URI, or an entry of <c>Http:TrustedProxies</c> that is not an IP address
+    /// or of <c>Http:TrustedNetworks</c> that is not a network in CIDR notation, fails startup with an
     /// <see cref="Microsoft.Extensions.Options.OptionsValidationException"/> naming the key. A minimal API parameter that cannot be bound,
     /// a malformed JSON body among them, throws in every environment (<see cref="RouteHandlerOptions.ThrowOnBadRequest"/>), so that the
     /// exception handler answers it with <see cref="HttpErrors.MalformedRequest"/>. Of the strict settings only the depth of 32 also applies
@@ -78,7 +80,11 @@ public static class YafHttpExtensions
 
         builder.Services.AddSingleton(new Registered());
         builder.Services.AddYafOptions<HttpOptions>(HttpSection)
-            .Validate(options => options.ValidationStatusCode is 400 or 422, $"{HttpSection}:ValidationStatusCode must be 400 or 422.");
+            .Validate(options => options.ValidationStatusCode is 400 or 422, $"{HttpSection}:ValidationStatusCode must be 400 or 422.")
+            .Validate(static options => options.TrustedProxies.All(ForwardedHeadersSetup.IsAddress),
+                $"{HttpSection}:TrustedProxies must hold IP addresses, such as 10.0.0.5.")
+            .Validate(static options => options.TrustedNetworks.All(ForwardedHeadersSetup.IsNetwork),
+                $"{HttpSection}:TrustedNetworks must hold networks in CIDR notation, such as 10.0.0.0/8.");
         builder.Services.AddYafOptions<ProblemDetailsOptions>(ProblemDetailsSection)
             .Validate(options => options.TypeBaseUri is { IsAbsoluteUri: true }, $"{ProblemDetailsSection}:TypeBaseUri must be an absolute URI.");
         builder.Services.TryAddSingleton<IProblemDetailsMapper, ProblemDetailsMapper>();
@@ -158,7 +164,9 @@ public static class YafHttpExtensions
     /// <para>
     /// When <see cref="YafHttpLoggingExtensions.AddYafHttpLogging"/> has run, HTTP logging comes first, so that every response is logged, and
     /// a step inside the exception handler writes the request's held-back log records when it ends with a status of 500 or above.
-    /// After the exception handler come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
+    /// Next come the forwarded headers: <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> set the client's address and the scheme only
+    /// on a request from <see cref="HttpOptions.TrustedProxies"/> or <see cref="HttpOptions.TrustedNetworks"/>; with both empty, the default,
+    /// they are taken from no sender, loopback included. After the exception handler come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
     /// documents included: <c>X-Content-Type-Options: nosniff</c>, <c>Content-Security-Policy</c>, <c>Referrer-Policy</c> and
     /// <c>Permissions-Policy</c>, and <c>Cache-Control: no-store</c>, or <c>private, no-cache</c> on a response with an <c>ETag</c>; a
     /// response that set its own <c>Cache-Control</c> keeps it. Then come the request limits: a body larger than
@@ -207,6 +215,8 @@ public static class YafHttpExtensions
         {
             app.UseHttpLogging();
         }
+
+        ForwardedHeadersSetup.Use(app);
 
         // The middleware requires a fallback handler; YafExceptionHandler answers every exception, so the fallback never runs.
         app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
