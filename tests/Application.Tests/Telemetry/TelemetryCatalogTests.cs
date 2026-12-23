@@ -5,7 +5,7 @@ using YAF.Testing;
 
 namespace Application.Tests.Telemetry;
 
-// 12 §2 rule 2, §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6; plan 0028, T4; plan 0032, T6.
+// 12 §2 rule 2, §4, §5; ADR-0016 rule 9; plan 0020, T11; plan 0023, T7; plan 0027, T6; plan 0028, T4; plan 0032, T6; plan 0038, T6.
 public sealed class TelemetryCatalogTests
 {
     [Fact]
@@ -162,6 +162,19 @@ public sealed class TelemetryCatalogTests
             (TelemetryCatalog.InfrastructureSource, TelemetryCatalog.InfrastructureSource, TelemetryCatalog.InfrastructureSource));
         (owners["JobsWakeUpMode"], owners["SingletonLockMode"]).Should().Be(
             (TelemetryCatalog.PersistenceEfCoreSource, TelemetryCatalog.PersistenceEfCoreSource));
+    }
+
+    // Plan 0038, T6 (12 §5: counters tagged with the request name).
+    [Fact]
+    public void Catalog_HasTheIdempotencyCountersOnTheApplicationMeter()
+    {
+        var metrics = TelemetryCatalog.All.Where(entry => entry.Kind == "metric").Select(entry => (entry.Name, entry.Owner));
+
+        metrics.Should().Contain(
+        [
+            ("yaf.idempotency.replayed", TelemetryCatalog.ApplicationSource),
+            ("yaf.idempotency.conflicts", TelemetryCatalog.ApplicationSource),
+        ]);
     }
 
     [Fact]
