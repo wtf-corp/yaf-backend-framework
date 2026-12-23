@@ -8,9 +8,9 @@ using YAF.Testing.Integration;
 
 namespace Persistence.EfCore.PostgreSql.Tests.Tenancy;
 
-// The migrations CourseRowLevelSecurity, LearnerProtection, CourseAuditTrail, CourseEventStores, CourseMessaging and CourseJobs put the
-// policy yaf_tenant on the tables of the test model, so the tests of this project run under row-level security as the runtime role (05 §4
-// item 2; plan 0018, T88). A month of a partitioned table carries no policy of its own and is not in the set, nor are yaf_security_events,
+// The migrations CourseRowLevelSecurity, LearnerProtection, CourseAuditTrail, CourseEventStores, CourseMessaging, CourseJobs and
+// CourseIdempotency (yaf_idempotency; plan 0038, T13) put the policy yaf_tenant on the tables of the test model, so the tests of this
+// project run under row-level security as the runtime role (05 §4 item 2; plan 0018, T88). A month of a partitioned table carries no policy of its own and is not in the set, nor are yaf_security_events,
 // yaf_cron_occurrences and yaf_leases, which are shared across tenants. yaf_jobs is shared too, and has the policy on tenant_id (plan 0032, T39).
 [Trait("Category", "Docker")]
 public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFixture<YafPostgreSqlFixture>
@@ -34,7 +34,7 @@ public sealed class CoursePolicyTests(YafPostgreSqlFixture postgres) : IClassFix
 
         protectedTables.Should().BeEquivalentTo([
             "courses", "lessons", "learners", "yaf_subject_keys", "yaf_audit", "yaf_audit_seals", "yaf_audit_checkpoints", "yaf_audit_anchor",
-            "yaf_business_events", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead", "yaf_jobs", "yaf_process_state",
+            "yaf_business_events", "yaf_outbox", "yaf_inbox", "yaf_inbox_dead", "yaf_jobs", "yaf_process_state", "yaf_idempotency",
         ]);
     }
 
