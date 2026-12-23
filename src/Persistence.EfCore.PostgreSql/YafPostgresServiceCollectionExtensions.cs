@@ -10,10 +10,12 @@ using Npgsql;
 using YAF.Application.Messaging;
 using YAF.Infrastructure.Messaging.Outbox;
 using YAF.Persistence.EfCore.Audit;
+using YAF.Persistence.EfCore.Idempotency;
 using YAF.Persistence.EfCore.Jobs;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql.Audit;
+using YAF.Persistence.EfCore.PostgreSql.Idempotency;
 using YAF.Persistence.EfCore.PostgreSql.Jobs;
 using YAF.Persistence.EfCore.PostgreSql.Messaging;
 using YAF.Persistence.EfCore.PostgreSql.Migrator;
@@ -88,6 +90,11 @@ public static class YafPostgresServiceCollectionExtensions
     /// For a context that implements <see cref="IProcessDbContext"/> it also registers the scoped <see cref="IProcessStateLocks"/>, unless one
     /// is registered already: a process is created with <c>INSERT … ON CONFLICT DO NOTHING</c> and read with <c>SELECT … FOR UPDATE</c> in the
     /// unit of work's transaction, so the messages of one process are handled one after the other.
+    /// </para>
+    /// <para>
+    /// For a context that implements <see cref="IIdempotencyDbContext"/> it also registers the scoped <see cref="IIdempotencyStatements"/>,
+    /// unless one is registered already: the lock of a tenant's key is <c>pg_try_advisory_xact_lock(int, int)</c> in the unit of work's
+    /// transaction, which does not wait, so a second request with a key in progress is told so at once.
     /// </para>
     /// <para>
     /// When <c>ConnectionStrings:&lt;connectionName&gt;-direct</c> is set when this method is called, it also registers the host's
@@ -235,6 +242,12 @@ public static class YafPostgresServiceCollectionExtensions
         if (typeof(IProcessDbContext).IsAssignableFrom(typeof(TContext)))
         {
             builder.Services.TryAddScoped<IProcessStateLocks>(services => new ForUpdateProcessLocks(services.GetRequiredService<TContext>()));
+        }
+
+        if (typeof(IIdempotencyDbContext).IsAssignableFrom(typeof(TContext)))
+        {
+            builder.Services.TryAddScoped<IIdempotencyStatements>(services => new PostgresIdempotencyStatements(
+                services.GetRequiredService<TContext>()));
         }
 
         DistributedLockSelection.Add(builder.Services, configuration, connectionName);
