@@ -26,6 +26,7 @@ core.authorization.tenant_required | Validation | This request needs a tenant.
 core.authorization.unauthenticated | Unauthenticated | Sign in to do this.
 core.authorization.undeclared | Forbidden | This request declares no access rule and is refused.
 core.concurrency.conflict | Conflict | The resource was changed by someone else. Reload it and try again.
+core.concurrency.version_mismatch | PreconditionFailed | The resource has changed since you read it. Reload it and try again.
 core.currency.unknown | Validation | '{Code}' is not an ISO 4217 currency code.
 core.date_range.end_before_start | Validation | A date range cannot end before it starts.
 core.dependency.unavailable | Unavailable | A service this request needs is not available. Try again later.

@@ -63,6 +63,7 @@ public sealed class ErrorCatalogProviderTests
             new ErrorCatalogEntry(ApplicationErrors.DependencyUnavailable, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.RequestTimeout, "YAF.Application.Errors.ApplicationErrors"),
+            new ErrorCatalogEntry(ApplicationErrors.VersionMismatch, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(InputErrors.InvalidCharacters, "YAF.Application.Input.InputErrors"),
             new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.Abandon, "YAF.Application.Jobs.JobErrors"),
             new ErrorCatalogEntry(YAF.Application.Jobs.JobErrors.NotFound, "YAF.Application.Jobs.JobErrors"),

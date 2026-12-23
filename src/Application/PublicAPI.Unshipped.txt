@@ -850,3 +850,8 @@ YAF.Application.Scheduling.QuietHoursOptions.TimeZone.set -> void
 YAF.Application.YafApplicationBuilder.AddQuietHours() -> YAF.Application.YafApplicationBuilder!
 YAF.Application.Pipeline.NoTransactionAttribute
 YAF.Application.Pipeline.NoTransactionAttribute.NoTransactionAttribute() -> void
+YAF.Application.IVersionedResponse
+YAF.Application.IVersionedResponse.Version.get -> YAF.Domain.AggregateVersion
+YAF.Application.Pipeline.RequiresIfMatchAttribute
+YAF.Application.Pipeline.RequiresIfMatchAttribute.RequiresIfMatchAttribute() -> void
+static readonly YAF.Application.Errors.ApplicationErrors.VersionMismatch -> YAF.Core.Results.ErrorDescriptor!
