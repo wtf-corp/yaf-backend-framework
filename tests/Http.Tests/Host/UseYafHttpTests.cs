@@ -12,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Http;
+using YAF.Http.Logging;
+using YAF.Http.Pipeline;
 
 namespace Http.Tests;
 
@@ -34,6 +36,38 @@ public sealed class UseYafHttpTests
         var returned = app.UseYafHttp();
 
         returned.Should().BeSameAs(app);
+    }
+
+    [Fact]
+    public async Task Order_IsTheDocumentedOne()
+    {
+        // 08 §1, with every optional piece built so far: HTTP logging and CORS.
+        var host = new HttpTestHost(
+            static app => app.MapGet("/declares-nothing", static () => "never"),
+            static services => services.AddYafApplication(static _ => { }),
+            static builder =>
+            {
+                builder.AddYafHttpLogging();
+                builder.AddYafHttp(static http => http.AddCors());
+            });
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+
+            host.Services.GetRequiredService<PipelineRecord>().Pieces.Should().Equal(
+                "HttpLogging",
+                "ForwardedHeaders",
+                "ExceptionHandler",
+                "LogBufferFlush",
+                "TransportSecurity",
+                "SecurityHeaders",
+                "RequestTimeouts",
+                "RequestLimits",
+                "Cors",
+                "Authentication",
+                "ExecutionContext",
+                "Authorization");
+        }
     }
 
     [Fact]
