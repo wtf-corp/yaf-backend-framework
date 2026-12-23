@@ -7,10 +7,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using YAF.Application;
+using YAF.Application.Authorization;
+using YAF.Application.Context;
+using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Http;
 using YAF.Http.Controllers;
@@ -85,8 +89,10 @@ public sealed class SendTests : IAsyncLifetime
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 
-    // A loopback host with AddYafHttp, AddYafControllers and the exception handler of AddYafHttp; no UseYafHttp, as these tests check
-    // responses, not authentication. The controller is internal, so it is listed by hand and the container creates it with create.
+    // A loopback host with AddYafHttp, AddYafControllers and UseYafHttp, which needs authentication and a privilege source (09 §3): the
+    // in-process issuer's settings of Http.Tests, the execution context of AddYafApplication and a source that grants nothing. These tests
+    // check responses, not authentication, so the endpoints allow anonymous callers. The controller is internal, so it is listed by hand
+    // and the container creates it with create.
     internal static async Task<(WebApplication App, HttpClient Client)> StartAsync<TController>(
         Action<WebApplication> map, Func<IDispatcher, TController> create)
         where TController : ControllerBase
@@ -96,15 +102,22 @@ public sealed class SendTests : IAsyncLifetime
             .UseSetting(WebHostDefaults.HttpPortsKey, string.Empty)
             .UseSetting(WebHostDefaults.HttpsPortsKey, string.Empty);
         builder.Logging.ClearProviders();
-        builder.AddYafHttp();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Auth:Jwt:Authority"] = "https://issuer.example.test/",
+            ["Auth:Jwt:Audiences:0"] = "conference-api",
+        });
+        builder.AddYafHttp(static http => http.AddAuthentication());
+        builder.Services.AddSingleton<IPrivilegeSource>(new NoGrants());
+        builder.Services.AddYafApplication(static _ => { });
         builder.Services.AddSingleton<IDispatcher>(new AnsweringDispatcher());
         builder.Services.AddTransient(services => create(services.GetRequiredService<IDispatcher>()));
         builder.Services.AddYafControllers()
             .ConfigureApplicationPartManager(parts => parts.FeatureProviders.Add(new OneController(typeof(TController))))
             .AddControllersAsServices();
         var app = builder.Build();
-        app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandler = static _ => Task.CompletedTask });
-        app.MapControllers();
+        app.UseYafHttp();
+        app.MapControllers().AllowAnonymous();
         map(app);
         await app.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         return (app, new HttpClient { BaseAddress = new Uri(app.Urls.Single()) });
@@ -114,8 +127,9 @@ public sealed class SendTests : IAsyncLifetime
 
     private static void MapMinimal(WebApplication app)
     {
-        app.MapGet("/minimal/session", static (HttpContext http) => HttpResultMapper.ToResponse(Result.Success(s_session), http));
-        app.MapGet("/minimal/missing", static (HttpContext http) => HttpResultMapper.ToResponse<SessionView>(SendErrors.SessionNotFound, http));
+        app.MapGet("/minimal/session", static (HttpContext http) => HttpResultMapper.ToResponse(Result.Success(s_session), http)).AllowAnonymous();
+        app.MapGet("/minimal/missing", static (HttpContext http) => HttpResultMapper.ToResponse<SessionView>(SendErrors.SessionNotFound, http))
+            .AllowAnonymous();
     }
 
     private static async Task ShouldPointAtTheSessionAsync(HttpResponseMessage response, HttpStatusCode status)
@@ -168,6 +182,12 @@ public sealed class SendTests : IAsyncLifetime
             ValueTask.FromResult((TResult)request.GetType().GetProperty("Result")!.GetValue(request)!);
 
         public IAsyncEnumerable<TItem> StreamAsync<TItem>(IStreamQuery<TItem> query, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class NoGrants : IPrivilegeSource
+    {
+        public ValueTask<IReadOnlySet<PermissionGrant>> GetPermissionsAsync(Principal principal, TenantId tenant, CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlySet<PermissionGrant>>(new HashSet<PermissionGrant>());
     }
 
     private sealed class OneController(Type controller) : IApplicationFeatureProvider<ControllerFeature>

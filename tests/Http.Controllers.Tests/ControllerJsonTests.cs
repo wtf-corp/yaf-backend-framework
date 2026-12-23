@@ -76,7 +76,8 @@ public sealed class ControllerJsonTests : IAsyncLifetime
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 
-    private static void MapMinimal(WebApplication app) => app.MapPost("/minimal/sessions", static (SessionView session) => TypedResults.Ok(session));
+    private static void MapMinimal(WebApplication app) =>
+        app.MapPost("/minimal/sessions", static (SessionView session) => TypedResults.Ok(session)).AllowAnonymous();
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string json, string mediaType = "application/json")
     {
