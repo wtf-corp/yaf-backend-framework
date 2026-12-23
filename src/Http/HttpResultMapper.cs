@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
+using YAF.Application;
 using YAF.Application.Authorization;
 using YAF.Core.Results;
+using YAF.Http.Concurrency;
 using HttpResult = Microsoft.AspNetCore.Http.IResult;
 
 namespace YAF.Http;
@@ -18,6 +20,11 @@ namespace YAF.Http;
 /// <see cref="YafHttpExtensions.AddYafHttp(Microsoft.Extensions.Hosting.IHostApplicationBuilder)"/> registers, with its status. A failure
 /// that carries <see cref="AuthorizationErrors.StepUpRequired"/> is <c>401</c> with
 /// <c>WWW-Authenticate: Bearer error="insufficient_user_authentication"</c>.
+/// <para>
+/// A <c>200</c> of a <c>GET</c> or <c>HEAD</c> whose value is an <see cref="IVersionedResponse"/> carries its version as a strong
+/// <c>ETag</c>; when <c>If-None-Match</c> names that tag or <c>*</c>, the answer is <c>304 Not Modified</c> with the <c>ETag</c> and no
+/// body.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -38,7 +45,10 @@ public static class HttpResultMapper
         return result.IsSuccess ? TypedResults.NoContent() : Problem(result.Errors, httpContext);
     }
 
-    /// <summary>Answers a result with a value: <c>200 OK</c> with the value as the body on success, a problem document on failure.</summary>
+    /// <summary>
+    /// Answers a result with a value: <c>200 OK</c> with the value as the body on success, a problem document on failure. A versioned
+    /// value read with <c>GET</c> or <c>HEAD</c> carries its <c>ETag</c> and answers a matching <c>If-None-Match</c> with <c>304</c>.
+    /// </summary>
     /// <typeparam name="T">The type of the value.</typeparam>
     /// <param name="result">The result of the use case.</param>
     /// <param name="httpContext">The request being answered; its services must hold the <see cref="IProblemDetailsMapper"/>.</param>
@@ -47,7 +57,24 @@ public static class HttpResultMapper
     public static HttpResult ToResponse<T>(Result<T> result, HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
-        return result.IsSuccess ? TypedResults.Ok(result.Value) : Problem(result.Errors, httpContext);
+        if (!result.IsSuccess)
+        {
+            return Problem(result.Errors, httpContext);
+        }
+
+        // 08 §3 Concurrency: only a single resource that was read carries the version of its aggregate.
+        var method = httpContext.Request.Method;
+        if (result.Value is IVersionedResponse versioned && (HttpMethods.IsGet(method) || HttpMethods.IsHead(method)))
+        {
+            var tag = EntityTag.Format(versioned.Version);
+            httpContext.Response.Headers.ETag = tag;
+            if (EntityTag.IfNoneMatchHolds(httpContext.Request, tag))
+            {
+                return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+            }
+        }
+
+        return TypedResults.Ok(result.Value);
     }
 
     /// <summary>
