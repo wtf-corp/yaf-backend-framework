@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -14,6 +15,7 @@ using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
+using YAF.Http.Headers;
 using YAF.Http.Json;
 using YAF.Http.Logging;
 
@@ -51,6 +53,9 @@ public static class YafHttpExtensions
     /// that hosting opens for each request keeps its <c>RequestId</c> without its <c>RequestPath</c>. Hosting's warnings and errors are
     /// still written. An app that registers its own <see cref="IExternalScopeProvider"/> keeps it, and with it the path in that scope.
     /// </para>
+    /// <para>
+    /// Kestrel sends no <c>Server</c> header (<c>08</c> §6).
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -78,6 +83,7 @@ public static class YafHttpExtensions
         builder.Services.TryAddSingleton<IExternalScopeProvider, RequestPathFreeScopeProvider>();
         builder.Services.AddSingleton<IPostConfigureOptions<LoggerFilterOptions>, HostingLogFilters>();
         builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+        builder.Services.Configure<KestrelServerOptions>(static options => options.AddServerHeader = false);
         builder.Services.ConfigureHttpJsonOptions(static options =>
         {
             options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -146,8 +152,11 @@ public static class YafHttpExtensions
     /// <para>
     /// When <see cref="YafHttpLoggingExtensions.AddYafHttpLogging"/> has run, HTTP logging comes first, so that every response is logged, and
     /// a step inside the exception handler writes the request's held-back log records when it ends with a status of 500 or above.
-    /// After the exception handler it installs authentication, the request's execution context and authorization, in this order. The
-    /// context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
+    /// After the exception handler come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
+    /// documents included: <c>X-Content-Type-Options: nosniff</c>, <c>Content-Security-Policy</c>, <c>Referrer-Policy</c> and
+    /// <c>Permissions-Policy</c>, and <c>Cache-Control: no-store</c>, or <c>private, no-cache</c> on a response with an <c>ETag</c>; a
+    /// response that set its own <c>Cache-Control</c> keeps it. Then it installs authentication, the request's execution context and
+    /// authorization, in this order. The context's actor is the authenticated caller (anonymous, a user with the token's <c>amr</c> and <c>acr</c>, or a service), its tenant
     /// the one that <see cref="TenantResolutionOptions"/> names, its correlation id new and its origin <c>http</c>. A token without a subject
     /// is answered with <c>401</c>, and a tenant that is malformed, differs from the address or holds no grant of the caller with its problem
     /// document. These steps run after routing, which a <c>WebApplication</c> puts first, so that the tenant is checked against the selected
@@ -196,6 +205,8 @@ public static class YafHttpExtensions
         {
             app.UseMiddleware<LogBufferFlushMiddleware>();
         }
+
+        app.UseMiddleware<SecurityHeadersMiddleware>();
 
         app.UseAuthentication();
         app.UseMiddleware<ExecutionContextMiddleware>();

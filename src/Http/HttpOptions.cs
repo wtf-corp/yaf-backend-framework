@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
+using YAF.Http.Headers;
 
 namespace YAF.Http;
 
@@ -13,4 +15,8 @@ public sealed class HttpOptions
     /// </summary>
     [Range(100, 599)]
     public int ValidationStatusCode { get; set; } = 400;
+
+    /// <summary>Gets the policies of the security headers that every response carries (section <c>Http:SecurityHeaders</c>).</summary>
+    [ValidateObjectMembers]
+    public SecurityHeadersOptions SecurityHeaders { get; } = new();
 }

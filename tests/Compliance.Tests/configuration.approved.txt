@@ -27,6 +27,9 @@ Encryption:Current:<name> | string | - | -
 Encryption:KeyProvider | string | configuration | -
 Encryption:Keys:<name>:<name> | string | - | secret
 Encryption:SubjectKeyCacheSeconds | int | 60 | -
+Http:SecurityHeaders:ContentSecurityPolicy | string | default-src 'none'; frame-ancestors 'none' | required
+Http:SecurityHeaders:PermissionsPolicy | string | accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=() | required
+Http:SecurityHeaders:ReferrerPolicy | string | no-referrer | required
 Http:ValidationStatusCode | int | 400 | -
 Http:ProblemDetails:TypeBaseUri | Uri | urn:yaf:error: | required
 Idempotency:Retention | TimeSpan | 1.00:00:00 | -
