@@ -221,6 +221,7 @@ YAF.Application.Errors.ErrorCatalogEntry.ErrorCatalogEntry(YAF.Core.Results.Erro
 YAF.Application.Errors.IErrorCatalogProvider
 YAF.Application.Errors.IErrorCatalogProvider.Errors.get -> System.Collections.Generic.IReadOnlyList<YAF.Application.Errors.ErrorCatalogEntry!>!
 const YAF.Application.Security.SecurityEventTypes.AuthnFailed = "authn.failed" -> string!
+const YAF.Application.Security.SecurityEventTypes.AuthnThrottled = "authn.throttled" -> string!
 const YAF.Application.Security.SecurityEventTypes.AuthzDenied = "authz.denied" -> string!
 const YAF.Application.Security.SecurityEventTypes.AuthzPrivilegedUsed = "authz.privileged_used" -> string!
 const YAF.Application.Security.SecurityEventTypes.AuthzUndeclaredRequest = "authz.undeclared_request" -> string!

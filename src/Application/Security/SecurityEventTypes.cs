@@ -6,6 +6,9 @@ public static class SecurityEventTypes
     /// <summary><c>authn.failed</c>: an invalid token or key.</summary>
     public const string AuthnFailed = "authn.failed";
 
+    /// <summary><c>authn.throttled</c>: the failed-credential limit refused a client address (warning; once per address and window, <c>09</c> §3).</summary>
+    public const string AuthnThrottled = "authn.throttled";
+
     /// <summary><c>authz.denied</c>: a permission, tenant or scope check refused.</summary>
     public const string AuthzDenied = "authz.denied";
 
