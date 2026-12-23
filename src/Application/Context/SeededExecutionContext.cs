@@ -18,7 +18,7 @@ internal sealed class SeededExecutionContext(ExecutionContextSeed seed) : IExecu
 
     public IReadOnlySet<TenantId> AdditionalTenants { get; } = new HashSet<TenantId>(seed.AdditionalTenants).AsReadOnly();
 
-    public string? IdempotencyKey => null;
+    public string? IdempotencyKey => seed.IdempotencyKey;
 
     public string Origin => seed.Origin;
 }
