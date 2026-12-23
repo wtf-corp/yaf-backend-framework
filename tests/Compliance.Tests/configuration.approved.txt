@@ -29,6 +29,7 @@ Encryption:Keys:<name>:<name> | string | - | secret
 Encryption:SubjectKeyCacheSeconds | int | 60 | -
 Http:ValidationStatusCode | int | 400 | -
 Http:ProblemDetails:TypeBaseUri | Uri | urn:yaf:error: | required
+Idempotency:Retention | TimeSpan | 1.00:00:00 | -
 Inbox:MaxDeliveries | int | 10 | -
 Inbox:Retention | TimeSpan | 14.00:00:00 | -
 Jobs:BatchSize | int | 20 | -

@@ -397,3 +397,7 @@ YAF.Infrastructure.Workers.ISingletonWorker.Name.get -> string!
 YAF.Infrastructure.Workers.ISingletonWorker.RunAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask
 YAF.Infrastructure.Workers.YafSingletonWorkerExtensions
 static YAF.Infrastructure.Workers.YafSingletonWorkerExtensions.AddYafSingletonWorker<TWorker>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+YAF.Infrastructure.Idempotency.IdempotencyOptions
+YAF.Infrastructure.Idempotency.IdempotencyOptions.IdempotencyOptions() -> void
+YAF.Infrastructure.Idempotency.IdempotencyOptions.Retention.get -> System.TimeSpan
+YAF.Infrastructure.Idempotency.IdempotencyOptions.Retention.set -> void
