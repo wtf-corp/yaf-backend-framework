@@ -479,6 +479,7 @@ YAF.Application.Security.Protection.KeyPurposes
 const YAF.Application.Security.Protection.KeyPurposes.ApiKeyPepper = "api-key-pepper" -> string!
 const YAF.Application.Security.Protection.KeyPurposes.Audit = "audit" -> string!
 const YAF.Application.Security.Protection.KeyPurposes.Encryption = "encryption" -> string!
+const YAF.Application.Security.Protection.KeyPurposes.Idempotency = "idempotency" -> string!
 const YAF.Application.Security.Protection.KeyPurposes.Lookup = "lookup" -> string!
 const YAF.Application.Security.Protection.KeyPurposes.Messaging = "messaging" -> string!
 const YAF.Application.Security.Protection.KeyPurposes.Redaction = "redaction" -> string!

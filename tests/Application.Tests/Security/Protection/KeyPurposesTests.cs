@@ -6,15 +6,16 @@ using YAF.Core.Classification;
 
 namespace Application.Tests.Security.Protection;
 
-// 09 §6 (the six purposes, each with its own ring); 05 §6 (Keys); 04 §10 (IKeyProvider); plan 0023, T4 and Q8.
+// 09 §6 (the seven purposes, each with its own ring; idempotency amended 2026-12-23); 05 §6 (Keys); 04 §10 (IKeyProvider); plan 0023, T4 and
+// Q8; plan 0038, T9 and Q4.
 public sealed class KeyPurposesTests
 {
     [Fact]
-    public void All_ListsTheSixPurposesOf09()
+    public void All_ListsTheSevenPurposesOf09()
     {
         var all = KeyPurposes.All;
 
-        all.Should().Equal("encryption", "lookup", "redaction", "api-key-pepper", "messaging", "audit");
+        all.Should().Equal("encryption", "lookup", "redaction", "api-key-pepper", "messaging", "audit", "idempotency");
     }
 
     [Fact]

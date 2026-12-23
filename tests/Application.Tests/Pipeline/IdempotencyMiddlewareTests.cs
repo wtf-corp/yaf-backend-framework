@@ -146,7 +146,7 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
     public async Task IdempotentWithoutAStore_FailsTheStart() =>
         await StartFailsAsync(typeof(DeclaredBookSeatCommand), withStore: false, "*AddYafIdempotency*");
 
-    // Until a stored result can be encrypted (T9).
+    // BuildHost registers no IKeyRing, and a classified result is stored encrypted (T9); IdempotencyProtectionTests covers the ring.
     [Fact]
     public async Task AClassifiedResultType_FailsTheStart() =>
         await StartFailsAsync(typeof(RegisterAttendeeCommand), withStore: true, $"*{typeof(RegisterAttendeeCommand).FullName}*classified*");
