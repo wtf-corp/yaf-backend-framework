@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using YAF.Application.Authorization;
 using YAF.Application.Configuration;
 using YAF.Application.Idempotency;
+using YAF.Application.Registration;
 using YAF.Application.UnitOfWork;
 using YAF.Infrastructure.Idempotency;
 using YAF.Persistence.EfCore.UnitOfWork;
@@ -17,7 +19,9 @@ public static class YafIdempotencyPersistenceExtensions
     /// Keeps the keys of the host's idempotent commands in <typeparamref name="TContext"/>, the table <c>yaf_idempotency</c>, by registering its
     /// <see cref="IIdempotencyStore"/>, and binds <see cref="IdempotencyOptions"/> from the section <c>Idempotency</c>. A key is claimed under
     /// the provider's lock and its result stored in the command's transaction, so it commits with the change or not at all; a stored result is
-    /// kept for <see cref="IdempotencyOptions.Retention"/>. Calling it again registers nothing twice.
+    /// kept for <see cref="IdempotencyOptions.Retention"/>, then deleted by the cron job <c>yaf.idempotency.purge</c> (default
+    /// <c>0 45 3 * * *</c>, rescheduled or turned off under <c>Cron:Jobs:yaf.idempotency.purge</c>), which a host without <c>AddYafJobs</c>
+    /// does not run. Calling it again registers nothing twice.
     /// </summary>
     /// <remarks>
     /// A host keeps the keys in the context its unit of work runs on: the first context registered with
@@ -76,6 +80,11 @@ public static class YafIdempotencyPersistenceExtensions
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IOptions<IdempotencyOptions>>()));
         services.AddSingleton<IStartupCheck>(provider => new IdempotencyStatementsStartupCheck(
             provider.GetRequiredService<IServiceProviderIsService>(), typeof(TContext)));
+
+        // From a factory, so that a host without the elevation service of AddYafApplication still passes validation on build.
+        services.AddScoped(provider => new IdempotencyPurgeJob(
+            provider.GetRequiredService<TContext>(), provider.GetRequiredService<ITenantElevation>(), provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(CronJobRegistration.Create<IdempotencyPurgeJob>(IdempotencyPurgeJob.Name, IdempotencyPurgeJob.DefaultSchedule));
         return services;
     }
 }
