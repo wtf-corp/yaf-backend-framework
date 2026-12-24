@@ -11,7 +11,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 using YAF.Application.Authorization;
+using YAF.Application.Pipeline;
+using YAF.Core.Results;
 using YAF.Http;
+using YAF.Http.Authorization;
 using YAF.Http.Logging;
 using YAF.Http.Pipeline;
 
@@ -67,7 +70,8 @@ public sealed class UseYafHttpTests
                 "Authentication",
                 "ExecutionContext",
                 "RateLimiter",
-                "Authorization");
+                "Authorization",
+                "IfMatchRequired");
         }
     }
 
@@ -214,6 +218,24 @@ public sealed class UseYafHttpTests
         }
     }
 
+    [Fact]
+    public async Task IfMatchRequired_ComesAfterAuthorization()
+    {
+        // An anonymous PUT without If-Match on a user-scoped request: authorization challenges it before the header is checked.
+        var host = new HttpTestHost(
+            static app => app.MapPut("/sessions", static () => "never").Dispatches<RenameSessionCommand>(),
+            static services => services.AddYafApplication(static _ => { }));
+        await using (host.ConfigureAwait(true))
+        {
+            await host.StartAsync();
+
+            using var response = await host.Client.PutAsync(
+                new Uri("/sessions", UriKind.Relative), content: null, TestContext.Current.CancellationToken);
+
+            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+    }
+
     private static HttpRequestMessage Preflight(string origin)
     {
         var request = new HttpRequestMessage(HttpMethod.Options, new Uri("/declares-nothing", UriKind.Relative));
@@ -258,4 +280,8 @@ public sealed class UseYafHttpTests
             return Task.FromResult(principal);
         }
     }
+
+    [RequiresIfMatch]
+    [UserScoped]
+    private abstract record RenameSessionCommand : ICommand<Result>;
 }

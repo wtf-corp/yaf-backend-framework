@@ -45,6 +45,14 @@ public sealed class HttpOptions
     /// </summary>
     public IList<string> TrustedNetworks { get; } = [];
 
+    /// <summary>
+    /// Gets or sets whether every <c>PUT</c>, <c>PATCH</c> and <c>DELETE</c> of an endpoint that dispatches a request must send
+    /// <c>If-Match</c> (key <c>Http:RequireIfMatch</c>). The default is <see langword="false"/>: only a request marked
+    /// <see cref="YAF.Application.Pipeline.RequiresIfMatchAttribute"/> must. A request without the header is refused before binding with
+    /// <c>412</c> and <c>core.request.if_match_required</c>.
+    /// </summary>
+    public bool RequireIfMatch { get; set; }
+
     /// <summary>Gets the policies of the security headers that every response carries (section <c>Http:SecurityHeaders</c>).</summary>
     [ValidateObjectMembers]
     public SecurityHeadersOptions SecurityHeaders { get; } = new();

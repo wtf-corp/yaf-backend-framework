@@ -168,3 +168,16 @@ static readonly YAF.Http.HttpErrors.CredentialsThrottled -> YAF.Core.Results.Err
 static readonly YAF.Http.HttpErrors.RateLimited -> YAF.Core.Results.ErrorDescriptor!
 static YAF.Http.RateLimiting.RateLimitDecision.Allowed.get -> YAF.Http.RateLimiting.RateLimitDecision!
 static YAF.Http.RateLimiting.RateLimitDecision.Refused(System.TimeSpan retryAfter) -> YAF.Http.RateLimiting.RateLimitDecision!
+YAF.Http.Concurrency.IfMatch
+YAF.Http.Concurrency.IfMatch.Equals(YAF.Http.Concurrency.IfMatch other) -> bool
+YAF.Http.Concurrency.IfMatch.IfMatch() -> void
+YAF.Http.Concurrency.IfMatch.Version.get -> YAF.Domain.AggregateVersion
+YAF.Http.HttpOptions.RequireIfMatch.get -> bool
+YAF.Http.HttpOptions.RequireIfMatch.set -> void
+override YAF.Http.Concurrency.IfMatch.GetHashCode() -> int
+static YAF.Http.Concurrency.IfMatch.operator !=(YAF.Http.Concurrency.IfMatch left, YAF.Http.Concurrency.IfMatch right) -> bool
+static YAF.Http.Concurrency.IfMatch.operator ==(YAF.Http.Concurrency.IfMatch left, YAF.Http.Concurrency.IfMatch right) -> bool
+static YAF.Http.Concurrency.IfMatch.TryParse(string? value, out YAF.Http.Concurrency.IfMatch result) -> bool
+static readonly YAF.Http.HttpErrors.IfMatchRequired -> YAF.Core.Results.ErrorDescriptor!
+~override YAF.Http.Concurrency.IfMatch.Equals(object obj) -> bool
+~override YAF.Http.Concurrency.IfMatch.ToString() -> string
