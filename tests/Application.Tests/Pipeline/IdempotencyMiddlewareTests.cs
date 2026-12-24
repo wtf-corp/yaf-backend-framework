@@ -1,4 +1,6 @@
 using System.Diagnostics.Metrics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Application.Tests.Registration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -160,6 +162,30 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
         await StartFailsAsync(request, withStore: true, $"*{request.FullName}*classified*");
     }
 
+    // Content the serializer writes by its runtime type: the derived type's and the base interface's members are read for classification.
+    [Theory]
+    [InlineData(typeof(AskGuestCommand))]
+    [InlineData(typeof(FindGuestCommand))]
+    public async Task AClassifiedDerivedTypeOrInheritedInterfaceMember_FailsTheStart(Type request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await StartFailsAsync(request, withStore: true, $"*{request.FullName}*classified*");
+    }
+
+    // Why the check reads derived types: the stored form of a Step holds the derived type's members.
+    [Fact]
+    public void ADerivedType_IsStoredWithItsOwnMembers() =>
+        JsonSerializer.Serialize<Step>(new AskGuest("guest@example.org"), IdempotencyStartupCheck.Json).Should().Contain("\"email\"");
+
+    [Fact]
+    public async Task AnObjectResult_FailsTheStart() =>
+        await StartFailsAsync(typeof(AnnotateCommand), withStore: true, $"*{typeof(AnnotateCommand).FullName}*declaration does not show*");
+
+    [Fact]
+    public async Task AMemberThatCannotBeReadBack_FailsTheStart() =>
+        await StartFailsAsync(typeof(CountSeatsCommand), withStore: true, $"*{typeof(CountSeatsCommand).FullName}*cannot be read back*Count*");
+
     [Fact]
     public async Task IdempotentWithAStore_Starts()
     {
@@ -244,6 +270,36 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
 
     [PersonalData(PersonalDataCategory.Contact)]
     private abstract record ContactEmail(string Value);
+
+    [Idempotent]
+    private abstract record AskGuestCommand : ICommand<Result<Step>>;
+
+    [Idempotent]
+    private abstract record FindGuestCommand : ICommand<Result<IGuest>>;
+
+    [Idempotent]
+    private abstract record AnnotateCommand : ICommand<Result<object>>;
+
+    [Idempotent]
+    private abstract record CountSeatsCommand : ICommand<Result<SeatCount>>;
+
+    [JsonDerivedType(typeof(AskGuest), "ask")]
+    private abstract record Step;
+
+    private sealed record AskGuest([property: PersonalData(PersonalDataCategory.Contact)] string Email) : Step;
+
+    private interface IContact
+    {
+        [PersonalData(PersonalDataCategory.Contact)]
+        string Email { get; }
+    }
+
+    private interface IGuest : IContact;
+
+    private abstract record SeatCount
+    {
+        public int Count { get; }
+    }
 
     /// <summary>The rows by tenant and key; a key in <see cref="Held"/> is held by another transaction.</summary>
     private sealed class InMemoryIdempotencyStore : IIdempotencyStore

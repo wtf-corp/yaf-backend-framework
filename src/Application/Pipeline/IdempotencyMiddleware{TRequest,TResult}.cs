@@ -4,8 +4,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using YAF.Application.Context;
 using YAF.Application.Idempotency;
 using YAF.Application.Telemetry;
@@ -39,7 +37,7 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         : null;
 
     private static readonly string s_classification = IdempotencyStartupCheck.HighestClassification(s_valueType);
-    private static readonly JsonSerializerOptions s_json = CreateJsonOptions();
+    private static readonly JsonSerializerOptions s_json = IdempotencyStartupCheck.Json;
 
     private readonly IExecutionContextAccessor _accessor;
     private readonly IIdempotencyStore? _store;
@@ -134,17 +132,5 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         var value = stored.Value is { } json ? JsonSerializer.Deserialize(json.Span, s_valueType, s_json) : null;
         var success = typeof(TResult).GetMethod(nameof(Result<object>.Success), BindingFlags.Public | BindingFlags.Static, [s_valueType])!;
         return (TResult)success.Invoke(obj: null, [value])!;
-    }
-
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
-            Converters = { new JsonStringEnumConverter() },
-        };
-        options.MakeReadOnly();
-        return options;
     }
 }
