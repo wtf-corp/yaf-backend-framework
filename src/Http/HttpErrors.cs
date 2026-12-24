@@ -52,6 +52,14 @@ public sealed class HttpErrors : IErrorCatalog
     [ErrorCode("core.request.rate_limited")]
     public static readonly ErrorDescriptor RateLimited = Error.RateLimited("Too many requests. Try again later.");
 
+    /// <summary>
+    /// The error of a request that presents a credential from a client address over the limit of refused credentials,
+    /// <see cref="RateLimiting.RateLimitingOptions.FailedCredentials"/>, answered with <c>429</c> and a <c>Retry-After</c> header before the
+    /// credential is checked: code <c>core.authentication.throttled</c>, kind <see cref="ErrorKind.RateLimited"/>.
+    /// </summary>
+    [ErrorCode("core.authentication.throttled")]
+    public static readonly ErrorDescriptor CredentialsThrottled = Error.RateLimited("Too many refused credentials. Try again later.");
+
     private HttpErrors()
     {
     }
