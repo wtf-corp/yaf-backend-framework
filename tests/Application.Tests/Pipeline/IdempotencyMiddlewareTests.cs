@@ -149,6 +149,17 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
     public async Task AClassifiedResultType_FailsTheStart() =>
         await StartFailsAsync(typeof(RegisterAttendeeCommand), withStore: true, $"*{typeof(RegisterAttendeeCommand).FullName}*classified*");
 
+    [Theory]
+    [InlineData(typeof(SubmitReceiptCommand))]
+    [InlineData(typeof(ListAttendeesCommand))]
+    [InlineData(typeof(ConfirmEmailCommand))]
+    public async Task AClassifiedNestedMemberElementOrType_FailsTheStart(Type request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await StartFailsAsync(request, withStore: true, $"*{request.FullName}*classified*");
+    }
+
     [Fact]
     public async Task IdempotentWithAStore_Starts()
     {
@@ -219,6 +230,20 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
     private abstract record RegisterAttendeeCommand(string Email) : ICommand<Result<RegisteredAttendee>>;
 
     private abstract record RegisteredAttendee(Guid Id, [property: PersonalData(PersonalDataCategory.Contact)] string Email);
+
+    [Idempotent]
+    private abstract record SubmitReceiptCommand : ICommand<Result<Receipt>>;
+
+    [Idempotent]
+    private abstract record ListAttendeesCommand : ICommand<Result<IReadOnlyList<RegisteredAttendee>>>;
+
+    [Idempotent]
+    private abstract record ConfirmEmailCommand : ICommand<Result<ContactEmail>>;
+
+    private abstract record Receipt(Guid Id, RegisteredAttendee Attendee);
+
+    [PersonalData(PersonalDataCategory.Contact)]
+    private abstract record ContactEmail(string Value);
 
     /// <summary>The rows by tenant and key; a key in <see cref="Held"/> is held by another transaction.</summary>
     private sealed class InMemoryIdempotencyStore : IIdempotencyStore

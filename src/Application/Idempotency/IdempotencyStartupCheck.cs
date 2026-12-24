@@ -55,11 +55,33 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
         .Select(result => result.GetGenericArguments()[0])
         .FirstOrDefault();
 
-    // The highest rank in s_order of the classifications on the public properties and constructor parameters (a positional record's).
-    private static int Rank(Type type) => type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-        .SelectMany(property => property.GetCustomAttributes<DataClassificationAttribute>())
-        .Concat(type.GetConstructors().SelectMany(constructor => constructor.GetParameters())
-            .SelectMany(parameter => parameter.GetCustomAttributes<DataClassificationAttribute>()))
+    // The highest rank in s_order in the graph the serializer writes: the type's own classification, its generic arguments, element and base
+    // types, and its properties, fields and constructor parameters (a positional record's) with their types, each type read once.
+    private static int Rank(Type type) => Rank(type, []);
+
+    private static int Rank(Type type, HashSet<Type> visited)
+    {
+        if (!visited.Add(type))
+        {
+            return 0;
+        }
+
+        const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        var isFramework = type.Namespace is { } name && (name == "System" || name.StartsWith("System.", StringComparison.Ordinal));
+        var members = isFramework ? [] : type.GetProperties(Instance).Select(property => ((ICustomAttributeProvider)property, property.PropertyType))
+            .Concat(type.GetFields(Instance).Select(field => ((ICustomAttributeProvider)field, field.FieldType)))
+            .Concat(type.GetConstructors(Instance).SelectMany(constructor => constructor.GetParameters())
+                .Select(parameter => ((ICustomAttributeProvider)parameter, parameter.ParameterType)))
+            .ToList();
+        var parts = type.GetGenericArguments().Append(type.GetElementType()).Append(isFramework ? null : type.BaseType).OfType<Type>();
+        return members.Select(member => Math.Max(OwnRank(member.Item1), Rank(member.Item2, visited)))
+            .Concat(parts.Select(part => Rank(part, visited)))
+            .Append(OwnRank(type))
+            .Max();
+    }
+
+    private static int OwnRank(ICustomAttributeProvider member) => member.GetCustomAttributes(typeof(DataClassificationAttribute), inherit: true)
+        .Cast<DataClassificationAttribute>()
         .Where(attribute => attribute.Classification.TaxonomyName == YafTaxonomy.Name)
         .Select(attribute => Array.IndexOf(s_order, attribute.Classification.Value))
         .DefaultIfEmpty(0)

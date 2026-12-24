@@ -231,7 +231,7 @@ dotnet_diagnostic.YAF4004.severity = none
 dotnet_diagnostic.YAF4004.severity = none
 
 [tests/Application.Tests/Pipeline/KeyedExecutionContext.cs]
-# Execution context rule: the test needs a context that carries an idempotency key, which FakeExecutionContext cannot give (04 §7). For this file only, as declared under ADR-0034; the rule stays an error everywhere else. Plan 0038 T8 (specs/0038-m9-http-breadth/plan.md), owner's decision on #2130, 2026-12-23.
+# Execution context rule: the test needs a context that carries an idempotency key, which FakeExecutionContext cannot give (04 §7). For this file only, by the owner's decision on #2130 (2026-12-23, confirmed under hard rule 1); the rule stays an error everywhere else. Plan 0038 T8 (specs/0038-m9-http-breadth/plan.md).
 dotnet_diagnostic.YAF4004.severity = none
 
 [**/Migrations/*.cs]
