@@ -29,7 +29,8 @@ public sealed class DefaultPipelineTests
             new PipelineStep(typeof(InputGuardMiddleware<,>), PipelineScope.Commands),
             new PipelineStep(typeof(ValidationMiddleware<,>), PipelineScope.All),
             new PipelineStep(typeof(UnitOfWorkMiddleware<,>), PipelineScope.Commands),
-            new PipelineStep(typeof(QueryTransactionMiddleware<,>), PipelineScope.Queries));
+            new PipelineStep(typeof(QueryTransactionMiddleware<,>), PipelineScope.Queries),
+            new PipelineStep(typeof(IdempotencyMiddleware<,>), PipelineScope.Commands));
     }
 
     [Fact]
