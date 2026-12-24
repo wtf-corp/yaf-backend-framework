@@ -14,7 +14,7 @@ internal sealed class CountSessionsAcrossTenantsEndpoint : IEndpoint
         routes.MapYafGet<CountSessionsAcrossTenantsQuery>("/api/v1/sessions/count-across-tenants", HandleAsync).WithName("CountSessionsAcrossTenants");
 
     /// <summary>Counts the sessions of every tenant. Answers <c>200 OK</c> with the count, or a <c>403</c> problem document.</summary>
-    private static async Task<Results<Ok<CountSessionsAcrossTenantsResponse>, ProblemHttpResult>> HandleAsync(
+    private static async Task<Results<Ok<CountSessionsAcrossTenantsResponse>, StatusCodeHttpResult, ProblemHttpResult>> HandleAsync(
         IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct)
         => (await dispatcher.SendAsync(new CountSessionsAcrossTenantsQuery(), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }

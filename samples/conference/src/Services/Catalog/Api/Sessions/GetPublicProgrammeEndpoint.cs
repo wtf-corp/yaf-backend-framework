@@ -23,7 +23,7 @@ internal sealed class GetPublicProgrammeEndpoint : IEndpoint
     /// Reads one page of the published sessions, from <paramref name="offset"/> on and at most <paramref name="limit"/> of them. Answers
     /// <c>200 OK</c> with the page, or a problem document.
     /// </summary>
-    private static async Task<Results<Ok<GetPublicProgrammeResponse>, ProblemHttpResult>> HandleAsync(
+    private static async Task<Results<Ok<GetPublicProgrammeResponse>, StatusCodeHttpResult, ProblemHttpResult>> HandleAsync(
         IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct, int offset = 0, int limit = DefaultLimit)
         => (await dispatcher.SendAsync(new GetPublicProgrammeQuery(offset, limit), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }

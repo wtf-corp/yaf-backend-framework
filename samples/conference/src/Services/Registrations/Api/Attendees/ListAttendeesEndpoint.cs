@@ -19,7 +19,7 @@ internal sealed class ListAttendeesEndpoint : IEndpoint
     /// Reads one page of the attendees, from <paramref name="offset"/> on and at most <paramref name="limit"/> of them. Answers
     /// <c>200 OK</c> with the page, or a problem document.
     /// </summary>
-    private static async Task<Results<Ok<ListAttendeesResponse>, ProblemHttpResult>> HandleAsync(
+    private static async Task<Results<Ok<ListAttendeesResponse>, StatusCodeHttpResult, ProblemHttpResult>> HandleAsync(
         IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct, int offset = 0, int limit = DefaultLimit)
         => (await dispatcher.SendAsync(new ListAttendeesQuery(offset, limit), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }

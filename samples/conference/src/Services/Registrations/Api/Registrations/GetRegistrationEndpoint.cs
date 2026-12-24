@@ -17,7 +17,7 @@ internal sealed class GetRegistrationEndpoint : IEndpoint
     /// Reads the registration with the id, a bare guid string. Answers <c>200 OK</c> with its ids, status and reason, or a <c>404</c> problem
     /// document.
     /// </summary>
-    private static async Task<Results<Ok<GetRegistrationResponse>, ProblemHttpResult>> HandleAsync(
+    private static async Task<Results<Ok<GetRegistrationResponse>, StatusCodeHttpResult, ProblemHttpResult>> HandleAsync(
         RegistrationId id, IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct)
         => (await dispatcher.SendAsync(new GetRegistrationQuery(id), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }
