@@ -25,6 +25,9 @@ public static class KeyPurposes
     /// <summary><c>audit</c>: the signatures of audit checkpoints (<c>05</c> §7).</summary>
     public const string Audit = "audit";
 
+    /// <summary><c>idempotency</c>: stored results of idempotent commands whose type has a classified member (<c>04</c> §6).</summary>
+    public const string Idempotency = "idempotency";
+
     /// <summary>Every purpose, in the order of <c>09</c> §6. A purpose not in this list is refused.</summary>
-    public static IReadOnlyList<string> All { get; } = [Encryption, Lookup, Redaction, ApiKeyPepper, Messaging, Audit];
+    public static IReadOnlyList<string> All { get; } = [Encryption, Lookup, Redaction, ApiKeyPepper, Messaging, Audit, Idempotency];
 }

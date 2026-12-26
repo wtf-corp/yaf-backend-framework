@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Configuration;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
+using YAF.Application.Security.Protection;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
@@ -18,8 +19,10 @@ namespace YAF.Application.Idempotency;
 /// <summary>
 /// Refuses to start when a declared request marked <see cref="IdempotentAttribute"/> has no <see cref="IIdempotencyStore"/> registered, is
 /// also marked <see cref="NoTransactionAttribute"/>, or has a result whose stored form cannot be judged or kept (<c>04</c> §6): content
-/// classified personal, sensitive personal or secret, which is stored only once it can be encrypted; content written by its runtime type or by
-/// a custom converter; or a member that cannot be read back. Reports every such request together.
+/// classified personal, sensitive personal or secret while no <see cref="IKeyRing"/> is registered, as such a result is stored encrypted under
+/// the ring of purpose <c>idempotency</c> (<c>09</c> §6), which <see cref="YafApplicationBuilder"/> records with <c>AddYafKeyPurpose</c> so
+/// that the key ring's own check requires its key; content written by its runtime type or by a custom converter; or a member that cannot be
+/// read back. Reports every such request together.
 /// </summary>
 internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrations, IServiceProviderIsService services) : IStartupCheck
 {
@@ -34,6 +37,14 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
 
     /// <summary>The highest classification in the stored form of <paramref name="valueType"/>, such as <c>Public</c>; <c>Public</c> for no value.</summary>
     internal static string HighestClassification(Type? valueType) => s_order[valueType is null ? 0 : Read(valueType).Rank];
+
+    /// <summary>Whether a result of <paramref name="classification"/> is stored encrypted: personal, sensitive personal or secret.</summary>
+    internal static bool IsProtected(string classification) =>
+        Array.IndexOf(s_order, classification) >= Array.IndexOf(s_order, YafTaxonomy.Personal.Value);
+
+    /// <summary>Whether <paramref name="request"/> is <see cref="IdempotentAttribute"/> and its result is stored encrypted.</summary>
+    internal static bool NeedsProtection(Type request) =>
+        request.IsDefined(typeof(IdempotentAttribute), inherit: false) && ValueType(request) is { } value && IsProtected(HighestClassification(value));
 
     public ValueTask<StartupCheckResult> RunAsync(CancellationToken ct)
     {
@@ -51,6 +62,7 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
         problems.AddRange(idempotent.Where(request => request.IsDefined(typeof(NoTransactionAttribute), inherit: false))
             .Select(request => $"Request {request.FullName} is both [Idempotent] and [NoTransaction]: the key is claimed and the result stored in "
                 + "the command's transaction. Remove one of the two markers."));
+        var hasKeyRing = services.IsService(typeof(IKeyRing));
         foreach (var request in idempotent)
         {
             if (ValueType(request) is not { } value)
@@ -59,10 +71,11 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
             }
 
             var (rank, undeclared, lost) = Read(value);
-            if (rank >= Array.IndexOf(s_order, YafTaxonomy.Personal.Value))
+            if (IsProtected(s_order[rank]) && !hasKeyRing)
             {
                 problems.Add($"Request {request.FullName} is [Idempotent] and its result holds content classified personal, sensitive personal "
-                    + "or secret, which the idempotency store cannot keep yet. Leave such content out of the result.");
+                    + $"or secret, so the result is stored encrypted under the key ring of purpose {KeyPurposes.Idempotency} and no "
+                    + $"{nameof(IKeyRing)} is registered; call AddYafEncryption() in this host.");
             }
 
             if (undeclared.Count > 0)

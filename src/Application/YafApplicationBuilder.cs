@@ -4,9 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YAF.Application.Authorization;
 using YAF.Application.Configuration;
+using YAF.Application.Idempotency;
 using YAF.Application.Pipeline;
 using YAF.Application.Registration;
 using YAF.Application.Scheduling;
+using YAF.Application.Security.Protection;
 
 namespace YAF.Application;
 
@@ -139,6 +141,13 @@ public sealed class YafApplicationBuilder
     {
         registry.Register(_services);
         _registrations.Add(registry);
+
+        // A classified result of an idempotent command is stored under the ring of purpose idempotency (04 §6; 09 §6; plan 0038, Q4).
+        if (registry.DeclaredRequests.Any(IdempotencyStartupCheck.NeedsProtection))
+        {
+            _services.AddYafKeyPurpose(KeyPurposes.Idempotency);
+        }
+
         return this;
     }
 

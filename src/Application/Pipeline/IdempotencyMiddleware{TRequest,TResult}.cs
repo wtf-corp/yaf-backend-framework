@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using YAF.Application.Context;
 using YAF.Application.Idempotency;
+using YAF.Application.Security.Protection;
 using YAF.Application.Telemetry;
+using YAF.Core.Ids;
 using YAF.Core.Results;
 
 namespace YAF.Application.Pipeline;
@@ -21,7 +23,9 @@ namespace YAF.Application.Pipeline;
 /// <see cref="IdempotencyErrors.TenantRequired"/>, a key held by another transaction with <see cref="IdempotencyErrors.InProgress"/>, a key
 /// stored for another request name or payload hash with <see cref="IdempotencyErrors.KeyReused"/> (<c>yaf.idempotency.conflicts</c>); a
 /// replay counts in <c>yaf.idempotency.replayed</c>. The payload hash is the SHA-256 of the actor's kind and id and the request as JSON
-/// (camelCase, enums as strings). A failure is not stored: the unit of work rolls it back.
+/// (camelCase, enums as strings). A failure is not stored: the unit of work rolls it back. A result type with a member classified personal,
+/// sensitive personal or secret is stored encrypted under the key ring of purpose <c>idempotency</c>, bound to the tenant id and the key, and
+/// opened on replay (<c>04</c> §6; <c>09</c> §6).
 /// </remarks>
 internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
     where TRequest : IRequest<TResult>
@@ -37,10 +41,12 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         : null;
 
     private static readonly string s_classification = IdempotencyStartupCheck.HighestClassification(s_valueType);
+    private static readonly bool s_protected = IdempotencyStartupCheck.IsProtected(s_classification);
     private static readonly JsonSerializerOptions s_json = IdempotencyStartupCheck.Json;
 
     private readonly IExecutionContextAccessor _accessor;
     private readonly IIdempotencyStore? _store;
+    private readonly IKeyRing? _keyRing;
     private readonly Meter _meter;
     private readonly Counter<long> _replayed;
     private readonly Counter<long> _conflicts;
@@ -49,12 +55,15 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
     /// <param name="accessor">The execution context, for the key, the tenant and the actor.</param>
     /// <param name="meterFactory">The factory of meter <c>YAF.Application</c>.</param>
     /// <param name="store">The store of the keys; a host without an idempotent command needs none.</param>
-    public IdempotencyMiddleware(IExecutionContextAccessor accessor, IMeterFactory meterFactory, IIdempotencyStore? store = null)
+    /// <param name="keyRing">The key ring, which encrypts a classified result under purpose <c>idempotency</c>; a host whose idempotent
+    /// commands have no classified result needs none.</param>
+    public IdempotencyMiddleware(IExecutionContextAccessor accessor, IMeterFactory meterFactory, IIdempotencyStore? store = null, IKeyRing? keyRing = null)
     {
         ArgumentNullException.ThrowIfNull(accessor);
         ArgumentNullException.ThrowIfNull(meterFactory);
         _accessor = accessor;
         _store = store;
+        _keyRing = keyRing;
         _meter = TelemetryMiddleware.CreateMeter(meterFactory);
         _replayed = _meter.CreateCounter<long>(TelemetryCatalog.IdempotencyReplayedMetric, description: "Results of idempotent commands replayed.");
         _conflicts = _meter.CreateCounter<long>(TelemetryCatalog.IdempotencyConflictsMetric, description: "Idempotency keys refused as reused.");
@@ -95,13 +104,13 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         if (claim.Stored is { } stored)
         {
             _replayed.Add(1, s_nameTag);
-            return Replay(stored);
+            return Replay(stored, tenant, key);
         }
 
         var result = await next(ct).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            await store.StoreAsync(tenant, key, s_requestName, hash, Store(result), ct).ConfigureAwait(false);
+            await store.StoreAsync(tenant, key, s_requestName, hash, Store(result, tenant, key), ct).ConfigureAwait(false);
         }
 
         return result;
@@ -116,21 +125,49 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         return hash.GetHashAndReset();
     }
 
-    private static StoredIdempotencyResult Store(TResult result)
+    // The tenant id, 16 bytes big-endian, and the key as UTF-8: a row copied to another tenant or key does not open.
+    private static byte[] AssociatedData(TenantId tenant, string key)
     {
-        var value = s_valueType is null ? null : typeof(TResult).GetProperty(nameof(Result<object>.Value))!.GetValue(result);
-        return new(s_valueType is null ? null : JsonSerializer.SerializeToUtf8Bytes(value, s_valueType, s_json), s_classification, protectedKeyId: null);
+        var data = new byte[16 + Encoding.UTF8.GetByteCount(key)];
+        tenant.Value.TryWriteBytes(data.AsSpan(0, 16), bigEndian: true, out _);
+        Encoding.UTF8.GetBytes(key, data.AsSpan(16));
+        return data;
     }
 
-    private static TResult Replay(StoredIdempotencyResult stored)
+    private StoredIdempotencyResult Store(TResult result, TenantId tenant, string key)
+    {
+        if (s_valueType is null)
+        {
+            return new(value: null, s_classification, protectedKeyId: null);
+        }
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(typeof(TResult).GetProperty(nameof(Result<object>.Value))!.GetValue(result), s_valueType, s_json);
+        if (!s_protected)
+        {
+            return new(json, s_classification, protectedKeyId: null);
+        }
+
+        var ring = Ring();
+        var keyId = ring.CurrentKeyId(KeyPurposes.Idempotency);
+        return new(Encoding.UTF8.GetBytes(ring.Protect(KeyPurposes.Idempotency, json, AssociatedData(tenant, key))), s_classification, keyId);
+    }
+
+    private TResult Replay(StoredIdempotencyResult stored, TenantId tenant, string key)
     {
         if (s_valueType is null)
         {
             return (TResult)(object)Result.Success();
         }
 
-        var value = stored.Value is { } json ? JsonSerializer.Deserialize(json.Span, s_valueType, s_json) : null;
+        var json = stored is { Value: { } ciphertext, ProtectedKeyId: not null }
+            ? Ring().Unprotect(KeyPurposes.Idempotency, Encoding.UTF8.GetString(ciphertext.Span), AssociatedData(tenant, key))
+            : stored.Value;
+        var value = json is { } bytes ? JsonSerializer.Deserialize(bytes.Span, s_valueType, s_json) : null;
         var success = typeof(TResult).GetMethod(nameof(Result<object>.Success), BindingFlags.Public | BindingFlags.Static, [s_valueType])!;
         return (TResult)success.Invoke(obj: null, [value])!;
     }
+
+    private IKeyRing Ring() => _keyRing ?? throw new InvalidOperationException(
+        $"The result of request {typeof(TRequest).FullName} has classified members, so it is stored encrypted under the key ring of purpose "
+        + $"{KeyPurposes.Idempotency}: call AddYafEncryption().");
 }

@@ -36,7 +36,9 @@ public static class YafApplicationServiceCollectionExtensions
     /// <c>AddYafJobs</c>), when two errors of the catalogue share a code, when a declared request has a
     /// <see cref="MarkupAttribute"/> member, as no markup sanitizer exists yet, and when a declared request is marked
     /// <see cref="IdempotentAttribute"/> and no <see cref="IIdempotencyStore"/> is registered (call <c>AddYafIdempotency</c>), is also marked
-    /// <see cref="NoTransactionAttribute"/>, or has a result type with a member classified personal, sensitive personal or secret. It registers the runner that, before any hosted service starts,
+    /// <see cref="NoTransactionAttribute"/>, or has a result type with a member classified personal, sensitive personal or secret while no
+    /// <c>IKeyRing</c> is registered (call <c>AddYafEncryption</c>): such a result is stored encrypted, and the key ring of purpose
+    /// <c>idempotency</c> is required at start. It registers the runner that, before any hosted service starts,
     /// validates the options registered through <c>AddYafOptions</c> and runs every <see cref="IStartupCheck"/>, reporting all failures together.
     /// Calling it again adds to the same configuration and registers nothing twice.
     /// </summary>
