@@ -9,6 +9,7 @@ using YAF.Core.Ids;
 using YAF.Core.Results;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Outbox;
+using YAF.Persistence.EfCore.Idempotency;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Testing;
@@ -44,6 +45,7 @@ internal sealed class OutboxHost : IAsyncDisposable
             provider.GetRequiredService<Request>().Context ?? entryPoints);
         TestKeys.AddTo(builder);
         builder.AddYafPostgres<CourseContext>("courses");
+        builder.Services.AddYafIdempotency<CourseContext>();
         builder.AddYafMessaging(messaging => messaging
             .UseOutbox<CourseContext>()
             .PublishEventsFrom(typeof(CourseAnnouncedV1).Assembly)
