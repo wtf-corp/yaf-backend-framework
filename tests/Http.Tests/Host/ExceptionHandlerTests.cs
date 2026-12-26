@@ -71,7 +71,9 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
                 ("core.request.rate_limited", ErrorKind.RateLimited),
                 ("core.authentication.throttled", ErrorKind.RateLimited),
                 ("core.request.if_match_required", ErrorKind.PreconditionFailed),
-                ("core.idempotency.malformed_key", ErrorKind.Validation));
+                ("core.idempotency.malformed_key", ErrorKind.Validation),
+                ("core.request.unknown_query_parameter", ErrorKind.Validation),
+                ("core.request.unknown_sort_field", ErrorKind.Validation));
     }
 
     [Fact]

@@ -4,7 +4,8 @@ namespace YAF.Http;
 
 /// <summary>
 /// The errors that <c>YAF.Http</c> itself reports: for a request its endpoint did not answer because an exception escaped it, and for a
-/// request whose tenant or token is refused, that is over a rate limit, that lacks a required <c>If-Match</c> or whose idempotency key is malformed, before it reaches the endpoint.
+/// request whose tenant or token is refused, that is over a rate limit, that lacks a required <c>If-Match</c>, whose idempotency key is malformed or whose list query names what the list does not accept, before
+/// it reaches the endpoint.
 /// </summary>
 public sealed class HttpErrors : IErrorCatalog
 {
@@ -75,6 +76,22 @@ public sealed class HttpErrors : IErrorCatalog
     /// </summary>
     [ErrorCode("core.idempotency.malformed_key")]
     public static readonly ErrorDescriptor MalformedIdempotencyKey = Error.Validation("The idempotency key must be 1 to 128 visible ASCII characters.");
+
+    /// <summary>
+    /// The error of a request to a list endpoint declared with <see cref="Collections.ListQueryAttribute"/> whose query holds a name other
+    /// than <c>limit</c>, <c>after</c>, <c>sort</c> and the declared filters, answered before binding: code
+    /// <c>core.request.unknown_query_parameter</c>, kind <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.request.unknown_query_parameter")]
+    public static readonly ErrorDescriptor UnknownQueryParameter = Error.Validation("The query holds a parameter the list does not accept.");
+
+    /// <summary>
+    /// The error of a request to a list endpoint declared with <see cref="Collections.ListQueryAttribute"/> whose <c>sort</c> names a field
+    /// the attribute does not declare, answered before binding: code <c>core.request.unknown_sort_field</c>, kind
+    /// <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.request.unknown_sort_field")]
+    public static readonly ErrorDescriptor UnknownSortField = Error.Validation("The list cannot be sorted by a field the query names.");
 
     private HttpErrors()
     {

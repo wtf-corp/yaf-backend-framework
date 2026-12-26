@@ -72,7 +72,8 @@ public sealed class UseYafHttpTests
                 "RateLimiter",
                 "Authorization",
                 "IfMatchRequired",
-                "IdempotencyKeyCheck");
+                "IdempotencyKeyCheck",
+                "ListQueryCheck");
         }
     }
 

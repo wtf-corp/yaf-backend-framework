@@ -182,3 +182,17 @@ static readonly YAF.Http.HttpErrors.IfMatchRequired -> YAF.Core.Results.ErrorDes
 ~override YAF.Http.Concurrency.IfMatch.Equals(object obj) -> bool
 ~override YAF.Http.Concurrency.IfMatch.ToString() -> string
 static readonly YAF.Http.HttpErrors.MalformedIdempotencyKey -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Http.HttpErrors.UnknownQueryParameter -> YAF.Core.Results.ErrorDescriptor!
+static readonly YAF.Http.HttpErrors.UnknownSortField -> YAF.Core.Results.ErrorDescriptor!
+YAF.Http.Collections.ListQuery
+YAF.Http.Collections.ListQuery.After.get -> string?
+YAF.Http.Collections.ListQuery.Filters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+YAF.Http.Collections.ListQuery.Limit.get -> int?
+YAF.Http.Collections.ListQuery.Sort.get -> System.Collections.Generic.IReadOnlyList<(string! Field, bool Descending)>!
+static YAF.Http.Collections.ListQuery.BindAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.ValueTask<YAF.Http.Collections.ListQuery?>
+YAF.Http.Collections.ListQueryAttribute
+YAF.Http.Collections.ListQueryAttribute.Filters.get -> string![]!
+YAF.Http.Collections.ListQueryAttribute.Filters.init -> void
+YAF.Http.Collections.ListQueryAttribute.ListQueryAttribute() -> void
+YAF.Http.Collections.ListQueryAttribute.Sort.get -> string![]!
+YAF.Http.Collections.ListQueryAttribute.Sort.init -> void

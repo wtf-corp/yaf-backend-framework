@@ -17,6 +17,7 @@ using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
+using YAF.Http.Collections;
 using YAF.Http.Concurrency;
 using YAF.Http.Cors;
 using YAF.Http.Headers;
@@ -205,7 +206,10 @@ public static class YafHttpExtensions
     /// with a value that is not one quoted strong tag (<see cref="IfMatch"/>) with <see cref="HttpErrors.MalformedRequest"/>. Then a
     /// <c>POST</c> whose <c>Idempotency-Key</c> is not one value of 1 to 128 visible ASCII characters is refused with
     /// <see cref="HttpErrors.MalformedIdempotencyKey"/>. The execution context took the key as sent; only a request marked
-    /// <see cref="YAF.Application.Pipeline.IdempotentAttribute"/> uses it.
+    /// <see cref="YAF.Application.Pipeline.IdempotentAttribute"/> uses it. Last, on an endpoint declared with
+    /// <see cref="ListQueryAttribute"/>, a query name the list does not accept is refused with <see cref="HttpErrors.UnknownQueryParameter"/>,
+    /// a sort field it does not declare with <see cref="HttpErrors.UnknownSortField"/>, and a <c>limit</c> that is not a number with
+    /// <see cref="HttpErrors.MalformedRequest"/>; the endpoint binds the rest as <see cref="ListQuery"/>.
     /// </para>
     /// </remarks>
     /// <example>
@@ -280,6 +284,8 @@ public static class YafHttpExtensions
         record.Add("IfMatchRequired");
         app.UseMiddleware<IdempotencyKeyCheckMiddleware>();
         record.Add("IdempotencyKeyCheck");
+        app.UseMiddleware<ListQueryMiddleware>();
+        record.Add("ListQueryCheck");
         return app;
     }
 
