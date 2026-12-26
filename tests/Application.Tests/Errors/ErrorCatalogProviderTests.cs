@@ -64,6 +64,7 @@ public sealed class ErrorCatalogProviderTests
             new ErrorCatalogEntry(ApplicationErrors.DomainEventDepthExceeded, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.RequestTimeout, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(ApplicationErrors.VersionMismatch, "YAF.Application.Errors.ApplicationErrors"),
+            new ErrorCatalogEntry(ApplicationErrors.InvalidCursor, "YAF.Application.Errors.ApplicationErrors"),
             new ErrorCatalogEntry(YAF.Application.Idempotency.IdempotencyErrors.KeyReused, "YAF.Application.Idempotency.IdempotencyErrors"),
             new ErrorCatalogEntry(YAF.Application.Idempotency.IdempotencyErrors.InProgress, "YAF.Application.Idempotency.IdempotencyErrors"),
             new ErrorCatalogEntry(YAF.Application.Idempotency.IdempotencyErrors.TenantRequired, "YAF.Application.Idempotency.IdempotencyErrors"),

@@ -13,7 +13,8 @@ namespace YAF.Application.Pipeline;
 /// <typeparam name="TResult">The request's result type.</typeparam>
 /// <remarks>
 /// <see cref="ConcurrencyConflictException"/> becomes <see cref="ApplicationErrors.ConcurrencyConflict"/> and
-/// <see cref="DependencyUnavailableException"/> becomes <see cref="ApplicationErrors.DependencyUnavailable"/>, and
+/// <see cref="DependencyUnavailableException"/> becomes <see cref="ApplicationErrors.DependencyUnavailable"/>,
+/// <see cref="InvalidCursorException"/> becomes <see cref="ApplicationErrors.InvalidCursor"/>, and
 /// <see cref="ElevationDeniedException"/> becomes <see cref="AuthorizationErrors.Forbidden"/>.
 /// <see cref="OperationCanceledException"/> and any other exception are rethrown unchanged and not logged: the entry point that finally
 /// handles the exception logs it, once (over HTTP, <c>YafExceptionHandler</c>).
@@ -45,6 +46,10 @@ public sealed class ExceptionBoundaryMiddleware<TRequest, TResult> : IRequestMid
         catch (DependencyUnavailableException)
         {
             return ResultFactory.Failure<TResult>([ApplicationErrors.DependencyUnavailable.ToError()]);
+        }
+        catch (InvalidCursorException)
+        {
+            return ResultFactory.Failure<TResult>([ApplicationErrors.InvalidCursor.ToError()]);
         }
         catch (ElevationDeniedException)
         {

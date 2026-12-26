@@ -883,3 +883,8 @@ YAF.Application.Idempotency.StoredIdempotencyResult.Classification.get -> string
 YAF.Application.Idempotency.StoredIdempotencyResult.ProtectedKeyId.get -> string?
 YAF.Application.Idempotency.StoredIdempotencyResult.StoredIdempotencyResult(System.ReadOnlyMemory<byte>? value, string! classification, string? protectedKeyId) -> void
 YAF.Application.Idempotency.StoredIdempotencyResult.Value.get -> System.ReadOnlyMemory<byte>?
+static readonly YAF.Application.Errors.ApplicationErrors.InvalidCursor -> YAF.Core.Results.ErrorDescriptor!
+YAF.Application.Errors.InvalidCursorException
+YAF.Application.Errors.InvalidCursorException.InvalidCursorException() -> void
+YAF.Application.Errors.InvalidCursorException.InvalidCursorException(string! message) -> void
+YAF.Application.Errors.InvalidCursorException.InvalidCursorException(string! message, System.Exception! innerException) -> void
