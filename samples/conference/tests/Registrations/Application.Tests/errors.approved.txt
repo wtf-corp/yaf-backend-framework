@@ -26,6 +26,7 @@ core.messaging.poison | Failure | The message cannot be handled and was set asid
 core.money.currency_mismatch | Validation | Amounts in {Left} and {Right} cannot be combined.
 core.outbox.not_found | NotFound | The outbox message was not found.
 core.outbox.not_parked | Conflict | The outbox message is not parked.
+core.paging.invalid_cursor | Validation | The cursor does not belong to this list. Start again from the first page.
 core.percentage.out_of_range | Validation | A percentage is between 0 and 100.
 core.period.end_before_start | Validation | A period cannot end before it starts.
 core.request.timeout | Unavailable | The request took too long and was stopped. Try again later.

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using YAF.Application.Errors;
 using YAF.Application.Pipeline;
 using YAF.Application.UnitOfWork;
 using YAF.Core.Results;
@@ -29,6 +30,25 @@ public sealed class ExceptionBoundaryTests
         var error = result.Errors.Should().ContainSingle().Subject;
         error.Code.Should().Be("core.dependency.unavailable");
         error.Kind.Should().Be(ErrorKind.Unavailable);
+    }
+
+    [Fact]
+    public async Task InvalidCursorException_BecomesInvalidCursor()
+    {
+        var result = await InvokeAsync(_ => throw new InvalidCursorException());
+
+        var error = result.Errors.Should().ContainSingle().Subject;
+        error.Code.Should().Be("core.paging.invalid_cursor");
+        error.Kind.Should().Be(ErrorKind.Validation);
+    }
+
+    [Fact]
+    public void InvalidCursorException_Message_CarriesNoCursorText()
+    {
+        var exception = new InvalidCursorException();
+
+        exception.Message.Should().Be("The cursor does not belong to this list.");
+        ApplicationErrors.InvalidCursor.MessageTemplate.Should().NotContain("{");
     }
 
     [Fact]

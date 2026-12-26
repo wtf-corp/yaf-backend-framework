@@ -44,6 +44,13 @@ public sealed class ApplicationErrors : IErrorCatalog
     [ErrorCode("core.concurrency.version_mismatch")]
     public static readonly ErrorDescriptor VersionMismatch = Error.PreconditionFailed("The resource has changed since you read it. Reload it and try again.");
 
+    /// <summary>
+    /// The error of a list request whose cursor is forged or belongs to another list, for example one with another sort
+    /// (<see cref="InvalidCursorException"/>): code <c>core.paging.invalid_cursor</c>, kind <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.paging.invalid_cursor")]
+    public static readonly ErrorDescriptor InvalidCursor = Error.Validation("The cursor does not belong to this list. Start again from the first page.");
+
     private ApplicationErrors()
     {
     }
