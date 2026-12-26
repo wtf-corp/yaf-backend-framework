@@ -13,6 +13,7 @@ using YAF.Application.UnitOfWork;
 using YAF.Core.Ids;
 using YAF.Infrastructure.Messaging;
 using YAF.Persistence.EfCore;
+using YAF.Persistence.EfCore.Idempotency;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.PostgreSql;
 using YAF.Testing;
@@ -54,6 +55,7 @@ internal sealed class InboxHost : IAsyncDisposable
             .AddCapabilities<InboxCapabilities>()
             .UsePipeline(pipeline => pipeline.UseDefaults()));
         builder.AddYafPostgres<CourseContext>("courses");
+        builder.Services.AddYafIdempotency<CourseContext>();
         builder.AddYafMessaging(messaging => messaging
             .UseOutbox<CourseContext>()
             .UseInbox<CourseContext>()

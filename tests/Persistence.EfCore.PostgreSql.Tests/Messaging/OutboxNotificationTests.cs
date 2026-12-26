@@ -18,6 +18,7 @@ using YAF.Core.Results;
 using YAF.Infrastructure.Health;
 using YAF.Infrastructure.Messaging;
 using YAF.Infrastructure.Messaging.Outbox;
+using YAF.Persistence.EfCore.Idempotency;
 using YAF.Persistence.EfCore.Messaging;
 using YAF.Persistence.EfCore.Migrator;
 using YAF.Persistence.EfCore.PostgreSql;
@@ -379,6 +380,7 @@ public sealed class OutboxNotificationTests(YafPostgreSqlFixture postgres) : ICl
         }
 
         builder.AddYafPostgres<CourseContext>("courses");
+        builder.Services.AddYafIdempotency<CourseContext>();
         builder.AddYafMessaging(messaging => messaging
             .UseOutbox<CourseContext>()
             .PublishEventsFrom(typeof(CourseAnnouncedV1).Assembly)
