@@ -387,6 +387,15 @@ YAF.Persistence.EfCore.IYafDbContextServices
 YAF.Persistence.EfCore.IYafDbContextServices.ExecutionContext.get -> YAF.Application.Context.IExecutionContextAccessor!
 YAF.Persistence.EfCore.IYafDbContextServices.TenantScope.get -> YAF.Application.Context.ITenantScope!
 YAF.Persistence.EfCore.IYafDbContextServices.TimeProvider.get -> System.TimeProvider!
+YAF.Persistence.EfCore.Paging.Cursor
+YAF.Persistence.EfCore.Paging.Cursor.After.get -> string?
+YAF.Persistence.EfCore.Paging.Cursor.After.init -> void
+YAF.Persistence.EfCore.Paging.Cursor.Cursor() -> void
+YAF.Persistence.EfCore.Paging.Cursor.Cursor(string? After, int Limit) -> void
+YAF.Persistence.EfCore.Paging.Cursor.Deconstruct(out string? After, out int Limit) -> void
+YAF.Persistence.EfCore.Paging.Cursor.Equals(YAF.Persistence.EfCore.Paging.Cursor other) -> bool
+YAF.Persistence.EfCore.Paging.Cursor.Limit.get -> int
+YAF.Persistence.EfCore.Paging.Cursor.Limit.init -> void
 YAF.Persistence.EfCore.Paging.Page
 YAF.Persistence.EfCore.Paging.Page.Deconstruct(out int Offset, out int Limit) -> void
 YAF.Persistence.EfCore.Paging.Page.Equals(YAF.Persistence.EfCore.Paging.Page other) -> bool
@@ -413,6 +422,9 @@ YAF.Persistence.EfCore.Paging.PagingOptions
 YAF.Persistence.EfCore.Paging.PagingOptions.MaxLimit.get -> int
 YAF.Persistence.EfCore.Paging.PagingOptions.MaxLimit.set -> void
 YAF.Persistence.EfCore.Paging.PagingOptions.PagingOptions() -> void
+YAF.Persistence.EfCore.Paging.SortMap<TRow>
+YAF.Persistence.EfCore.Paging.SortMap<TRow>.Add(string! name, System.Linq.Expressions.Expression<System.Func<TRow, object?>!>! key) -> YAF.Persistence.EfCore.Paging.SortMap<TRow>!
+YAF.Persistence.EfCore.Paging.SortMap<TRow>.SortMap(System.Linq.Expressions.Expression<System.Func<TRow, object?>!>! id) -> void
 YAF.Persistence.EfCore.PersistenceOptions
 YAF.Persistence.EfCore.PersistenceOptions.DisableRowLevelSecurity.get -> bool
 YAF.Persistence.EfCore.PersistenceOptions.DisableRowLevelSecurity.set -> void
@@ -467,6 +479,7 @@ YAF.Persistence.EfCore.YafDbContext.YafDbContext(Microsoft.EntityFrameworkCore.D
 YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions
 YAF.Persistence.EfCore.YafModelBuilderExtensions
 abstract YAF.Persistence.EfCore.AggregateRepository<TAggregate, TId, TData, TMemento>.WithChildren(System.Linq.IQueryable<TData!>! source) -> System.Linq.IQueryable<TData!>!
+override YAF.Persistence.EfCore.Paging.Cursor.GetHashCode() -> int
 override YAF.Persistence.EfCore.Paging.Page.GetHashCode() -> int
 override YAF.Persistence.EfCore.Paging.PagedList<T>.Equals(object? obj) -> bool
 override YAF.Persistence.EfCore.Paging.PagedList<T>.GetHashCode() -> int
@@ -477,6 +490,8 @@ static YAF.Persistence.EfCore.Idempotency.YafIdempotencyPersistenceExtensions.Ad
 static YAF.Persistence.EfCore.Jobs.YafJobsPersistenceExtensions.UseJobs<TContext>(this YAF.Infrastructure.Jobs.YafJobsBuilder! builder) -> YAF.Infrastructure.Jobs.YafJobsBuilder!
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseInbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseOutbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
+static YAF.Persistence.EfCore.Paging.Cursor.operator !=(YAF.Persistence.EfCore.Paging.Cursor left, YAF.Persistence.EfCore.Paging.Cursor right) -> bool
+static YAF.Persistence.EfCore.Paging.Cursor.operator ==(YAF.Persistence.EfCore.Paging.Cursor left, YAF.Persistence.EfCore.Paging.Cursor right) -> bool
 static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
@@ -489,5 +504,7 @@ static YAF.Persistence.EfCore.Specifications.SpecificationTranslator.Translate<T
 static YAF.Persistence.EfCore.Workers.YafLeasePersistenceExtensions.AddYafLeaseLock<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.YafDbContextServiceCollectionExtensions.AddYafDbContext<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static YAF.Persistence.EfCore.YafModelBuilderExtensions.ApplyYafModel(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, YAF.Persistence.EfCore.YafDbContext! context) -> void
+~override YAF.Persistence.EfCore.Paging.Cursor.Equals(object obj) -> bool
+~override YAF.Persistence.EfCore.Paging.Cursor.ToString() -> string
 ~override YAF.Persistence.EfCore.Paging.Page.Equals(object obj) -> bool
 ~override YAF.Persistence.EfCore.Paging.Page.ToString() -> string
