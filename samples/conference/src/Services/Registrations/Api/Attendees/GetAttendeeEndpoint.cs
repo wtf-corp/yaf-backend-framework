@@ -14,7 +14,7 @@ internal sealed class GetAttendeeEndpoint : IEndpoint
         routes.MapYafGet<GetAttendeeQuery>("/api/v1/attendees/{id}", HandleAsync).WithName("GetAttendee");
 
     /// <summary>Reads the attendee with the id. Answers <c>200 OK</c> with the attendee, or a <c>404</c> problem document.</summary>
-    private static async Task<Results<Ok<GetAttendeeResponse>, ProblemHttpResult>> HandleAsync(
+    private static async Task<Results<Ok<GetAttendeeResponse>, StatusCodeHttpResult, ProblemHttpResult>> HandleAsync(
         AttendeeId id, IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct)
         => (await dispatcher.SendAsync(new GetAttendeeQuery(id), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }

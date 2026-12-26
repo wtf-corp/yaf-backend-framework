@@ -14,7 +14,7 @@ internal sealed class GetSessionEndpoint : IEndpoint
     public static void Map(IEndpointRouteBuilder routes) => routes.MapYafGet<GetSessionQuery>("/api/v1/sessions/{id}", HandleAsync).WithName("GetSession");
 
     /// <summary>Reads the session with the id. Answers <c>200 OK</c> with the session, or a <c>404</c> problem document.</summary>
-    private static async Task<Results<Ok<GetSessionResponse>, ProblemHttpResult>> HandleAsync(
+    private static async Task<Results<Ok<GetSessionResponse>, StatusCodeHttpResult, ProblemHttpResult>> HandleAsync(
         SessionId id, IDispatcher dispatcher, HttpContext httpContext, CancellationToken ct)
         => (await dispatcher.SendAsync(new GetSessionQuery(id), ct).ConfigureAwait(false)).ToHttpResult(httpContext);
 }

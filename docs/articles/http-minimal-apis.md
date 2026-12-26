@@ -42,16 +42,16 @@ The analyzers reach an app through the `YAF.Core` package. A project that refere
 
 ## From result to response
 
-A handler returns a `Result` or a `Result<T>`. The extensions of <xref:YAF.Http.MinimalApis.ResultHttpExtensions> turn it into a typed result, so that the API documentation knows both responses an endpoint can give:
+A handler returns a `Result` or a `Result<T>`. The extensions of <xref:YAF.Http.MinimalApis.ResultHttpExtensions> turn it into a typed result, which tells the API documentation of the success response and the problem document:
 
 | Method | Success | Return type |
 |---|---|---|
-| `ToHttpResult()` on `Result<T>` | `200 OK`, the value as the body | `Results<Ok<T>, ProblemHttpResult>` |
+| `ToHttpResult()` on `Result<T>` | `200 OK`, the value as the body; `304 Not Modified` for a matching `If-None-Match` | `Results<Ok<T>, StatusCodeHttpResult, ProblemHttpResult>` |
 | `ToCreatedHttpResult(location)` | `201 Created`, `Location` and the value | `Results<Created<T>, ProblemHttpResult>` |
 | `ToAcceptedHttpResult(location)` | `202 Accepted`, `Location` and the value | `Results<Accepted<T>, ProblemHttpResult>` |
 | `ToHttpResult()` on `Result`, `ToNoContentHttpResult()` | `204 No Content` | `Results<NoContent, ProblemHttpResult>` |
 
-Every method takes the request's `HttpContext`, which a handler binds as a parameter without an attribute. A failure, a `default` result included, becomes the problem document of the <xref:YAF.Http.IProblemDetailsMapper> registered in the request's services. The `location` function gives a `Uri` from the value and is called only on success. The responses are those of <xref:YAF.Http.HttpResultMapper>, which every style uses, so a result answers the same whichever style serves it.
+Every method takes the request's `HttpContext`, which a handler binds as a parameter without an attribute. A failure, a `default` result included, becomes the problem document of the <xref:YAF.Http.IProblemDetailsMapper> registered in the request's services. The `location` function gives a `Uri` from the value and is called only on success. Each method answers through the matching method of <xref:YAF.Http.HttpResultMapper>, which every style uses, so a result gives the same response whichever style serves it. A versioned value, one that implements <xref:YAF.Application.IVersionedResponse>, read with `GET` or `HEAD` carries its version as a strong `ETag`; when `If-None-Match` names that tag or `*`, the answer is `304 Not Modified` with the `ETag` and no body, in both styles. The `304` is a `StatusCodeHttpResult`, which adds no response to the API documentation.
 
 ## Failures
 
