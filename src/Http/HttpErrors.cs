@@ -4,7 +4,7 @@ namespace YAF.Http;
 
 /// <summary>
 /// The errors that <c>YAF.Http</c> itself reports: for a request its endpoint did not answer because an exception escaped it, and for a
-/// request whose tenant or token is refused, that is over a rate limit or that lacks a required <c>If-Match</c>, before it reaches the endpoint.
+/// request whose tenant or token is refused, that is over a rate limit, that lacks a required <c>If-Match</c> or whose idempotency key is malformed, before it reaches the endpoint.
 /// </summary>
 public sealed class HttpErrors : IErrorCatalog
 {
@@ -68,6 +68,13 @@ public sealed class HttpErrors : IErrorCatalog
     /// </summary>
     [ErrorCode("core.request.if_match_required")]
     public static readonly ErrorDescriptor IfMatchRequired = Error.PreconditionFailed("The request must send the version it read in If-Match.");
+
+    /// <summary>
+    /// The error of a <c>POST</c> whose <c>Idempotency-Key</c> header is not one value of 1 to 128 visible ASCII characters, answered after
+    /// authorization and before binding: code <c>core.idempotency.malformed_key</c>, kind <see cref="ErrorKind.Validation"/>.
+    /// </summary>
+    [ErrorCode("core.idempotency.malformed_key")]
+    public static readonly ErrorDescriptor MalformedIdempotencyKey = Error.Validation("The idempotency key must be 1 to 128 visible ASCII characters.");
 
     private HttpErrors()
     {

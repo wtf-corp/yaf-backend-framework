@@ -20,6 +20,7 @@ using YAF.Http.Authorization;
 using YAF.Http.Concurrency;
 using YAF.Http.Cors;
 using YAF.Http.Headers;
+using YAF.Http.Idempotency;
 using YAF.Http.Json;
 using YAF.Http.Limits;
 using YAF.Http.Logging;
@@ -201,7 +202,10 @@ public static class YafHttpExtensions
     /// <c>PATCH</c> or <c>DELETE</c> of an endpoint that dispatches a request marked
     /// <see cref="YAF.Application.Pipeline.RequiresIfMatchAttribute"/>, or of any endpoint that dispatches a request when
     /// <see cref="HttpOptions.RequireIfMatch"/> is on, is refused without <c>If-Match</c> with <see cref="HttpErrors.IfMatchRequired"/>, and
-    /// with a value that is not one quoted strong tag (<see cref="IfMatch"/>) with <see cref="HttpErrors.MalformedRequest"/>.
+    /// with a value that is not one quoted strong tag (<see cref="IfMatch"/>) with <see cref="HttpErrors.MalformedRequest"/>. Then a
+    /// <c>POST</c> whose <c>Idempotency-Key</c> is not one value of 1 to 128 visible ASCII characters is refused with
+    /// <see cref="HttpErrors.MalformedIdempotencyKey"/>. The execution context took the key as sent; only a request marked
+    /// <see cref="YAF.Application.Pipeline.IdempotentAttribute"/> uses it.
     /// </para>
     /// </remarks>
     /// <example>
@@ -274,6 +278,8 @@ public static class YafHttpExtensions
         record.Add("Authorization");
         app.UseMiddleware<IfMatchRequiredMiddleware>();
         record.Add("IfMatchRequired");
+        app.UseMiddleware<IdempotencyKeyCheckMiddleware>();
+        record.Add("IdempotencyKeyCheck");
         return app;
     }
 

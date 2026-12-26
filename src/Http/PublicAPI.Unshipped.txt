@@ -181,3 +181,4 @@ static YAF.Http.Concurrency.IfMatch.TryParse(string? value, out YAF.Http.Concurr
 static readonly YAF.Http.HttpErrors.IfMatchRequired -> YAF.Core.Results.ErrorDescriptor!
 ~override YAF.Http.Concurrency.IfMatch.Equals(object obj) -> bool
 ~override YAF.Http.Concurrency.IfMatch.ToString() -> string
+static readonly YAF.Http.HttpErrors.MalformedIdempotencyKey -> YAF.Core.Results.ErrorDescriptor!

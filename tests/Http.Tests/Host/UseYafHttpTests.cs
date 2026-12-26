@@ -71,7 +71,8 @@ public sealed class UseYafHttpTests
                 "ExecutionContext",
                 "RateLimiter",
                 "Authorization",
-                "IfMatchRequired");
+                "IfMatchRequired",
+                "IdempotencyKeyCheck");
         }
     }
 

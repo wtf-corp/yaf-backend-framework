@@ -11,6 +11,7 @@ using YAF.Application.Context;
 using YAF.Core.Ids;
 using YAF.Http;
 using YAF.Http.Authentication;
+using YAF.Http.Authorization;
 
 namespace Http.Tests.Authentication;
 
@@ -88,6 +89,43 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
         context.Acr.Should().Be("urn:example:loa:2");
     }
 
+    [Fact]
+    public async Task APostWithAnIdempotencyKey_PutsItInTheContext()
+    {
+        await StartAsync();
+
+        var context = await SendAsync(_issuer.CreateToken(), s_tenant, HttpMethod.Post, "order-0001");
+
+        context.IdempotencyKey.Should().Be("order-0001");
+    }
+
+    [Fact]
+    public async Task AGetWithTheHeader_IgnoresIt()
+    {
+        await StartAsync();
+
+        var context = await SendAsync(_issuer.CreateToken(), s_tenant, HttpMethod.Get, "order-0001");
+
+        context.IdempotencyKey.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AMalformedKey_IsTakenAsSent()
+    {
+        // The check runs after authorization (08 §1, deviation 5): authorization sees the key in the context, then the check refuses it.
+        await StartAsync();
+        var key = new string('k', 129);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("/permitted", UriKind.Relative));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _issuer.CreateToken());
+        request.Headers.Add("X-Tenant-Id", s_tenant.ToString());
+        request.Headers.Add("Idempotency-Key", key);
+
+        using var response = await _host!.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        _host.Services.GetRequiredService<SeenKey>().Value.Should().Be(key);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_host is not null)
@@ -104,9 +142,14 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
         await _host.StartAsync().ConfigureAwait(false);
     }
 
-    private async Task<ContextView> SendAsync(string? token, TenantId? tenant)
+    private async Task<ContextView> SendAsync(string? token, TenantId? tenant, HttpMethod? method = null, string? idempotencyKey = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/context", UriKind.Relative));
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Get, new Uri("/context", UriKind.Relative));
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
         if (token is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -135,12 +178,20 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
     }
 
     private static void AddServices(IServiceCollection services) => services
-        .AddSingleton<IPermissionEvaluator>(new GrantedTenant())
+        .AddSingleton(new SeenKey())
+        .AddScoped<IPermissionEvaluator>(static provider =>
+            new GrantedTenant(provider.GetRequiredService<IExecutionContextAccessor>(), provider.GetRequiredService<SeenKey>()))
         .AddYafApplication(static _ => { });
 
-    // Answers with the request's execution context.
-    // Anonymous: these tests check the context, not authorization, which would refuse an endpoint that declares nothing (08 §2).
-    private static void Map(WebApplication app) => app.MapGet("/context", static (IExecutionContextAccessor accessor) =>
+    // "/context" answers with the request's execution context. Anonymous: these tests check the context, not authorization, which would
+    // refuse an endpoint that declares nothing (08 §2). "/permitted" lets GrantedTenant see the context during authorization.
+    private static void Map(WebApplication app)
+    {
+        app.MapPost("/permitted", static () => "permitted").RequirePermission("orders", "submit");
+        MapContext(app);
+    }
+
+    private static void MapContext(WebApplication app) => app.MapMethods("/context", ["GET", "POST"], static (IExecutionContextAccessor accessor) =>
     {
         var context = accessor.Current;
         var actor = context.Actor;
@@ -152,16 +203,35 @@ public sealed class ExecutionContextMiddlewareTests : IAsyncDisposable
             context.CorrelationId.Value,
             context.Origin,
             actor.AuthenticationMethods,
-            actor.AuthenticationContext);
+            actor.AuthenticationContext,
+            context.IdempotencyKey);
     }).AllowAnonymous();
 
     private sealed record ContextView(
-        string? Kind, Guid? UserId, Guid? Tenant, bool HasInitiator, Guid CorrelationId, string? Origin, IReadOnlyList<string> Amr, string? Acr);
+        string? Kind,
+        Guid? UserId,
+        Guid? Tenant,
+        bool HasInitiator,
+        Guid CorrelationId,
+        string? Origin,
+        IReadOnlyList<string> Amr,
+        string? Acr,
+        string? IdempotencyKey);
 
-    private sealed class GrantedTenant : IPermissionEvaluator
+    // The idempotency key of the context GrantedTenant was last asked in.
+    private sealed class SeenKey
     {
-        public ValueTask<bool> HoldsAsync(Principal principal, TenantId tenant, string feature, string permission, CancellationToken ct) =>
-            ValueTask.FromResult(tenant == s_tenant);
+        public string? Value { get; set; }
+    }
+
+    // Grants every permission in s_tenant, and records the idempotency key of the context it was asked in.
+    private sealed class GrantedTenant(IExecutionContextAccessor accessor, SeenKey seen) : IPermissionEvaluator
+    {
+        public ValueTask<bool> HoldsAsync(Principal principal, TenantId tenant, string feature, string permission, CancellationToken ct)
+        {
+            seen.Value = accessor.Current.IdempotencyKey;
+            return ValueTask.FromResult(tenant == s_tenant);
+        }
 
         public ValueTask<bool> HasAnyAsync(Principal principal, TenantId tenant, CancellationToken ct) => ValueTask.FromResult(tenant == s_tenant);
     }
