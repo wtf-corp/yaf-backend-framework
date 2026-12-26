@@ -70,7 +70,8 @@ public sealed class ExceptionHandlerTests : IAsyncLifetime
                 ("core.authentication.invalid_token", ErrorKind.Unauthenticated),
                 ("core.request.rate_limited", ErrorKind.RateLimited),
                 ("core.authentication.throttled", ErrorKind.RateLimited),
-                ("core.request.if_match_required", ErrorKind.PreconditionFailed));
+                ("core.request.if_match_required", ErrorKind.PreconditionFailed),
+                ("core.idempotency.malformed_key", ErrorKind.Validation));
     }
 
     [Fact]

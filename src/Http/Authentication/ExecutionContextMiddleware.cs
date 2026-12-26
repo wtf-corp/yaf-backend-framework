@@ -16,7 +16,8 @@ namespace YAF.Http.Authentication;
 /// actor is the caller that <see cref="PrincipalFactory"/> makes of the authenticated user (anonymous, a user with its <c>amr</c> and
 /// <c>acr</c>, or a service), the tenant is the one <see cref="TenantResolution"/> finds, there is no initiator, the correlation id is the
 /// one in the W3C <c>baggage</c> entry <c>yaf.correlation_id</c> when that is a valid id and a new one otherwise (<c>12</c> §1), and the
-/// origin is <c>http</c>. A token without a subject is answered with <see cref="AuthorizationErrors.Unauthenticated"/>, and a tenant that
+/// origin is <c>http</c>. The idempotency key is the <c>Idempotency-Key</c> header of a <c>POST</c>, taken as sent: its format is checked after
+/// authorization (<c>08</c> §1, deviation 5), and an empty header gives no key. A token without a subject is answered with <see cref="AuthorizationErrors.Unauthenticated"/>, and a tenant that
 /// is refused with the error of the refusal; the request then goes no further.
 /// </summary>
 /// <remarks>One instance per scope. The context ends when the rest of the pipeline has run.</remarks>
@@ -30,6 +31,8 @@ internal sealed class ExecutionContextMiddleware(
     private const string BaggageHeader = "baggage";
 
     private const string CorrelationKey = "yaf.correlation_id";
+
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
 
     // Parses the header as W3C baggage, whatever propagator the app has set as the current one.
     private static readonly DistributedContextPropagator s_baggage = DistributedContextPropagator.CreateW3CPropagator();
@@ -75,10 +78,26 @@ internal sealed class ExecutionContextMiddleware(
             return;
         }
 
-        using (scopes.Begin(new ExecutionContextSeed(tenant.Value, actor, Initiator: null, CorrelationFrom(context.Request), Origin)))
+        var seed = new ExecutionContextSeed(tenant.Value, actor, Initiator: null, CorrelationFrom(context.Request), Origin)
+        {
+            IdempotencyKey = IdempotencyKeyFrom(context.Request),
+        };
+        using (scopes.Begin(seed))
         {
             await next(context).ConfigureAwait(false);
         }
+    }
+
+    // 08 §3 Idempotency: read on POST only. Several values are joined as the header reads; the check after authorization refuses them.
+    private static string? IdempotencyKeyFrom(HttpRequest request)
+    {
+        if (!HttpMethods.IsPost(request.Method))
+        {
+            return null;
+        }
+
+        string? key = request.Headers[IdempotencyKeyHeader];
+        return string.IsNullOrEmpty(key) ? null : key;
     }
 
     // The incoming id is used only when it is a guid in the form CorrelationId writes (format D) and not empty; anything else gets a new
