@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Compliance.Classification;
 using Microsoft.Extensions.Compliance.Redaction;
 using Microsoft.Extensions.Options;
+using YAF.Application.Idempotency;
 using YAF.Application.Telemetry;
 using YAF.Core.Results;
 
@@ -18,7 +19,8 @@ namespace YAF.Http;
 /// through the redactor of its runtime type's classification (<c>12</c> §3); an unclassified primitive is kept as it is, any other
 /// unclassified value is redacted as an unknown classification, which the policy erases.
 /// </summary>
-/// <remarks>A host without an <see cref="IRedactorProvider"/> (no <c>AddYafApplication</c>) gets the erasing fallback of <c>12</c> §3.</remarks>
+/// <remarks>A problem of <see cref="IdempotencyErrors.InProgress"/> also sets <c>Retry-After: 1</c> on the response (<c>08</c> §3).
+/// A host without an <see cref="IRedactorProvider"/> (no <c>AddYafApplication</c>) gets the erasing fallback of <c>12</c> §3.</remarks>
 internal sealed class ProblemDetailsMapper(
     IOptions<HttpOptions> httpOptions,
     IOptions<ProblemDetailsOptions> problemDetailsOptions,
@@ -63,6 +65,12 @@ internal sealed class ProblemDetailsMapper(
         problem.Extensions["code"] = deciding.Code;
         problem.Extensions["traceId"] = Activity.Current?.TraceId.ToHexString() ?? httpContext.TraceIdentifier;
         problem.Extensions["errors"] = errors.Select(Shown).ToList();
+        if (deciding.Code == IdempotencyErrors.InProgress.Code)
+        {
+            // 08 §3 and Q3: the second request is refused at once rather than waiting for the first, so it is told when to try again.
+            httpContext.Response.Headers.RetryAfter = "1";
+        }
+
         return problem;
     }
 

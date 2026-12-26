@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using YAF.Application.Idempotency;
 using YAF.Core.Results;
 using YAF.Http;
 
@@ -121,6 +122,31 @@ public sealed class ProblemDetailsMapperTests
             $$$"""
             "errors":[{"code":"{{{MapperErrors.Full.Code}}}","message":"Session has no free seats (capacity 40).","target":null,"arguments":{"Capacity":40}},{"code":"{{{MapperErrors.TitleRequired.Code}}}","message":"A session needs a title.","target":"title","arguments":{}}]
             """);
+    }
+
+    // 08 §3 and Q3: a second request with a key whose first is still running is refused at once, and told to try again in a second.
+    [Fact]
+    public void InProgress_CarriesRetryAfterOne()
+    {
+        var mapper = CreateMapper();
+        var context = Request();
+
+        var problem = mapper.Map([IdempotencyErrors.InProgress.ToError()], context);
+
+        problem.Status.Should().Be(409);
+        context.Response.Headers.RetryAfter.ToString().Should().Be("1");
+    }
+
+    [Fact]
+    public void KeyReused_CarriesNoRetryAfter()
+    {
+        var mapper = CreateMapper();
+        var context = Request();
+
+        var problem = mapper.Map([IdempotencyErrors.KeyReused.ToError()], context);
+
+        problem.Status.Should().Be(409);
+        context.Response.Headers.Should().NotContainKey("Retry-After");
     }
 
     [Theory]
