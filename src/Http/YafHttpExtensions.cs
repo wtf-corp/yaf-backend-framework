@@ -17,6 +17,7 @@ using YAF.Application.Configuration;
 using YAF.Domain;
 using YAF.Http.Authentication;
 using YAF.Http.Authorization;
+using YAF.Http.Concurrency;
 using YAF.Http.Cors;
 using YAF.Http.Headers;
 using YAF.Http.Json;
@@ -196,7 +197,11 @@ public static class YafHttpExtensions
     /// <para>
     /// Authorization then denies by default: an endpoint with <see cref="Authorization.RequirePermissionAttribute"/> needs that permission
     /// in the request's tenant, and an endpoint that declares no authorization at all needs an authenticated caller and is then refused
-    /// with <c>403</c>. An anonymous caller is challenged with <c>401</c>.
+    /// with <c>403</c>. An anonymous caller is challenged with <c>401</c>. Last, before the endpoint binds its parameters, a <c>PUT</c>,
+    /// <c>PATCH</c> or <c>DELETE</c> of an endpoint that dispatches a request marked
+    /// <see cref="YAF.Application.Pipeline.RequiresIfMatchAttribute"/>, or of any endpoint that dispatches a request when
+    /// <see cref="HttpOptions.RequireIfMatch"/> is on, is refused without <c>If-Match</c> with <see cref="HttpErrors.IfMatchRequired"/>, and
+    /// with a value that is not one quoted strong tag (<see cref="IfMatch"/>) with <see cref="HttpErrors.MalformedRequest"/>.
     /// </para>
     /// </remarks>
     /// <example>
@@ -267,6 +272,8 @@ public static class YafHttpExtensions
         record.Add("RateLimiter");
         app.UseAuthorization();
         record.Add("Authorization");
+        app.UseMiddleware<IfMatchRequiredMiddleware>();
+        record.Add("IfMatchRequired");
         return app;
     }
 
