@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The parity application hosted on minimal APIs (08 §2, Minimal APIs row; 08 §7 item 1), one of the two hosts the HTTP parity suite runs
+       against (specs/0038-m9-http-breadth/plan.md, T44). Its entry point is MinimalApisHost, a class in a namespace of its own, so that one
+       test project can reference both hosts. Never packed. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <YafServiceCode>parity</YafServiceCode>
+  </PropertyGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the host gets both here as an app gets them from the
+       package (specs/0009-domain/research.md §6). -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/Http.MinimalApis/Http.MinimalApis.csproj" />
+    <ProjectReference Include="../ParityApp/ParityApp.csproj" />
+  </ItemGroup>
+
+  <!-- The suite (T46) starts the host by its internal entry point (CA1515 keeps an application's types internal). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Http.Parity.Tests" />
+  </ItemGroup>
+
+  <Import Project="../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
