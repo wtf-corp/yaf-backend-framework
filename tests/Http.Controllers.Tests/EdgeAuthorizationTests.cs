@@ -29,13 +29,10 @@ using YAF.Http.Authorization;
 using YAF.Http.Controllers;
 using YAF.Http.Controllers.Registration;
 
-// Until the generator of T39 writes it, the registry of this assembly is written by hand.
-[assembly: YafControllerActions(typeof(EdgeAuthorizationTests.HandWrittenRegistry))]
-
 namespace Http.Controllers.Tests;
 
 // 08 §2 and §7 item 2 (edge half): a controller action takes its edge check from the marker of the request it dispatches, found in the
-// assembly's registry or named with [Dispatches], as .Dispatches<TRequest>() gives a minimal API endpoint. The caller holds sessions/export
+// assembly's generated registry or named with [Dispatches], as .Dispatches<TRequest>() gives a minimal API endpoint. The caller holds sessions/export
 // in the test's tenant and nothing else.
 public sealed class EdgeAuthorizationTests : IAsyncDisposable
 {
@@ -78,7 +75,9 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         using var response = await SendAsync("/sessions/profile", token: false);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        new HandWrittenRegistry().RequestOf(typeof(SessionsController), nameof(SessionsController.Profile)).Should().BeNull();
+        var registry = (IActionRequestRegistry)Activator.CreateInstance(
+            typeof(EdgeAuthorizationTests).Assembly.GetCustomAttribute<YafControllerActionsAttribute>()!.Registry)!;
+        registry.RequestOf(typeof(SessionsController), nameof(SessionsController.Profile)).Should().BeNull();
         Endpoint(nameof(SessionsController.Profile)).Metadata.Should().ContainInOrder(DispatchedRequestMetadata.For(typeof(ProfileQuery)));
     }
 
@@ -93,12 +92,12 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     [Fact]
     public async Task AnActionWithNeitherRequestNorDeclaration_IsDenied()
     {
-        await StartAsync(static dispatcher => new SessionsController(dispatcher));
+        await StartAsync(static dispatcher => new SessionsController(dispatcher), static dispatcher => new UndeclaredController(dispatcher));
 
         using var response = await SendAsync("/sessions/undeclared");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var metadata = Endpoint(nameof(SessionsController.Undeclared)).Metadata;
+        var metadata = Endpoint(nameof(UndeclaredController.Undeclared)).Metadata;
         metadata.GetMetadata<IAllowAnonymous>().Should().BeNull();
         metadata.GetMetadata<IAuthorizeData>().Should().BeNull();
         metadata.GetMetadata<IAuthorizationRequirementData>().Should().BeNull();
@@ -108,12 +107,12 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     [Fact]
     public async Task TheInventory_ListsTheActionWithItsMarker()
     {
-        await StartAsync(static dispatcher => new SessionsController(dispatcher));
+        await StartAsync(static dispatcher => new SessionsController(dispatcher), static dispatcher => new UndeclaredController(dispatcher));
 
         // AuthorizationInventory names the request from the DispatchedRequest the metadata holds, and compares the edge with its marker.
         var expected = DispatchedRequestMetadata.For(typeof(DeleteSessionCommand));
         Endpoint(nameof(SessionsController.Delete)).Metadata.Should().ContainInOrder(expected);
-        Endpoint(nameof(SessionsController.Undeclared)).Metadata.Should().NotContain(expected[0]);
+        Endpoint(nameof(UndeclaredController.Undeclared)).Metadata.Should().NotContain(expected[0]);
     }
 
     public async ValueTask DisposeAsync()
@@ -128,7 +127,7 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     }
 
     // A loopback host as SendTests starts, without AllowAnonymous on the controllers, and a bearer scheme that trusts this test's key.
-    private async Task StartAsync<TController>(Func<IDispatcher, TController> create)
+    private async Task StartAsync<TController>(Func<IDispatcher, TController> create, Func<IDispatcher, UndeclaredController>? undeclared = null)
         where TController : ControllerBase
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
@@ -152,8 +151,14 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         builder.Services.AddYafApplication(static _ => { });
         builder.Services.AddSingleton<IDispatcher>(new SucceedingDispatcher());
         builder.Services.AddTransient(services => create(services.GetRequiredService<IDispatcher>()));
+        Type[] controllers = undeclared is null ? [typeof(TController)] : [typeof(TController), typeof(UndeclaredController)];
+        if (undeclared is not null)
+        {
+            builder.Services.AddTransient(services => undeclared(services.GetRequiredService<IDispatcher>()));
+        }
+
         builder.Services.AddYafControllers()
-            .ConfigureApplicationPartManager(static parts => parts.FeatureProviders.Add(new OneController(typeof(TController))))
+            .ConfigureApplicationPartManager(parts => parts.FeatureProviders.Add(new Controllers(controllers)))
             .AddControllersAsServices();
         _app = builder.Build();
         _app.UseYafHttp();
@@ -193,20 +198,9 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         });
     }
 
-    // The registry the generator will emit: Undeclared is not listed, Profile is named with [Dispatches].
-    internal sealed class HandWrittenRegistry : IActionRequestRegistry
-    {
-        public Type? RequestOf(Type controller, string action) => (controller.Name, action) switch
-        {
-            (nameof(SessionsController), nameof(SessionsController.Export)) => typeof(ExportSessionsQuery),
-            (nameof(SessionsController), nameof(SessionsController.Delete)) => typeof(DeleteSessionCommand),
-            (nameof(PurgeController), nameof(PurgeController.Purge)) => typeof(PurgeSessionsCommand),
-            _ => null,
-        };
-    }
-
+    // The generator lists Export, Delete and Purge; Profile is named with [Dispatches].
     [Route("sessions")]
-    private sealed class SessionsController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+    internal sealed class SessionsController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
     {
         [HttpGet("export")]
         public Task<IActionResult> Export(CancellationToken ct) => Send(new ExportSessionsQuery(), ct);
@@ -218,12 +212,18 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         [Dispatches(typeof(ProfileQuery))]
         public Task<IActionResult> Profile(CancellationToken ct) => Send(new ProfileQuery(), ct);
 
+    }
+
+    // Private, so the generator lists none of its actions: Undeclared has no entry and no declaration.
+    [Route("sessions")]
+    private sealed class UndeclaredController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+    {
         [HttpGet("undeclared")]
         public OkResult Undeclared() => Ok();
     }
 
     [Route("purge")]
-    private sealed class PurgeController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+    internal sealed class PurgeController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
     {
         [HttpPost]
         public Task<IActionResult> Purge(CancellationToken ct) => Send(new PurgeSessionsCommand(), ct);
@@ -235,16 +235,16 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     }
 
     [RequiresPermission("sessions", "export")]
-    private sealed record ExportSessionsQuery : IQuery<Result>;
+    internal sealed record ExportSessionsQuery : IQuery<Result>;
 
     [RequiresPermission("sessions", "delete")]
-    private sealed record DeleteSessionCommand : ICommand<Result>;
+    internal sealed record DeleteSessionCommand : ICommand<Result>;
 
     [UserScoped]
     private sealed record ProfileQuery : IQuery<Result>;
 
     [SystemOnly]
-    private sealed record PurgeSessionsCommand : ICommand<Result>;
+    internal sealed record PurgeSessionsCommand : ICommand<Result>;
 
     private sealed class SucceedingDispatcher : IDispatcher
     {
@@ -268,8 +268,14 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         public ValueTask<bool> HasAnyAsync(Principal principal, TenantId tenant, CancellationToken ct) => ValueTask.FromResult(tenant == s_tenant);
     }
 
-    private sealed class OneController(Type controller) : IApplicationFeatureProvider<ControllerFeature>
+    private sealed class Controllers(Type[] controllers) : IApplicationFeatureProvider<ControllerFeature>
     {
-        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature) => feature.Controllers.Add(controller.GetTypeInfo());
+        public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
+        {
+            foreach (var controller in controllers)
+            {
+                feature.Controllers.Add(controller.GetTypeInfo());
+            }
+        }
     }
 }

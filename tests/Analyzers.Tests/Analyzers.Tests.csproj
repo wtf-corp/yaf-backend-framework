@@ -22,6 +22,8 @@
     <ProjectReference Include="../../src/Analyzers/Analyzers.csproj" />
     <ProjectReference Include="../../src/Application/Application.csproj" />
     <ProjectReference Include="../../src/Core/Core.csproj" />
+    <!-- YafControllerBase for the snippets of the controller action generator and of YAF8001 and YAF8003 (plan 0038, T39). -->
+    <ProjectReference Include="../../src/Http.Controllers/Http.Controllers.csproj" />
     <ProjectReference Include="../../src/Http.MinimalApis/Http.MinimalApis.csproj" />
     <ProjectReference Include="../../src/Persistence.EfCore/Persistence.EfCore.csproj" />
   </ItemGroup>
