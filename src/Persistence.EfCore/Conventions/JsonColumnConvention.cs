@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -7,6 +9,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Compliance.Classification;
 using YAF.Core.Classification;
+using YAF.Core.Ids;
+using YAF.Domain;
 
 namespace YAF.Persistence.EfCore.Conventions;
 
@@ -27,11 +31,11 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
                 continue;
             }
 
-            if (NeedsProtection(clrType, member))
+            if (Refusal(clrType, member) is { } reason)
             {
                 throw new InvalidOperationException(
-                    $"The member '{clrType.Name}.{member.Name}' is marked [{nameof(JsonColumnAttribute)}], but its classification needs protection at "
-                    + "rest and a jsonb column stores it in clear: remove the marker, or store the member as a protected column.");
+                    $"The member '{clrType.Name}.{member.Name}' is marked [{nameof(JsonColumnAttribute)}], but {reason}, and a jsonb column stores "
+                    + "it in clear: remove the marker, or store the member as a protected column.");
             }
 
             var json = (IJsonMapping)Activator.CreateInstance(typeof(JsonMapping<>).MakeGenericType(member.PropertyType))!;
@@ -43,61 +47,88 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
         }
     }
 
-    // Fails closed: any classification that the field protector would encrypt, on the member or on the member of the same name of an interface
-    // the class implements (the memento's), or anywhere in the stored type. [StoredInClear] on the member covers personal data, never secret or
-    // sensitive data.
-    private static bool NeedsProtection(Type clrType, PropertyInfo member)
+    // Fails closed: why the member cannot be stored in clear, or null. Any classification the field protector would encrypt, on the member, on
+    // the member of the same name of an interface the class implements (the memento's), or anywhere in what the serializer writes; or a part
+    // whose stored form the declaration does not show. [StoredInClear] covers personal data, never secret or sensitive data; when the member
+    // has a memento member, only the memento member's marker counts, since the audit trail reads it there.
+    private static string? Refusal(Type clrType, PropertyInfo member)
     {
-        var declarations = clrType.GetInterfaces()
+        var mementoMembers = clrType.GetInterfaces()
             .Select(contract => contract.GetProperty(member.Name))
             .OfType<PropertyInfo>()
-            .Prepend(member)
             .ToList();
-        var found = declarations.SelectMany(Classifications).ToList();
-        Collect(member.PropertyType, found, []);
+        var found = mementoMembers.Prepend(member).SelectMany(Classifications).ToList();
+        var undeclared = false;
+        Collect(member.PropertyType, found, ref undeclared, []);
+        var markers = mementoMembers.Count > 0 ? mementoMembers : [member];
 
-        return found.Any(attribute => attribute is not PersonalDataAttribute)
-            || (found.Count > 0 && !declarations.Any(declaration => declaration.IsDefined(typeof(StoredInClearAttribute), inherit: true)));
+        return undeclared ? "what it stores is not known from its declaration (object, JSON content, an open type, extension data or a converter)"
+            : found.Any(attribute => attribute is not PersonalDataAttribute)
+                || (found.Count > 0 && !markers.Any(marker => marker.IsDefined(typeof(StoredInClearAttribute), inherit: true)))
+                ? "its classification needs protection at rest"
+                : null;
     }
 
-    // The classifications other than Public and Internal of the type and of everything stored with it: the underlying type of a Nullable<T>,
-    // generic arguments (elements, dictionary keys and values), array elements, and, outside System, interfaces, base types and every instance property,
-    // field and constructor parameter. Each type is read once.
-    private static void Collect(Type type, List<DataClassificationAttribute> found, HashSet<Type> visited)
+    // Walks the type as the serializer writes it, each type once: its own classification and that of each written member, its declared derived
+    // types, the base interfaces of an interface, its members, keys and elements. Sets undeclared when a part's stored form is not known from its
+    // declaration, or the serializer cannot describe it.
+    private static void Collect(Type type, List<DataClassificationAttribute> found, ref bool undeclared, HashSet<Type> visited)
     {
+        type = Nullable.GetUnderlyingType(type) ?? type;
         if (!visited.Add(type))
         {
             return;
         }
 
         found.AddRange(Classifications(type));
-        var isFramework = type.Namespace is { } name && (name == "System" || name.StartsWith("System.", StringComparison.Ordinal));
-        var parts = type.GetGenericArguments().Append(type.GetElementType())
-            .Concat(isFramework ? [] : type.GetInterfaces().Append(type.BaseType)).OfType<Type>();
-        foreach (var part in parts)
+        foreach (var contract in type.IsInterface ? type.GetInterfaces() : [])
         {
-            Collect(part, found, visited);
+            Collect(contract, found, ref undeclared, visited);
         }
 
-        if (isFramework)
+        JsonTypeInfo info;
+        try
         {
+            info = JsonSerializerOptions.Web.GetTypeInfo(type);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or ArgumentException)
+        {
+            undeclared = true;
             return;
         }
 
-        const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        var members = type.GetProperties(Instance).Select(property => ((ICustomAttributeProvider)property, property.PropertyType))
-            .Concat(type.GetFields(Instance).Select(field => ((ICustomAttributeProvider)field, field.FieldType)))
-            .Concat(type.GetConstructors(Instance).SelectMany(constructor => constructor.GetParameters())
-                .Select(parameter => ((ICustomAttributeProvider)parameter, parameter.ParameterType)));
-        foreach (var (attributes, memberType) in members)
+        undeclared |= !IsDeclared(info);
+        foreach (var derived in info.PolymorphismOptions?.DerivedTypes ?? [])
         {
-            found.AddRange(Classifications(attributes));
-            Collect(memberType, found, visited);
+            Collect(derived.DerivedType, found, ref undeclared, visited);
+        }
+
+        foreach (var property in info.Properties.Where(property => property.Get is not null))
+        {
+            found.AddRange(Classifications(property.AttributeProvider));
+            found.AddRange(Classifications(property.AssociatedParameter?.AttributeProvider));
+            undeclared |= property.IsExtensionData || property.CustomConverter is { } converter && !IsKnown(converter.GetType());
+            Collect(property.PropertyType, found, ref undeclared, visited);
+        }
+
+        foreach (var part in new[] { info.KeyType, info.ElementType }.OfType<Type>())
+        {
+            Collect(part, found, ref undeclared, visited);
         }
     }
 
-    private static IEnumerable<DataClassificationAttribute> Classifications(ICustomAttributeProvider provider)
-        => provider.GetCustomAttributes(typeof(DataClassificationAttribute), inherit: true).Cast<DataClassificationAttribute>()
+    // Whether the serializer writes of the type only what its declaration shows: no open content, no abstract type or interface without
+    // declared derived types, and no converter but those of the serializer itself, of Enumeration and of typed ids.
+    private static bool IsDeclared(JsonTypeInfo info) =>
+        info.Type != typeof(object) && info.Type != typeof(JsonElement) && info.Type != typeof(JsonDocument) && !info.Type.IsAssignableTo(typeof(JsonNode))
+        && !(info.Kind == JsonTypeInfoKind.Object && (info.Type.IsAbstract || info.Type.IsInterface) && info.PolymorphismOptions is null)
+        && (IsKnown(info.Converter.GetType()) || info.Type.IsAssignableTo(typeof(ITypedId)));
+
+    private static bool IsKnown(Type converter) =>
+        converter.Assembly == typeof(JsonSerializer).Assembly || converter.Assembly == typeof(EnumerationJsonConverterFactory).Assembly;
+
+    private static IEnumerable<DataClassificationAttribute> Classifications(ICustomAttributeProvider? provider)
+        => (provider?.GetCustomAttributes(typeof(DataClassificationAttribute), inherit: true) ?? []).Cast<DataClassificationAttribute>()
             .Where(attribute => attribute.Classification != YafTaxonomy.Public && attribute.Classification != YafTaxonomy.Internal);
 
     private interface IJsonMapping

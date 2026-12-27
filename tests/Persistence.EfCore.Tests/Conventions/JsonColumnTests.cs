@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application.Context;
@@ -140,6 +141,36 @@ public sealed class JsonColumnTests
         script.Should().Contain("\"Contact\" jsonb NOT NULL");
     }
 
+    [Fact]
+    public void AClassifiedDerivedType_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<ChannelNoteData>();
+
+        var act = () => scope.Context.Add(new ChannelNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(ChannelNoteData)}.{nameof(ChannelNoteData.Channel)}*classification*");
+    }
+
+    [Fact]
+    public void AnOpenMember_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<ExtrasNoteData>();
+
+        var act = () => scope.Context.Add(new ExtrasNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(ExtrasNoteData)}.{nameof(ExtrasNoteData.Extras)}*declaration*");
+    }
+
+    [Fact]
+    public void StoredInClearOnTheDataClassOnly_ThrowsWhenTheMementoMemberIsPersonal()
+    {
+        using var scope = new Scope<MementoContactNoteData>();
+
+        var act = () => scope.Context.Add(new MementoContactNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(MementoContactNoteData)}.{nameof(MementoContactNoteData.Contact)}*");
+    }
+
     internal sealed class Badge
     {
         public string Label { get; set; } = string.Empty;
@@ -168,6 +199,24 @@ public sealed class JsonColumnTests
     internal struct Pin
     {
         public int Value { get; set; }
+    }
+
+    [JsonDerivedType(typeof(EmailChannel), "email")]
+    internal abstract class Channel
+    {
+        public bool Muted { get; set; }
+    }
+
+    internal sealed class EmailChannel : Channel
+    {
+        [PersonalData(PersonalDataCategory.Contact)]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    internal interface IContactNoteMemento
+    {
+        [PersonalData(PersonalDataCategory.Contact)]
+        Contact Contact { get; set; }
     }
 
     internal interface IHealthNoteMemento
@@ -272,6 +321,34 @@ public sealed class JsonColumnTests
 
         [JsonColumn]
         [PersonalData(PersonalDataCategory.Contact)]
+        [StoredInClear("test fixture")]
+        public Contact Contact { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ChannelNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Channel Channel { get; set; } = new EmailChannel();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ExtrasNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Dictionary<string, object> Extras { get; set; } = [];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class MementoContactNoteData : IContactNoteMemento
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
         [StoredInClear("test fixture")]
         public Contact Contact { get; set; } = new();
     }
