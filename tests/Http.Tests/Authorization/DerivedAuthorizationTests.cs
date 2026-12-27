@@ -83,7 +83,9 @@ public sealed class DerivedAuthorizationTests : IAsyncDisposable
     [Fact]
     public void SystemOnlyRequest_ThrowsWhenTheEndpointIsBuilt()
     {
-        var build = () => CreateHost(static app => app.MapPost("/purge", static () => TypedResults.Ok()).Dispatches<PurgeSessionsCommand>());
+        // What .Dispatches<PurgeSessionsCommand>() calls. The generic call is YAF8003 at build time; this proves the refusal behind it.
+        var build = () => CreateHost(static app =>
+            DispatchedRequest.AddTo(app.MapPost("/purge", static () => TypedResults.Ok()), typeof(PurgeSessionsCommand)));
 
         build.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(PurgeSessionsCommand)}*");
     }

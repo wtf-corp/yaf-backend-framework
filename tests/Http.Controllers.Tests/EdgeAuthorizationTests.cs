@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Security.Cryptography;
 using Http.Controllers.Tests;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -84,7 +85,8 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     [Fact]
     public async Task ASystemOnlyRequest_FailsTheStart()
     {
-        var start = () => StartAsync(static dispatcher => new PurgeController(dispatcher));
+        var purge = EmitPurgeController();
+        var start = () => StartAsync(dispatcher => (YafControllerBase)Activator.CreateInstance(purge, dispatcher)!, controller: purge);
 
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{nameof(PurgeSessionsCommand)}*[SystemOnly]*");
     }
@@ -127,7 +129,8 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     }
 
     // A loopback host as SendTests starts, without AllowAnonymous on the controllers, and a bearer scheme that trusts this test's key.
-    private async Task StartAsync<TController>(Func<IDispatcher, TController> create, Func<IDispatcher, UndeclaredController>? undeclared = null)
+    private async Task StartAsync<TController>(
+        Func<IDispatcher, TController> create, Func<IDispatcher, UndeclaredController>? undeclared = null, Type? controller = null)
         where TController : ControllerBase
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
@@ -151,7 +154,8 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         builder.Services.AddYafApplication(static _ => { });
         builder.Services.AddSingleton<IDispatcher>(new SucceedingDispatcher());
         builder.Services.AddTransient(services => create(services.GetRequiredService<IDispatcher>()));
-        Type[] controllers = undeclared is null ? [typeof(TController)] : [typeof(TController), typeof(UndeclaredController)];
+        var main = controller ?? typeof(TController);
+        Type[] controllers = undeclared is null ? [main] : [main, typeof(UndeclaredController)];
         if (undeclared is not null)
         {
             builder.Services.AddTransient(services => undeclared(services.GetRequiredService<IDispatcher>()));
@@ -222,11 +226,30 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
         public OkResult Undeclared() => Ok();
     }
 
-    [Route("purge")]
-    internal sealed class PurgeController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+    // A controller built without YAF.Analyzers, so that YAF8003 never sees it: [Route("purge")] with an action [HttpPost] Purge() that is
+    // [Dispatches(typeof(PurgeSessionsCommand))]. The startup refusal is the layer that catches it.
+    private static Type EmitPurgeController()
     {
-        [HttpPost]
-        public Task<IActionResult> Purge(CancellationToken ct) => Send(new PurgeSessionsCommand(), ct);
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Http.Controllers.Tests.Emitted"), AssemblyBuilderAccess.Run);
+        var type = assembly.DefineDynamicModule("Emitted")
+            .DefineType("Emitted.PurgeController", TypeAttributes.Public | TypeAttributes.Sealed, typeof(YafControllerBase));
+        type.SetCustomAttribute(new CustomAttributeBuilder(typeof(RouteAttribute).GetConstructor([typeof(string)])!, ["purge"]));
+
+        var constructor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(IDispatcher)]);
+        var il = constructor.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Call, typeof(YafControllerBase).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, [typeof(IDispatcher)])!);
+        il.Emit(OpCodes.Ret);
+
+        var action = type.DefineMethod("Purge", MethodAttributes.Public, typeof(Task<IActionResult>), Type.EmptyTypes);
+        action.SetCustomAttribute(new CustomAttributeBuilder(typeof(HttpPostAttribute).GetConstructor(Type.EmptyTypes)!, []));
+        action.SetCustomAttribute(
+            new CustomAttributeBuilder(typeof(DispatchesAttribute).GetConstructor([typeof(Type)])!, [typeof(PurgeSessionsCommand)]));
+        var body = action.GetILGenerator();
+        body.Emit(OpCodes.Ldnull);
+        body.Emit(OpCodes.Ret);
+        return type.CreateType();
     }
 
     private abstract class SessionCapabilities : ICapabilityCatalog
@@ -244,7 +267,7 @@ public sealed class EdgeAuthorizationTests : IAsyncDisposable
     private sealed record ProfileQuery : IQuery<Result>;
 
     [SystemOnly]
-    internal sealed record PurgeSessionsCommand : ICommand<Result>;
+    internal abstract record PurgeSessionsCommand : ICommand<Result>;
 
     private sealed class SucceedingDispatcher : IDispatcher
     {
