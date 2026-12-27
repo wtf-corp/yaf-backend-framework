@@ -1,0 +1,202 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using YAF.Application.Context;
+using YAF.Core.Classification;
+using YAF.Core.Ids;
+using YAF.Persistence.EfCore;
+using YAF.Testing;
+
+namespace Persistence.EfCore.Tests.Conventions;
+
+// A [JsonColumn] member is a jsonb column with a value comparer that sees an in-place change (05 §2, §10); a member whose classification
+// needs protection at rest is refused when the model is built, since the column would hold it in clear. The model is built with Npgsql over a
+// connection string that is never opened.
+public sealed class JsonColumnTests
+{
+    [Fact]
+    public void AMarkedMember_IsJsonb()
+    {
+        using var scope = new Scope<NoteData>();
+
+        var script = scope.Context.Database.GenerateCreateScript();
+
+        script.Should().Contain("\"Settings\" jsonb NOT NULL,").And.Contain("\"Badges\" jsonb NOT NULL");
+        scope.Context.Model.FindEntityType(typeof(Badge)).Should().BeNull();
+    }
+
+    [Fact]
+    public void AnInPlaceChange_IsDetected()
+    {
+        using var scope = new Scope<NoteData>();
+        var note = new NoteData { Id = Guid.CreateVersion7(), Badges = [new Badge { Label = "speaker" }] };
+        var entry = scope.Context.Attach(note);
+
+        note.Badges.Add(new Badge { Label = "organiser" });
+        scope.Context.ChangeTracker.DetectChanges();
+
+        entry.Property(data => data.Badges).IsModified.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnUnchangedValue_IsNotModified()
+    {
+        using var scope = new Scope<NoteData>();
+        var entry = scope.Context.Attach(new NoteData { Id = Guid.CreateVersion7(), Badges = [new Badge { Label = "speaker" }] });
+
+        scope.Context.ChangeTracker.DetectChanges();
+
+        entry.Property(data => data.Badges).IsModified.Should().BeFalse();
+    }
+
+    [Fact]
+    public void APersonalMember_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<PersonalNoteData>();
+
+        var act = () => scope.Context.Add(new PersonalNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(PersonalNoteData)}.{nameof(PersonalNoteData.Contacts)}*");
+    }
+
+    [Fact]
+    public void AMemberOfASecretType_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<SecretNoteData>();
+
+        var act = () => scope.Context.Add(new SecretNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(SecretNoteData)}.{nameof(SecretNoteData.Credentials)}*");
+    }
+
+    [Fact]
+    public void AMemberWhoseMementoMemberIsSensitive_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<HealthNoteData>();
+
+        var act = () => scope.Context.Add(new HealthNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(HealthNoteData)}.{nameof(HealthNoteData.Needs)}*");
+    }
+
+    [Fact]
+    public void APersonalMemberStoredInClear_IsJsonb()
+    {
+        using var scope = new Scope<ClearNoteData>();
+        scope.Context.Add(new ClearNoteData { Id = Guid.CreateVersion7() });
+
+        var script = scope.Context.Database.GenerateCreateScript();
+
+        script.Should().Contain("\"Contacts\" jsonb NOT NULL");
+    }
+
+    internal sealed class Badge
+    {
+        public string Label { get; set; } = string.Empty;
+    }
+
+    internal sealed class Preferences
+    {
+        public bool Compact { get; set; }
+
+        public List<string> Tracks { get; set; } = [];
+    }
+
+    [SecretData]
+    internal sealed class Credentials
+    {
+        public string Token { get; set; } = string.Empty;
+    }
+
+    internal interface IHealthNoteMemento
+    {
+        [SensitivePersonalData(PersonalDataCategory.Health)]
+        List<string> Needs { get; set; }
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class NoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Preferences Settings { get; set; } = new();
+
+        [JsonColumn]
+        public List<Badge> Badges { get; set; } = [];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class PersonalNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        [PersonalData(PersonalDataCategory.Contact)]
+        public List<string> Contacts { get; set; } = [];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class SecretNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Credentials Credentials { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class HealthNoteData : IHealthNoteMemento
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public List<string> Needs { get; set; } = [];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ClearNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        [PersonalData(PersonalDataCategory.Contact)]
+        [StoredInClear("test fixture")]
+        public List<string> Contacts { get; set; } = [];
+    }
+
+    private sealed class NoteContext<TData>(DbContextOptions<NoteContext<TData>> options, IYafDbContextServices services)
+        : YafDbContext(options, services)
+        where TData : class
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<TData>();
+            modelBuilder.ApplyYafModel(this);
+        }
+    }
+
+    private sealed class Scope<TData> : IDisposable
+        where TData : class
+    {
+        private readonly ServiceProvider _provider;
+
+        public Scope()
+        {
+            var services = new ServiceCollection();
+            services.AddSingleton<IExecutionContextAccessor>(FakeExecutionContext.ForUser(UserId.New(), TenantId.New()));
+            services.AddSingleton(new TestClock().TimeProvider);
+            services.AddYafDbContext<NoteContext<TData>>(options => options.UseNpgsql("Host=localhost;Database=unused"));
+            _provider = services.BuildServiceProvider();
+            Context = new NoteContext<TData>(
+                _provider.GetRequiredService<DbContextOptions<NoteContext<TData>>>(), _provider.GetRequiredService<IYafDbContextServices>());
+        }
+
+        public NoteContext<TData> Context { get; }
+
+        public void Dispose()
+        {
+            Context.Dispose();
+            _provider.Dispose();
+        }
+    }
+}

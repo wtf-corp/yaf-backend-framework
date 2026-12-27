@@ -297,6 +297,8 @@ YAF.Persistence.EfCore.Processes.ProcessStateRow.Version.get -> int
 YAF.Persistence.EfCore.Processes.ProcessStateRow.Version.set -> void
 YAF.Persistence.EfCore.Processes.ProcessStateRow.ProcessStateRow() -> void
 YAF.Persistence.EfCore.Processes.YafProcessPersistenceExtensions
+YAF.Persistence.EfCore.JsonColumnAttribute
+YAF.Persistence.EfCore.JsonColumnAttribute.JsonColumnAttribute() -> void
 YAF.Persistence.EfCore.MementoDataAttribute
 YAF.Persistence.EfCore.MementoDataAttribute.MementoDataAttribute() -> void
 YAF.Persistence.EfCore.Messaging.IInboxDbContext
