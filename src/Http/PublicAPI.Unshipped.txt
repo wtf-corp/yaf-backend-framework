@@ -196,3 +196,5 @@ YAF.Http.Collections.ListQueryAttribute.Filters.init -> void
 YAF.Http.Collections.ListQueryAttribute.ListQueryAttribute() -> void
 YAF.Http.Collections.ListQueryAttribute.Sort.get -> string![]!
 YAF.Http.Collections.ListQueryAttribute.Sort.init -> void
+YAF.Http.Authorization.DispatchedRequestMetadata
+static YAF.Http.Authorization.DispatchedRequestMetadata.For(System.Type! request) -> System.Collections.Generic.IReadOnlyList<object!>!

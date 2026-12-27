@@ -8,3 +8,11 @@ YAF.Http.Controllers.YafControllerBase.SendNoContent(YAF.Application.IRequest<YA
 YAF.Http.Controllers.YafControllerBase.YafControllerBase(YAF.Application.IDispatcher! dispatcher) -> void
 YAF.Http.Controllers.YafControllerServiceCollectionExtensions
 static YAF.Http.Controllers.YafControllerServiceCollectionExtensions.AddYafControllers(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IMvcBuilder!
+YAF.Http.Controllers.DispatchesAttribute
+YAF.Http.Controllers.DispatchesAttribute.DispatchesAttribute(System.Type! request) -> void
+YAF.Http.Controllers.DispatchesAttribute.Request.get -> System.Type!
+YAF.Http.Controllers.Registration.IActionRequestRegistry
+YAF.Http.Controllers.Registration.IActionRequestRegistry.RequestOf(System.Type! controller, string! action) -> System.Type?
+YAF.Http.Controllers.Registration.YafControllerActionsAttribute
+YAF.Http.Controllers.Registration.YafControllerActionsAttribute.Registry.get -> System.Type!
+YAF.Http.Controllers.Registration.YafControllerActionsAttribute.YafControllerActionsAttribute(System.Type! registry) -> void

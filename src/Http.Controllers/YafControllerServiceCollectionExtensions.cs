@@ -14,7 +14,10 @@ public static class YafControllerServiceCollectionExtensions
     /// Adds MVC controllers that read request JSON with the settings of minimal APIs, those of <c>AddYafHttp</c> among them: a member the
     /// target type does not have, a property given twice or nesting deeper than 32 levels is malformed, and a member of type
     /// <see cref="YAF.Core.Optional{T}"/> binds a JSON Merge Patch body. A body that cannot be bound is answered with the problem document
-    /// of <see cref="HttpErrors.MalformedRequest"/>, as in minimal APIs. Calling it again changes nothing.
+    /// of <see cref="HttpErrors.MalformedRequest"/>, as in minimal APIs. Each action takes its edge authorization from the marker of the
+    /// request it dispatches, named with <see cref="DispatchesAttribute"/> or listed in the generated
+    /// <see cref="Registration.IActionRequestRegistry"/> of its assembly; an action with neither is denied unless it declares its access by
+    /// hand. Calling it again changes nothing.
     /// </summary>
     /// <remarks>
     /// Call <c>AddYafHttp</c> too, and map the controllers after <c>UseYafHttp</c>. When MVC's options are first read, the naming policy,
@@ -32,6 +35,11 @@ public static class YafControllerServiceCollectionExtensions
     /// </example>
     /// <param name="services">The services of the host.</param>
     /// <returns>The builder of the controllers, the same on a second call.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// When the actions are first read: an action dispatches a <see cref="YAF.Application.Authorization.SystemOnlyAttribute"/> request or one
+    /// without exactly one authorization marker, or an assembly names a registry that is not an
+    /// <see cref="Registration.IActionRequestRegistry"/> with a public parameterless constructor.
+    /// </exception>
     public static IMvcBuilder AddYafControllers(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -41,7 +49,11 @@ public static class YafControllerServiceCollectionExtensions
         }
 
         // No [Required] inferred from a non-nullable member: a missing member binds as in minimal APIs, and the validator decides.
-        var builder = services.AddControllers(static options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
+        var builder = services.AddControllers(static options =>
+        {
+            options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+            options.Conventions.Add(new DispatchedRequestConvention());
+        });
         services.AddSingleton(new Registered(builder));
         services.AddOptions<MvcJsonOptions>().Configure<IOptions<HttpJsonOptions>>(static (mvc, http) =>
         {
