@@ -396,6 +396,7 @@ YAF.Persistence.EfCore.Paging.Cursor.Deconstruct(out string? After, out int Limi
 YAF.Persistence.EfCore.Paging.Cursor.Equals(YAF.Persistence.EfCore.Paging.Cursor other) -> bool
 YAF.Persistence.EfCore.Paging.Cursor.Limit.get -> int
 YAF.Persistence.EfCore.Paging.Cursor.Limit.init -> void
+YAF.Persistence.EfCore.Paging.CursorQueryableExtensions
 YAF.Persistence.EfCore.Paging.Page
 YAF.Persistence.EfCore.Paging.Page.Deconstruct(out int Offset, out int Limit) -> void
 YAF.Persistence.EfCore.Paging.Page.Equals(YAF.Persistence.EfCore.Paging.Page other) -> bool
@@ -492,6 +493,7 @@ static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseInb
 static YAF.Persistence.EfCore.Messaging.YafMessagingPersistenceExtensions.UseOutbox<TContext>(this YAF.Infrastructure.Messaging.YafMessagingBuilder! builder) -> YAF.Infrastructure.Messaging.YafMessagingBuilder!
 static YAF.Persistence.EfCore.Paging.Cursor.operator !=(YAF.Persistence.EfCore.Paging.Cursor left, YAF.Persistence.EfCore.Paging.Cursor right) -> bool
 static YAF.Persistence.EfCore.Paging.Cursor.operator ==(YAF.Persistence.EfCore.Paging.Cursor left, YAF.Persistence.EfCore.Paging.Cursor right) -> bool
+static YAF.Persistence.EfCore.Paging.CursorQueryableExtensions.ToCursorListAsync<TRow>(this System.Linq.IQueryable<TRow>! query, YAF.Persistence.EfCore.Paging.SortMap<TRow>! map, string? sort, YAF.Persistence.EfCore.Paging.Cursor cursor, YAF.Persistence.EfCore.Paging.PagingOptions! paging, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<YAF.Persistence.EfCore.Paging.PagedList<TRow>!>!
 static YAF.Persistence.EfCore.Paging.Page.operator !=(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.Page.operator ==(YAF.Persistence.EfCore.Paging.Page left, YAF.Persistence.EfCore.Paging.Page right) -> bool
 static YAF.Persistence.EfCore.Paging.PagedList<T>.operator !=(YAF.Persistence.EfCore.Paging.PagedList<T>? left, YAF.Persistence.EfCore.Paging.PagedList<T>? right) -> bool
