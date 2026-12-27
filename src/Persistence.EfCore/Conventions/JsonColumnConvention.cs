@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using YAF.Application.Security.Protection;
+using Microsoft.Extensions.Compliance.Classification;
 using YAF.Core.Classification;
 
 namespace YAF.Persistence.EfCore.Conventions;
@@ -43,8 +43,9 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
         }
     }
 
-    // Fails closed: any classification that the field protector would encrypt, on the member, on its type or on the member of the same name of
-    // an interface the class implements (the memento's), or a member the class stores protected.
+    // Fails closed: any classification that the field protector would encrypt, on the member or on the member of the same name of an interface
+    // the class implements (the memento's), or anywhere in the stored type. [StoredInClear] on the member covers personal data, never secret or
+    // sensitive data.
     private static bool NeedsProtection(Type clrType, PropertyInfo member)
     {
         var declarations = clrType.GetInterfaces()
@@ -52,14 +53,52 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
             .OfType<PropertyInfo>()
             .Prepend(member)
             .ToList();
-        bool Has(Type attribute) => member.PropertyType.IsDefined(attribute, inherit: true)
-            || declarations.Any(declaration => declaration.IsDefined(attribute, inherit: true));
+        var found = declarations.SelectMany(Classifications).ToList();
+        Collect(member.PropertyType, found, []);
 
-        return Has(typeof(SecretDataAttribute))
-            || Has(typeof(SensitivePersonalDataAttribute))
-            || (Has(typeof(PersonalDataAttribute)) && !Has(typeof(StoredInClearAttribute)))
-            || (typeof(IProtectedData).IsAssignableFrom(clrType) && clrType.GetProperty(member.Name + "Protected") is not null);
+        return found.Any(attribute => attribute is not PersonalDataAttribute)
+            || (found.Count > 0 && !declarations.Any(declaration => declaration.IsDefined(typeof(StoredInClearAttribute), inherit: true)));
     }
+
+    // The classifications other than Public and Internal of the type and of everything stored with it: the underlying type of a Nullable<T>,
+    // generic arguments (elements, dictionary keys and values), array elements, and, outside System, interfaces, base types and every instance property,
+    // field and constructor parameter. Each type is read once.
+    private static void Collect(Type type, List<DataClassificationAttribute> found, HashSet<Type> visited)
+    {
+        if (!visited.Add(type))
+        {
+            return;
+        }
+
+        found.AddRange(Classifications(type));
+        var isFramework = type.Namespace is { } name && (name == "System" || name.StartsWith("System.", StringComparison.Ordinal));
+        var parts = type.GetGenericArguments().Append(type.GetElementType())
+            .Concat(isFramework ? [] : type.GetInterfaces().Append(type.BaseType)).OfType<Type>();
+        foreach (var part in parts)
+        {
+            Collect(part, found, visited);
+        }
+
+        if (isFramework)
+        {
+            return;
+        }
+
+        const BindingFlags Instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        var members = type.GetProperties(Instance).Select(property => ((ICustomAttributeProvider)property, property.PropertyType))
+            .Concat(type.GetFields(Instance).Select(field => ((ICustomAttributeProvider)field, field.FieldType)))
+            .Concat(type.GetConstructors(Instance).SelectMany(constructor => constructor.GetParameters())
+                .Select(parameter => ((ICustomAttributeProvider)parameter, parameter.ParameterType)));
+        foreach (var (attributes, memberType) in members)
+        {
+            found.AddRange(Classifications(attributes));
+            Collect(memberType, found, visited);
+        }
+    }
+
+    private static IEnumerable<DataClassificationAttribute> Classifications(ICustomAttributeProvider provider)
+        => provider.GetCustomAttributes(typeof(DataClassificationAttribute), inherit: true).Cast<DataClassificationAttribute>()
+            .Where(attribute => attribute.Classification != YafTaxonomy.Public && attribute.Classification != YafTaxonomy.Internal);
 
     private interface IJsonMapping
     {

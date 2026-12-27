@@ -12,10 +12,11 @@ namespace YAF.Persistence.EfCore;
 /// writes and reads.
 /// </para>
 /// <para>
-/// The column holds the value in clear. The model fails to build with an <see cref="InvalidOperationException"/> when the member needs
-/// protection at rest: it is classified <c>[SecretData]</c>, <c>[SensitivePersonalData]</c>, or <c>[PersonalData]</c> without
-/// <c>[StoredInClear]</c>, on itself, on its type or on the member of the same name of an interface the class implements, or it is a
-/// protected member of the class.
+/// The column holds the value in clear. The model fails to build with an <see cref="InvalidOperationException"/> when anything stored in it
+/// is classified other than public or internal: the member itself, the member of the same name of an interface the class implements, or,
+/// anywhere in the stored type, the type, the underlying type of a nullable value, an element of a collection or array, a dictionary key or
+/// value, a base type, an interface, or a member of any of them. <c>[StoredInClear]</c> on the member allows personal data in it, also nested
+/// personal data; it never allows <c>[SecretData]</c> or <c>[SensitivePersonalData]</c>.
 /// </para>
 /// </remarks>
 /// <example>

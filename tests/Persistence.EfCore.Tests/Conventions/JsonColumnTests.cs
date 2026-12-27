@@ -89,6 +89,57 @@ public sealed class JsonColumnTests
         script.Should().Contain("\"Contacts\" jsonb NOT NULL");
     }
 
+    [Fact]
+    public void AClassifiedElement_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<VaultNoteData>();
+
+        var act = () => scope.Context.Add(new VaultNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(VaultNoteData)}.{nameof(VaultNoteData.Items)}*");
+    }
+
+    [Fact]
+    public void AClassifiedNestedMember_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<ContactNoteData>();
+
+        var act = () => scope.Context.Add(new ContactNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(ContactNoteData)}.{nameof(ContactNoteData.Contact)}*");
+    }
+
+    [Fact]
+    public void ANullableClassifiedStruct_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<PinNoteData>();
+
+        var act = () => scope.Context.Add(new PinNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(PinNoteData)}.{nameof(PinNoteData.Pin)}*");
+    }
+
+    [Fact]
+    public void AStoredInClearMemberHoldingASecret_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<ClearVaultNoteData>();
+
+        var act = () => scope.Context.Add(new ClearVaultNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(ClearVaultNoteData)}.{nameof(ClearVaultNoteData.Items)}*");
+    }
+
+    [Fact]
+    public void AStoredInClearMemberHoldingNestedPersonalData_IsJsonb()
+    {
+        using var scope = new Scope<ClearContactNoteData>();
+        scope.Context.Add(new ClearContactNoteData { Id = Guid.CreateVersion7() });
+
+        var script = scope.Context.Database.GenerateCreateScript();
+
+        script.Should().Contain("\"Contact\" jsonb NOT NULL");
+    }
+
     internal sealed class Badge
     {
         public string Label { get; set; } = string.Empty;
@@ -105,6 +156,18 @@ public sealed class JsonColumnTests
     internal sealed class Credentials
     {
         public string Token { get; set; } = string.Empty;
+    }
+
+    internal sealed class Contact
+    {
+        [PersonalData(PersonalDataCategory.Contact)]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    [SecretData]
+    internal struct Pin
+    {
+        public int Value { get; set; }
     }
 
     internal interface IHealthNoteMemento
@@ -162,6 +225,55 @@ public sealed class JsonColumnTests
         [PersonalData(PersonalDataCategory.Contact)]
         [StoredInClear("test fixture")]
         public List<string> Contacts { get; set; } = [];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class VaultNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public List<Credentials> Items { get; set; } = [new Credentials()];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ContactNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Contact Contact { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class PinNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Pin? Pin { get; set; } = new Pin();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ClearVaultNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        [PersonalData(PersonalDataCategory.Contact)]
+        [StoredInClear("test fixture")]
+        public List<Credentials> Items { get; set; } = [];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ClearContactNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        [PersonalData(PersonalDataCategory.Contact)]
+        [StoredInClear("test fixture")]
+        public Contact Contact { get; set; } = new();
     }
 
     private sealed class NoteContext<TData>(DbContextOptions<NoteContext<TData>> options, IYafDbContextServices services)
