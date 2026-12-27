@@ -22,6 +22,7 @@ internal sealed class YafDbContextOptionsExtension : IDbContextOptionsExtension
         public ConventionSet ModifyConventions(ConventionSet conventionSet)
         {
             conventionSet.Add(new YafModelCheckConvention());
+            conventionSet.Add(new JsonColumnConvention());
             return conventionSet;
         }
     }
