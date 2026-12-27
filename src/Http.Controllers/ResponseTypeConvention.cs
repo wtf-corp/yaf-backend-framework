@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
-using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 
@@ -36,7 +35,8 @@ internal sealed class ResponseTypeConvention : IActionModelConvention
         }
 
         var declared = action.Filters.Concat(action.Controller.Filters).OfType<IApiResponseMetadataProvider>().ToList();
-        var statusCodes = declared.Where(static provider => provider is not IApiDefaultResponseMetadataProvider)
+        // Only a provider that names a response declares its status: [Produces("application/json")] alone has no type and names none.
+        var statusCodes = declared.Where(static provider => provider is not IApiDefaultResponseMetadataProvider && provider.Type is not null)
             .Select(static provider => provider.StatusCode).ToHashSet();
         var builder = new RouteEndpointBuilder(null, RoutePatternFactory.Parse("/"), 0);
         s_populate.MakeGenericMethod(ResultsOf(send)).Invoke(null, [action.ActionMethod, builder]);
@@ -71,12 +71,13 @@ internal sealed class ResponseTypeConvention : IActionModelConvention
         return typeof(Results<,>).MakeGenericType(success, typeof(ProblemHttpResult));
     }
 
-    // The one Send method of YafControllerBase that the action calls, or null when it calls none or more than one.
+    // The one Send method of YafControllerBase that the action calls, or null when it calls none or more than one, or one whose value type
+    // stays open.
     private static MethodInfo? SendOf(MethodInfo action)
     {
         var bodies = new List<MethodInfo> { action };
-        if (action.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType
-            .GetMethod(nameof(IAsyncStateMachine.MoveNext), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is { } moveNext)
+        const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        if (StateMachineOf(action)?.GetMethod(nameof(IAsyncStateMachine.MoveNext), Instance) is { } moveNext)
         {
             bodies.Add(moveNext);
         }
@@ -84,7 +85,24 @@ internal sealed class ResponseTypeConvention : IActionModelConvention
         var sends = bodies.SelectMany(Calls).OfType<MethodInfo>()
             .Where(static method => method.DeclaringType == typeof(YafControllerBase) && method.Name.StartsWith("Send", StringComparison.Ordinal))
             .Distinct().ToList();
-        return sends.Count == 1 ? sends[0] : null;
+        return sends is [{ ContainsGenericParameters: false } send] ? send : null;
+    }
+
+    // [AsyncStateMachine] names the state machine of a method in a generic type, or of a generic method, open: the compiler nests it in the
+    // declaring type with the method's type parameters after the type's. It is closed with the action's arguments, or null when they do not
+    // fit.
+    private static Type? StateMachineOf(MethodInfo action)
+    {
+        var type = action.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+        if (type is not { IsGenericTypeDefinition: true })
+        {
+            return type;
+        }
+
+        Type[] arguments = [.. action.DeclaringType?.GetGenericArguments() ?? [], .. action.IsGenericMethod ? action.GetGenericArguments() : []];
+        return arguments.Length == type.GetGenericArguments().Length && !arguments.Any(static argument => argument.IsGenericParameter)
+            ? type.MakeGenericType(arguments)
+            : null;
     }
 
     // The methods and constructors the IL of a method names as operands: calls, object creations and delegate targets.
@@ -115,18 +133,9 @@ internal sealed class ResponseTypeConvention : IActionModelConvention
         }
     }
 
-    // The default response of a failure: the problem document of IProblemDetailsMapper, in its own media type.
-    private sealed class ProblemResponse : IApiDefaultResponseMetadataProvider
-    {
-        public Type Type => typeof(ProblemDetails);
-
-        // No status, as for [ProducesDefaultResponseType].
-        public int StatusCode => 0;
-
-        public void SetContentTypes(MediaTypeCollection contentTypes)
-        {
-            contentTypes.Clear();
-            contentTypes.Add("application/problem+json");
-        }
-    }
+    // The default response of a failure: the problem document of IProblemDetailsMapper, in its own media type. The API explorer gives a
+    // ProducesResponseTypeAttribute its own media types, where any other provider sets those of every response without its own; no status,
+    // as for [ProducesDefaultResponseType].
+    private sealed class ProblemResponse() : ProducesResponseTypeAttribute(typeof(ProblemDetails), 0, "application/problem+json"),
+        IApiDefaultResponseMetadataProvider;
 }

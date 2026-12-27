@@ -70,6 +70,21 @@ public sealed class ResponseTypeTests : IAsyncLifetime
         Description(nameof(ReportsController.Summary)).SupportedResponseTypes
             .Should().ContainSingle(response => response.StatusCode == StatusCodes.Status200OK).Which.Type.Should().Be<int>();
         Responses(nameof(ReportsController.Summary)).Should().NotContain(response => response.Type == typeof(SessionView));
+        Description(nameof(ReportsController.Summary)).SupportedResponseTypes.Single(response => response.StatusCode == StatusCodes.Status200OK)
+            .ApiResponseFormats.Select(format => format.MediaType).Should().NotContain("application/problem+json");
+    }
+
+    [Fact]
+    public void AProducesWithoutAType_KeepsTheResponseType() =>
+        Responses(nameof(ReportsController.Json)).Should().Contain((StatusCodes.Status200OK, typeof(SessionView), "application/json"));
+
+    [Fact]
+    public async Task AnAsyncActionOfAGenericBase_IsDescribedWithItsTypeArgument()
+    {
+        await DisposeAsync();
+        (_app, _client) = await StartAsync(static _ => { }, static dispatcher => new SessionReadsController(dispatcher));
+
+        Responses(nameof(SessionReadsController.Get)).Should().Contain((StatusCodes.Status200OK, typeof(SessionView), "application/json"));
     }
 
     public async ValueTask InitializeAsync() =>
@@ -140,5 +155,25 @@ public sealed class ResponseTypeTests : IAsyncLifetime
         [HttpGet("summary")]
         [ProducesResponseType<int>(StatusCodes.Status200OK)]
         public Task<IActionResult> Summary(CancellationToken ct) => Send(new Answer<SessionView>(new SessionView(7, "Keynote")), ct);
+
+        [HttpGet("json")]
+        [Produces("application/json")]
+        public Task<IActionResult> Json(CancellationToken ct) => Send(new Answer<SessionView>(new SessionView(7, "Keynote")), ct);
+    }
+
+    // The state machine of an async action in a generic base is named open in [AsyncStateMachine]; its Send<T> depends on the base's T.
+    private abstract class ReadController<T>(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+    {
+        [HttpGet("{id}")]
+        public async Task<IActionResult> Get(int id, CancellationToken ct) =>
+            await Send(new Answer<T>(Result.Success(Read(id))), ct).ConfigureAwait(false);
+
+        protected abstract T Read(int id);
+    }
+
+    [Route("reads")]
+    private sealed class SessionReadsController(IDispatcher dispatcher) : ReadController<SessionView>(dispatcher)
+    {
+        protected override SessionView Read(int id) => new(id, "Keynote");
     }
 }
