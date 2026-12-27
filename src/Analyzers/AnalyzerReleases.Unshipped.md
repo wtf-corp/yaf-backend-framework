@@ -22,6 +22,7 @@ YAF4002 | YAF.Application | Warning | DispatcherInHandlerAnalyzer
 YAF5001 | YAF.Mementos | Error | ProtectedColumnAnalyzer
 YAF5002 | YAF.Mementos | Error | ProtectedTypeAnalyzer
 YAF6001 | YAF.Messaging | Error | TransportUseAnalyzer
+YAF8001 | YAF.Http | Warning | EndpointInjectionAnalyzer
 YAF8002 | YAF.Http | Error | ControllerActionGenerator
 YAF10001 | YAF.Configuration | Error | ConfigurationInjectionAnalyzer
 YAF12001 | YAF.Observability | Error | LogPropertiesAnalyzer
