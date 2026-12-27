@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -171,6 +172,40 @@ public sealed class JsonColumnTests
         act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(MementoContactNoteData)}.{nameof(MementoContactNoteData.Contact)}*");
     }
 
+    [Fact]
+    public void ANestedClassClassifiedOnlyOnItsInterface_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<KeyNoteData>();
+
+        var act = () => scope.Context.Add(new KeyNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(KeyNoteData)}.{nameof(KeyNoteData.Keys)}*classification*");
+    }
+
+    [Fact]
+    public void AnOverriddenClassifiedProperty_ThrowsAtModelBuild()
+    {
+        using var scope = new Scope<CodeNoteData>();
+
+        var act = () => scope.Context.Add(new CodeNoteData());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(CodeNoteData)}.{nameof(CodeNoteData.Code)}*classification*");
+    }
+
+    [Theory]
+    [InlineData(nameof(ExtensionNoteData))]
+    [InlineData(nameof(TypeConverterNoteData))]
+    [InlineData(nameof(MemberConverterNoteData))]
+    [InlineData(nameof(AbstractNoteData))]
+    [InlineData(nameof(InterfaceNoteData))]
+    public void AnUndeclaredPart_ThrowsAtModelBuild(string data)
+    {
+        _ = new AnyConverter<string>();    // shows CA1812 that the converter, named only in attributes, is used
+        var act = Build(data);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*'{data}.Value'*declaration*");
+    }
+
     internal sealed class Badge
     {
         public string Label { get; set; } = string.Empty;
@@ -217,6 +252,64 @@ public sealed class JsonColumnTests
     {
         [PersonalData(PersonalDataCategory.Contact)]
         Contact Contact { get; set; }
+    }
+
+    internal interface IKeyMemento
+    {
+        [SecretData]
+        string Token { get; set; }
+    }
+
+    internal sealed class Key : IKeyMemento
+    {
+        public string Token { get; set; } = string.Empty;
+    }
+
+    internal class Coded
+    {
+        [SecretData]
+        public virtual string Code { get; set; } = string.Empty;
+    }
+
+    internal sealed class Recoded : Coded
+    {
+        public override string Code { get; set; } = string.Empty;
+    }
+
+    internal sealed class Bag
+    {
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement> Rest { get; set; } = [];
+    }
+
+    [JsonConverter(typeof(AnyConverter<Wrapped>))]
+    internal sealed class Wrapped
+    {
+        public string Text { get; set; } = string.Empty;
+    }
+
+    internal sealed class Labelled
+    {
+        [JsonConverter(typeof(AnyConverter<string>))]
+        public string Text { get; set; } = string.Empty;
+    }
+
+    internal abstract class Shape
+    {
+        public int Sides { get; set; }
+    }
+
+    internal interface IShape
+    {
+        int Sides { get; }
+    }
+
+    // Written by a converter of its own, which the walk cannot see into; it is never run.
+    internal sealed class AnyConverter<T> : JsonConverter<T>
+    {
+        public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => throw new NotSupportedException();
     }
 
     internal interface IHealthNoteMemento
@@ -351,6 +444,87 @@ public sealed class JsonColumnTests
         [JsonColumn]
         [StoredInClear("test fixture")]
         public Contact Contact { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class KeyNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public List<Key> Keys { get; set; } = [new Key()];
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class CodeNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Recoded Code { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class ExtensionNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Bag Value { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class TypeConverterNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Wrapped Value { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class MemberConverterNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Labelled Value { get; set; } = new();
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class AbstractNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public Shape? Value { get; set; }
+    }
+
+    [SharedAcrossTenants("test fixture")]
+    internal sealed class InterfaceNoteData
+    {
+        public Guid Id { get; set; }
+
+        [JsonColumn]
+        public IShape? Value { get; set; }
+    }
+
+    // Builds the model of a context over the named data class and adds a row of it.
+    private static Action Build(string data) => data switch
+    {
+        nameof(ExtensionNoteData) => () => Build(new ExtensionNoteData()),
+        nameof(TypeConverterNoteData) => () => Build(new TypeConverterNoteData()),
+        nameof(MemberConverterNoteData) => () => Build(new MemberConverterNoteData()),
+        nameof(AbstractNoteData) => () => Build(new AbstractNoteData()),
+        nameof(InterfaceNoteData) => () => Build(new InterfaceNoteData()),
+        _ => throw new ArgumentOutOfRangeException(nameof(data), data, "Not a fixture of the theory."),
+    };
+
+    private static void Build<TData>(TData row)
+        where TData : class
+    {
+        using var scope = new Scope<TData>();
+        scope.Context.Add(row);
     }
 
     private sealed class NoteContext<TData>(DbContextOptions<NoteContext<TData>> options, IYafDbContextServices services)

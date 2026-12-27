@@ -15,7 +15,8 @@ namespace YAF.Persistence.EfCore;
 /// The column holds the value in clear. The model fails to build with an <see cref="InvalidOperationException"/> when anything stored in it
 /// is classified other than public or internal: the member itself, the member of the same name of an interface the class implements (the
 /// memento's), or, anywhere in what the serializer writes, a type, the underlying type of a nullable value, an element of a collection or
-/// array, a dictionary key or value, a type declared with <c>[JsonDerivedType]</c>, or a written member of any of them. It fails too when the
+/// array, a dictionary key or value, a type declared with <c>[JsonDerivedType]</c>, or a written member of any of them, read also on the
+/// interfaces a type implements and on the base declaration of an overridden member. It fails too when the
 /// declaration does not show what is written: a part typed <see cref="object"/>, <c>JsonElement</c>, <c>JsonDocument</c> or <c>JsonNode</c>, an
 /// abstract type or interface without declared derived types, extension data, or a converter other than those of
 /// <see cref="System.Text.Json"/>, of smart enumerations and of typed ids.

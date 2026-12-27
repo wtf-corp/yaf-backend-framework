@@ -70,7 +70,8 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
     }
 
     // Walks the type as the serializer writes it, each type once: its own classification and that of each written member, its declared derived
-    // types, the base interfaces of an interface, its members, keys and elements. Sets undeclared when a part's stored form is not known from its
+    // types, the base interfaces of an interface, its members, keys and elements; the classifications of the interfaces it implements and of
+    // their members of the same name as a written member. Sets undeclared when a part's stored form is not known from its
     // declaration, or the serializer cannot describe it.
     private static void Collect(Type type, List<DataClassificationAttribute> found, ref bool undeclared, HashSet<Type> visited)
     {
@@ -80,8 +81,10 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
             return;
         }
 
-        found.AddRange(Classifications(type));
-        foreach (var contract in type.IsInterface ? type.GetInterfaces() : [])
+        // The interfaces a type implements are read for their classifications only, not as parts: YAF classifies on the memento interface.
+        var contracts = type.GetInterfaces();
+        found.AddRange(contracts.Prepend(type).SelectMany(Classifications));
+        foreach (var contract in type.IsInterface ? contracts : [])
         {
             Collect(contract, found, ref undeclared, visited);
         }
@@ -105,8 +108,10 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
 
         foreach (var property in info.Properties.Where(property => property.Get is not null))
         {
+            var name = (property.AttributeProvider as MemberInfo)?.Name ?? property.Name;
             found.AddRange(Classifications(property.AttributeProvider));
             found.AddRange(Classifications(property.AssociatedParameter?.AttributeProvider));
+            found.AddRange(contracts.Select(contract => contract.GetProperty(name)).SelectMany(Classifications));
             undeclared |= property.IsExtensionData || property.CustomConverter is { } converter && !IsKnown(converter.GetType());
             Collect(property.PropertyType, found, ref undeclared, visited);
         }
@@ -127,8 +132,12 @@ internal sealed class JsonColumnConvention : IEntityTypeAddedConvention
     private static bool IsKnown(Type converter) =>
         converter.Assembly == typeof(JsonSerializer).Assembly || converter.Assembly == typeof(EnumerationJsonConverterFactory).Assembly;
 
+    // Attribute.GetCustomAttributes follows an overridden property to its base declarations; PropertyInfo.GetCustomAttributes does not.
     private static IEnumerable<DataClassificationAttribute> Classifications(ICustomAttributeProvider? provider)
-        => (provider?.GetCustomAttributes(typeof(DataClassificationAttribute), inherit: true) ?? []).Cast<DataClassificationAttribute>()
+        => (provider is MemberInfo member
+                ? Attribute.GetCustomAttributes(member, typeof(DataClassificationAttribute), inherit: true)
+                : provider?.GetCustomAttributes(typeof(DataClassificationAttribute), inherit: true) ?? [])
+            .OfType<DataClassificationAttribute>()
             .Where(attribute => attribute.Classification != YafTaxonomy.Public && attribute.Classification != YafTaxonomy.Internal);
 
     private interface IJsonMapping
