@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using YAF.Application;
 using YAF.Core;
+using YAF.Http.Concurrency;
 using YAF.Http.Controllers;
 using static Http.Controllers.Tests.SendTests;
 
@@ -56,6 +57,18 @@ public sealed class ControllerJsonTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task IfMatch_BindsFromTheHeader()
+    {
+        const string Version = "0193a4b56c7d7e8f9a0b1c2d3e4f5a03";
+        using var request = new HttpRequestMessage(HttpMethod.Put, new Uri("/controller/sessions", UriKind.Relative));
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{Version}\"");
+
+        using var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        (await BodyAsync(response)).Should().Be(Version);
+    }
+
+    [Fact]
     public void AddYafControllers_IsIdempotent()
     {
         var services = new ServiceCollection();
@@ -97,5 +110,9 @@ public sealed class ControllerJsonTests : IAsyncLifetime
         [HttpPatch("sessions")]
         public ContentResult Patch(SessionPatch patch) =>
             Content(patch == new SessionPatch(default) ? "none" : patch.Title.Value ?? "null", "text/plain");
+
+        // MVC binds IfMatch from the header through its TryParse, as minimal APIs do (research §3).
+        [HttpPut("sessions")]
+        public ContentResult Put([FromHeader(Name = "If-Match")] IfMatch ifMatch) => Content(ifMatch.Version.Value.ToString("N"), "text/plain");
     }
 }

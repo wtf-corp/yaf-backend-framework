@@ -17,12 +17,17 @@ public static class YafControllerServiceCollectionExtensions
     /// of <see cref="HttpErrors.MalformedRequest"/>, as in minimal APIs. Each action takes its edge authorization from the marker of the
     /// request it dispatches, named with <see cref="DispatchesAttribute"/> or listed in the generated
     /// <see cref="Registration.IActionRequestRegistry"/> of its assembly; an action with neither is denied unless it declares its access by
-    /// hand. Calling it again changes nothing.
+    /// hand. Each action's endpoint describes the responses of the <c>Send</c> method it calls, with the value type of its request's result,
+    /// as the typed results of a minimal API endpoint do, and a failure as the default response, a problem document. Calling it again
+    /// changes nothing.
     /// </summary>
     /// <remarks>
     /// Call <c>AddYafHttp</c> too, and map the controllers after <c>UseYafHttp</c>. When MVC's options are first read, the naming policy,
     /// the handling of unmapped members and duplicate properties, the maximum depth, the type info resolver and the converters are copied
-    /// from the minimal API options; other settings are not. A missing member binds as in minimal APIs: MVC infers no required member.
+    /// from the minimal API options; other settings are not. A missing member binds as in minimal APIs: MVC infers no required member. The
+    /// responses are read from the action's own code: an action that calls no <c>Send</c> method, or more than one, or calls it only from a
+    /// lambda or a local function, describes none, and a status code or default response the action or its controller declares with
+    /// <see cref="ProducesResponseTypeAttribute"/> or <see cref="ProducesDefaultResponseTypeAttribute"/> keeps that declaration.
     /// </remarks>
     /// <example>
     /// <code language="csharp">
@@ -53,6 +58,7 @@ public static class YafControllerServiceCollectionExtensions
         {
             options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
             options.Conventions.Add(new DispatchedRequestConvention());
+            options.Conventions.Add(new ResponseTypeConvention());
         });
         services.AddSingleton(new Registered(builder));
         services.AddOptions<MvcJsonOptions>().Configure<IOptions<HttpJsonOptions>>(static (mvc, http) =>
