@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The test application of the HTTP parity suite (08 §7 item 1; 15 §6): use cases, context and migrations, hosted once on minimal APIs
+       and once on controllers by the projects beside it (specs/0038-m9-http-breadth/plan.md, T42). A library, so both hosts reference it.
+       Never packed. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <YafServiceCode>parity</YafServiceCode>
+    <!-- dotnet ef runs here for the app's migration: Roslyn is then the version EF Core Design needs (Directory.Packages.props). -->
+    <YafEfDesignTools>true</YafEfDesignTools>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The generic host that the design-time factory builds the context with, as the hosts register it. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the app gets both here as an app gets them from the package
+       (specs/0009-domain/research.md §6). YAF.Testing gives the design-time factory its execution context and clock. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/Persistence.EfCore.PostgreSql/Persistence.EfCore.PostgreSql.csproj" />
+    <ProjectReference Include="../../../src/Testing/Testing.csproj" />
+  </ItemGroup>
+
+  <!-- The suite (T46) seeds and reads the internal data class. As in the samples, CA1812 then leaves the handlers, which only the generated registry creates. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Http.Parity.Tests" />
+  </ItemGroup>
+
+  <Import Project="../../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>
