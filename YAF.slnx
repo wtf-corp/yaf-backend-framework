@@ -54,6 +54,7 @@
     <Project Path="tests/Fixtures/ErrorsBeta/ErrorsBeta.csproj" />
     <Project Path="tests/Fixtures/IntegrationTestApp/IntegrationTestApp.csproj" />
     <Project Path="tests/Fixtures/ParityApp/ParityApp.csproj" />
+    <Project Path="tests/Fixtures/ParityApp.Controllers/ParityApp.Controllers.csproj" />
     <Project Path="tests/Fixtures/ParityApp.MinimalApis/ParityApp.MinimalApis.csproj" />
     <Project Path="tests/Http.Controllers.Tests/Http.Controllers.Tests.csproj" />
     <Project Path="tests/Http.MinimalApis.Tests/Http.MinimalApis.Tests.csproj" />
