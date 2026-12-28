@@ -220,6 +220,13 @@ YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.NoTenantIsRefus
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AForeignTenantsItemIs404() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AMissingPermissionIs403AtTheEdgeBeforeBinding() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AnAnonymousRequestPassesWithoutAToken() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.IfMatchWithTheCurrentTagReplaces() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AStaleIfMatchIs412VersionMismatch() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.NoIfMatchOnARequiresIfMatchRequestIs412IfMatchRequired() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.IfNoneMatchIs304() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AReplayIsTheFirstAnswerByteForByte() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AReplayWithAnotherPayloadIs409KeyReused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AMalformedKeyIs400() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParityRoutes
 const YAF.Testing.Integration.Http.HttpParityRoutes.Items = "/items" -> string!
 const YAF.Testing.Integration.Http.HttpParityRoutes.Item = "/items/{id}" -> string!

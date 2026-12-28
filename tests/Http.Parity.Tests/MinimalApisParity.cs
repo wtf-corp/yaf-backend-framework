@@ -82,6 +82,28 @@ public sealed class MinimalApisParity
     [Fact]
     public Task AnAnonymousRequest_PassesWithoutAToken() => RunAsync(suite => suite.AnAnonymousRequestPassesWithoutAToken());
 
+    [Fact]
+    public Task IfMatchWithTheCurrentTag_Replaces() => RunAsync(suite => suite.IfMatchWithTheCurrentTagReplaces());
+
+    [Fact]
+    public Task AStaleIfMatch_Is412VersionMismatch() => RunAsync(suite => suite.AStaleIfMatchIs412VersionMismatch());
+
+    [Fact]
+    public Task NoIfMatchOnARequiresIfMatchRequest_Is412IfMatchRequired() =>
+        RunAsync(suite => suite.NoIfMatchOnARequiresIfMatchRequestIs412IfMatchRequired());
+
+    [Fact]
+    public Task IfNoneMatch_Is304() => RunAsync(suite => suite.IfNoneMatchIs304());
+
+    [Fact]
+    public Task AReplay_IsTheFirstAnswerByteForByte() => RunAsync(suite => suite.AReplayIsTheFirstAnswerByteForByte());
+
+    [Fact]
+    public Task AReplayWithAnotherPayload_Is409KeyReused() => RunAsync(suite => suite.AReplayWithAnotherPayloadIs409KeyReused());
+
+    [Fact]
+    public Task AMalformedKey_Is400() => RunAsync(suite => suite.AMalformedKeyIs400());
+
     private static async Task RunAsync(Func<Suite, Task> check)
     {
         using var host = new YafWebApplicationFactory<MinimalApisHost, ParityContext>(ParityServices.ConnectionName);
