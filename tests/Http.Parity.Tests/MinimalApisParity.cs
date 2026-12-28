@@ -67,6 +67,21 @@ public sealed class MinimalApisParity
     [Fact]
     public Task AMergePatch_ChangesOnlyTheGivenMembers() => RunAsync(suite => suite.AMergePatchChangesOnlyTheGivenMembers());
 
+    [Fact]
+    public Task NoToken_Is401() => RunAsync(suite => suite.NoTokenIs401());
+
+    [Fact]
+    public Task NoTenant_IsRefused() => RunAsync(suite => suite.NoTenantIsRefused());
+
+    [Fact]
+    public Task AForeignTenantsItem_Is404() => RunAsync(suite => suite.AForeignTenantsItemIs404());
+
+    [Fact]
+    public Task AMissingPermission_Is403AtTheEdgeBeforeBinding() => RunAsync(suite => suite.AMissingPermissionIs403AtTheEdgeBeforeBinding());
+
+    [Fact]
+    public Task AnAnonymousRequest_PassesWithoutAToken() => RunAsync(suite => suite.AnAnonymousRequestPassesWithoutAToken());
+
     private static async Task RunAsync(Func<Suite, Task> check)
     {
         using var host = new YafWebApplicationFactory<MinimalApisHost, ParityContext>(ParityServices.ConnectionName);

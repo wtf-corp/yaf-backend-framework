@@ -215,6 +215,11 @@ YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.ADuplicatePrope
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AControlCharacterIsInvalidCharactersAndNothingIsStored() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.LessThanAndAmpersandAreStoredAndReturnedUnchanged() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AMergePatchChangesOnlyTheGivenMembers() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.NoTokenIs401() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.NoTenantIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AForeignTenantsItemIs404() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AMissingPermissionIs403AtTheEdgeBeforeBinding() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AnAnonymousRequestPassesWithoutAToken() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParityRoutes
 const YAF.Testing.Integration.Http.HttpParityRoutes.Items = "/items" -> string!
 const YAF.Testing.Integration.Http.HttpParityRoutes.Item = "/items/{id}" -> string!
