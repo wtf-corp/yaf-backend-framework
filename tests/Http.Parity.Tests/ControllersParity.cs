@@ -104,6 +104,33 @@ public sealed class ControllersParity
     [Fact]
     public Task AMalformedKey_Is400() => RunAsync(suite => suite.AMalformedKeyIs400());
 
+    [Fact]
+    public Task OverTheLimit_Is429WithRetryAfter() => RunAsync(suite => suite.OverTheLimitIs429WithRetryAfter());
+
+    [Fact]
+    public Task EveryResponse_HasTheSecurityHeaders() => RunAsync(suite => suite.EveryResponseHasTheSecurityHeaders());
+
+    [Fact]
+    public Task CacheControl_WithoutETag_IsNoStore() => RunAsync(suite => suite.CacheControlWithoutETagIsNoStore());
+
+    [Fact]
+    public Task CacheControl_WithETag_IsPrivateNoCache() => RunAsync(suite => suite.CacheControlWithETagIsPrivateNoCache());
+
+    [Fact]
+    public Task APreflightFromAListedOrigin_IsAllowed() => RunAsync(suite => suite.APreflightFromAListedOriginIsAllowed());
+
+    [Fact]
+    public Task APreflightFromAnUnlistedOrigin_GetsNoCorsHeader() => RunAsync(suite => suite.APreflightFromAnUnlistedOriginGetsNoCorsHeader());
+
+    [Fact]
+    public Task AnUnknownQueryParameter_Is400() => RunAsync(suite => suite.AnUnknownQueryParameterIs400());
+
+    [Fact]
+    public Task AHugePageSize_IsClamped() => RunAsync(suite => suite.AHugePageSizeIsClamped());
+
+    [Fact]
+    public Task ACursor_PagesTheListToItsEnd() => RunAsync(suite => suite.ACursorPagesTheListToItsEnd());
+
     private static async Task RunAsync(Func<Suite, Task> check)
     {
         using var host = new YafWebApplicationFactory<ControllersHost, ParityContext>(ParityServices.ConnectionName);
