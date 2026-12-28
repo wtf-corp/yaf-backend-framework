@@ -209,6 +209,12 @@ YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.DeleteIs204() -
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.EachErrorKindHasItsStatusAndCode(YAF.Core.Results.ErrorKind kind) -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.ValidationErrorsNameTheirTargets() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.EveryProblemHasTraceIdAndCode(YAF.Core.Results.ErrorKind kind) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.MalformedJsonIsMalformedRequest() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AnUnknownMemberIsMalformed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.ADuplicatePropertyIsMalformed() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AControlCharacterIsInvalidCharactersAndNothingIsStored() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.LessThanAndAmpersandAreStoredAndReturnedUnchanged() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AMergePatchChangesOnlyTheGivenMembers() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParityRoutes
 const YAF.Testing.Integration.Http.HttpParityRoutes.Items = "/items" -> string!
 const YAF.Testing.Integration.Http.HttpParityRoutes.Item = "/items/{id}" -> string!

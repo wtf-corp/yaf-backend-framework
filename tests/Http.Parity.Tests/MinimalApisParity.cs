@@ -48,6 +48,25 @@ public sealed class MinimalApisParity
     [InlineData(ErrorKind.Failure)]
     public Task EveryProblem_HasTraceIdAndCode(ErrorKind kind) => RunAsync(suite => suite.EveryProblemHasTraceIdAndCode(kind));
 
+    [Fact]
+    public Task MalformedJson_IsMalformedRequest() => RunAsync(suite => suite.MalformedJsonIsMalformedRequest());
+
+    [Fact]
+    public Task AnUnknownMember_IsMalformed() => RunAsync(suite => suite.AnUnknownMemberIsMalformed());
+
+    [Fact]
+    public Task ADuplicateProperty_IsMalformed() => RunAsync(suite => suite.ADuplicatePropertyIsMalformed());
+
+    [Fact]
+    public Task AControlCharacter_IsInvalidCharactersAndNothingIsStored() =>
+        RunAsync(suite => suite.AControlCharacterIsInvalidCharactersAndNothingIsStored());
+
+    [Fact]
+    public Task LessThanAndAmpersand_AreStoredAndReturnedUnchanged() => RunAsync(suite => suite.LessThanAndAmpersandAreStoredAndReturnedUnchanged());
+
+    [Fact]
+    public Task AMergePatch_ChangesOnlyTheGivenMembers() => RunAsync(suite => suite.AMergePatchChangesOnlyTheGivenMembers());
+
     private static async Task RunAsync(Func<Suite, Task> check)
     {
         using var host = new YafWebApplicationFactory<MinimalApisHost, ParityContext>(ParityServices.ConnectionName);
