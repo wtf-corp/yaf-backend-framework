@@ -58,6 +58,7 @@
     <Project Path="tests/Fixtures/ParityApp.MinimalApis/ParityApp.MinimalApis.csproj" />
     <Project Path="tests/Http.Controllers.Tests/Http.Controllers.Tests.csproj" />
     <Project Path="tests/Http.MinimalApis.Tests/Http.MinimalApis.Tests.csproj" />
+    <Project Path="tests/Http.Parity.Tests/Http.Parity.Tests.csproj" />
     <Project Path="tests/Http.Tests/Http.Tests.csproj" />
     <Project Path="tests/Infrastructure.Tests/Infrastructure.Tests.csproj" />
     <Project Path="tests/Messaging.RabbitMq.Tests/Messaging.RabbitMq.Tests.csproj" />

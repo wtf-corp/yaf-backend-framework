@@ -34,7 +34,7 @@ namespace YAF.Testing.Integration.Security;
 /// user holds no grant (<c>core.authorization.forbidden</c>), and the user's tenant with another tenant in the address
 /// (<c>core.tenant.mismatch</c>). The other tenant goes in the route value <c>TenantResolution:RouteParameter</c> where the route has
 /// one, in the query parameter of that name otherwise, which the framework checks alike; an endpoint with
-/// <see cref="Http.Authorization.CrossTenantAttribute"/> is left out of that request. In the other three requests a route with that
+/// <see cref="YAF.Http.Authorization.CrossTenantAttribute"/> is left out of that request. In the other three requests a route with that
 /// parameter holds the request's tenant where it is a UUID, the user's own otherwise; without a tenant in the header, such a route is
 /// <c>core.tenant.mismatch</c> unless the endpoint is cross-tenant. The suite sends the tenant in the header
 /// <c>TenantResolution:Header</c>, and refuses to run for another source. The tables are read before and after, in the scope of the

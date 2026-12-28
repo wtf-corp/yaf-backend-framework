@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The HTTP parity suite against both hosts of the parity application (08 §7 item 1; 15 §6; specs/0038-m9-http-breadth/plan.md, T46).
+       The suite and its expectations are HttpParity<,> of YAF.Testing.Integration; each host has a derived class here. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <YafServiceCode>tests</YafServiceCode>
+    <DeterministicSourcePaths>false</DeterministicSourcePaths>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <!-- A project reference carries neither the analyzers nor YAF.Core.props, so the fixtures get both here as an app gets them from the
+       package (specs/0009-domain/research.md §6). -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Analyzers/Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Testing.Integration/Testing.Integration.csproj" />
+    <ProjectReference Include="../Fixtures/ParityApp.Controllers/ParityApp.Controllers.csproj" />
+    <ProjectReference Include="../Fixtures/ParityApp.MinimalApis/ParityApp.MinimalApis.csproj" />
+  </ItemGroup>
+
+  <Import Project="../../src/Core/buildTransitive/YAF.Core.props" />
+
+</Project>

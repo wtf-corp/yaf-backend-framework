@@ -201,3 +201,28 @@ YAF.Testing.Integration.JobsOperations.RunDueAsync(System.Threading.Cancellation
 YAF.Testing.Integration.JobsOperations.Scheduled<T>() -> System.Collections.Generic.IReadOnlyList<YAF.Application.Jobs.JobInfo!>!
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Cron.get -> YAF.Testing.Integration.CronOperations!
 YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint, TDbContext>.Jobs.get -> YAF.Testing.Integration.JobsOperations!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.HttpParity(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.CreateIs201WithLocationAndBody() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.GetIs200() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.DeleteIs204() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.EachErrorKindHasItsStatusAndCode(YAF.Core.Results.ErrorKind kind) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.ValidationErrorsNameTheirTargets() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.EveryProblemHasTraceIdAndCode(YAF.Core.Results.ErrorKind kind) -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParityRoutes
+const YAF.Testing.Integration.Http.HttpParityRoutes.Items = "/items" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.Item = "/items/{id}" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.Submissions = "/submissions" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.UnauthenticatedProbe = "/probes/unauthenticated" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.ForbiddenProbe = "/probes/forbidden" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.NotFoundProbe = "/probes/not-found" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.ConflictProbe = "/probes/conflict" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.PreconditionFailedProbe = "/probes/precondition-failed" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.RateLimitedProbe = "/probes/rate-limited" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.UnavailableProbe = "/probes/unavailable" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.FailureProbe = "/probes/failure" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.ValidationProbe = "/probes/validation" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.PermissionProbe = "/probes/permission" -> string!
+const YAF.Testing.Integration.Http.HttpParityRoutes.AnonymousProbe = "/probes/anonymous" -> string!
+static YAF.Testing.Integration.Http.HttpParityRoutes.ItemOf(string! id) -> string!
+static YAF.Testing.Integration.Http.HttpParityRoutes.ErrorProbe(YAF.Core.Results.ErrorKind kind) -> string!
