@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
+using YAF.Core;
 
 namespace YAF.Application.Input;
 
@@ -14,6 +15,9 @@ internal static class StringReader
 
     // The compiled readers of a type's public readable properties, with their camelCase names, built once per type.
     private static readonly ConcurrentDictionary<Type, (string Name, Func<object, object?> Read)[]> s_members = new();
+
+    // The compiled readers of the value of an Optional<T>, built once per type: the value when one was supplied, otherwise null.
+    private static readonly ConcurrentDictionary<Type, Func<object, object?>> s_optionals = new();
 
     /// <summary>Reads the request and returns the camelCase path of every string that is not acceptable, in the order read.</summary>
     /// <param name="request">The request to read; it is not changed.</param>
@@ -89,6 +93,10 @@ internal static class StringReader
                 }
 
                 return;
+            case object when IsOptional(value.GetType()):
+                // An optional is read at the member's own path, and only when the caller supplied a value.
+                Walk(s_optionals.GetOrAdd(value.GetType(), CompileOptional)(value), path, depth, targets);
+                return;
             default:
                 var members = Members(value.GetType());
                 if (members.Length > 0 && depth >= MaxDepth)
@@ -117,6 +125,19 @@ internal static class StringReader
                     .Where(property => property.GetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0)
                     .Select(property => (JsonNamingPolicy.CamelCase.ConvertName(property.Name), Compile(type, property))),
             ]);
+
+    private static bool IsOptional(Type type) => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Optional<>);
+
+    private static Func<object, object?> CompileOptional(Type type)
+    {
+        var instance = Expression.Parameter(typeof(object), "instance");
+        var optional = Expression.Convert(instance, type);
+        var read = Expression.Condition(
+            Expression.Property(optional, nameof(Optional<object>.HasValue)),
+            Expression.Convert(Expression.Property(optional, nameof(Optional<object>.Value)), typeof(object)),
+            Expression.Constant(null, typeof(object)));
+        return Expression.Lambda<Func<object, object?>>(read, instance).Compile();
+    }
 
     private static Func<object, object?> Compile(Type type, PropertyInfo property)
     {

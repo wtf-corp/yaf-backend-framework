@@ -1,6 +1,7 @@
 using YAF.Application;
 using YAF.Application.Input;
 using YAF.Application.Pipeline;
+using YAF.Core;
 using YAF.Core.Results;
 using YAF.Testing;
 
@@ -80,6 +81,38 @@ public sealed class InputGuardTests
         _received.Should().BeSameAs(query);
     }
 
+    [Fact]
+    public async Task AnOptionalMemberNotSupplied_Passes()
+    {
+        var command = new ChangeRoomCommand(default, default);
+
+        var result = await SendAsync(command);
+
+        result.ShouldSucceed();
+        _received.Should().BeSameAs(command);
+    }
+
+    [Fact]
+    public async Task AnOptionalMemberWithAControlCharacter_FailsAtTheMembersTarget()
+    {
+        var result = await SendAsync(new ChangeRoomCommand("Room\u0007A", default));
+
+        result.ShouldFailWith(InputErrors.InvalidCharacters);
+        result.Errors.Should().ContainSingle().Which.Target.Should().Be("title");
+        _received.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnOptionalMemberSuppliedAsNull_Passes()
+    {
+        var command = new ChangeRoomCommand("Room A", (string?)null);
+
+        var result = await SendAsync(command);
+
+        result.ShouldSucceed();
+        _received.Should().BeSameAs(command);
+    }
+
     private ValueTask<Result> SendAsync<TCommand>(TCommand command)
         where TCommand : ICommand<Result> =>
         new InputGuardMiddleware<TCommand, Result>().InvokeAsync(command, Handle(command), Ct);
@@ -91,6 +124,8 @@ public sealed class InputGuardTests
     };
 
     private sealed record RenameRoomCommand(string NewName, string? Description) : ICommand<Result>;
+
+    private sealed record ChangeRoomCommand(Optional<string> Title, Optional<string?> Description) : ICommand<Result>;
 
     private sealed record FindRoomQuery(string Name) : IQuery<Result>;
 
