@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -63,6 +65,38 @@ public sealed class SecurityHeadersTests : IAsyncLifetime
         using var response = await GetAsync(_host, "/cached");
 
         Header(response, "Cache-Control").Should().Be("public, max-age=60");
+    }
+
+    // The platform's exception handler writes no-cache,no-store on its path; 08 §6 asks for no-store there too.
+    [Fact]
+    public async Task AMalformedBody_IsNoStore()
+    {
+        using var body = new StringContent("{", Encoding.UTF8, "application/json");
+
+        using var response = await _host.Client.PostAsync(new Uri("/notes", UriKind.Relative), body, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("core.request.malformed");
+        Header(response, "Cache-Control").Should().Be("no-store");
+    }
+
+    [Fact]
+    public async Task AnUnhandledException_IsNoStore()
+    {
+        using var response = await GetAsync(_host, "/failing");
+
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        Header(response, "Cache-Control").Should().Be("no-store");
+    }
+
+    [Fact]
+    public async Task AnETagSetBeforeTheException_IsNoStore()
+    {
+        using var response = await GetAsync(_host, "/tagged-failing");
+
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        response.Headers.ETag.Should().BeNull();
+        Header(response, "Cache-Control").Should().Be("no-store");
     }
 
     [Fact]
@@ -139,6 +173,12 @@ public sealed class SecurityHeadersTests : IAsyncLifetime
         {
             context.Response.Headers.CacheControl = "public, max-age=60";
             return "cached";
+        });
+        anonymous.MapPost("/notes", static (JsonElement note) => TypedResults.Ok(note));
+        anonymous.MapGet("/tagged-failing", static (HttpContext context) =>
+        {
+            context.Response.Headers.ETag = "\"7\"";
+            return Fail();
         });
     }
 }

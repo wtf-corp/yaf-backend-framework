@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 
@@ -20,7 +21,9 @@ internal sealed class SecurityHeadersMiddleware(RequestDelegate next, IOptions<H
             response.Headers["Permissions-Policy"] = headers.PermissionsPolicy;
 
             // A response that set its own Cache-Control keeps it. One with an ETag may be kept by the client, which must revalidate it.
-            if (string.IsNullOrEmpty(response.Headers.CacheControl))
+            // On the exception path the platform's exception handler has written its own value and removed the ETag; its callback,
+            // registered later, runs first, so the value of 08 §6 is written over it.
+            if (string.IsNullOrEmpty(response.Headers.CacheControl) || response.HttpContext.Features.Get<IExceptionHandlerFeature>() is not null)
             {
                 response.Headers.CacheControl = string.IsNullOrEmpty(response.Headers.ETag) ? "no-store" : "private, no-cache";
             }
