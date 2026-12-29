@@ -95,18 +95,20 @@ public sealed class MigratorTests(YafPostgreSqlFixture postgres) : IClassFixture
         (await migrate.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*ConnectionStrings:courses-migrator*");
     }
 
-    // The container's connection string sets no SSL Mode. The refusal comes before any connection: no migration history table exists.
+    // The fixture's connection strings set SSL Mode=VerifyFull, so the test lowers the migrator's to Prefer itself. The refusal comes
+    // before any connection: no migration history table exists.
     [Fact]
     public async Task Migrate_OutsideDevelopmentWithoutVerifyFull_FailsNamingTheKey()
     {
         var database = await postgres.CreateDatabaseWithRolesAsync($"migrator_{Guid.CreateVersion7():N}");
-        await using var services = Build(database.RuntimeConnectionString, database.MigratorConnectionString, Environments.Production);
+        var unverified = new NpgsqlConnectionStringBuilder(database.MigratorConnectionString) { SslMode = SslMode.Prefer }.ConnectionString;
+        await using var services = Build(database.RuntimeConnectionString, unverified, Environments.Production);
 
         var migrate = () => services.GetRequiredService<IDatabaseMigrator<CourseContext>>().MigrateAsync(_ct);
 
         var failure = await migrate.Should().ThrowAsync<InvalidOperationException>();
         failure.WithMessage("*ConnectionStrings:courses-migrator*VerifyFull*");
-        failure.Which.Message.Should().NotContain(database.MigratorConnectionString);
+        failure.Which.Message.Should().NotContain(unverified);
         (await HistoryTableExistsAsync(database.MigratorConnectionString)).Should().BeFalse();
     }
 

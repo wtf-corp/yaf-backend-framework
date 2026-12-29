@@ -12,7 +12,9 @@ namespace YAF.Testing.Integration;
 /// </summary>
 /// <remarks>
 /// xUnit starts the container through <see cref="InitializeAsync"/> before the first test of the collection; Docker must be running. The
-/// superuser's password is generated for each fixture and never leaves the connection strings this fixture returns.
+/// superuser's password is generated for each fixture and never leaves the connection strings this fixture returns. The server speaks TLS
+/// with a certificate signed by a CA generated for each fixture, and every connection string this fixture returns sets
+/// <c>SSL Mode=VerifyFull</c> and names that CA as its <c>Root Certificate</c>, as an app requires outside Development (05 §10).
 /// </remarks>
 /// <example>
 /// <code>
@@ -36,12 +38,28 @@ public sealed class YafPostgreSqlFixture : IAsyncLifetime
     /// <summary>The container image: the current PostgreSQL release, pinned in this one place.</summary>
     public const string Image = "postgres:19";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
-        .WithPassword(RandomNumberGenerator.GetHexString(32, lowercase: true))
-        .Build();
+    private readonly PostgreSqlTls _tls;
+    private readonly PostgreSqlContainer _container;
 
-    /// <summary>Gets the connection string of the container's default database, as the superuser. Valid once the fixture has started.</summary>
-    public string ConnectionString => _container.GetConnectionString();
+    /// <summary>Creates the fixture: generates its certificates and configures its container, which <see cref="InitializeAsync"/>
+    /// starts.</summary>
+    public YafPostgreSqlFixture()
+    {
+        _tls = PostgreSqlTls.Create();
+        _container = new PostgreSqlBuilder(Image)
+            .WithPassword(RandomNumberGenerator.GetHexString(32, lowercase: true))
+            .WithSsl(_tls.CertificatePath, _tls.KeyPath)
+            .Build();
+    }
+
+    /// <summary>Gets the connection string of the container's default database, as the superuser, with <c>SSL Mode=VerifyFull</c> and the
+    /// fixture's CA as its <c>Root Certificate</c>. Valid once the fixture has started.</summary>
+    public string ConnectionString => new DbConnectionStringBuilder
+    {
+        ConnectionString = _container.GetConnectionString(),
+        ["SSL Mode"] = "VerifyFull",
+        ["Root Certificate"] = _tls.RootCertificatePath,
+    }.ConnectionString;
 
     /// <summary>Creates a new, empty database in the container and returns its connection string, as the superuser.</summary>
     /// <param name="name">The database name: one to 63 of the characters <c>a</c>–<c>z</c>, <c>0</c>–<c>9</c> and <c>_</c>, unique
@@ -103,11 +121,28 @@ public sealed class YafPostgreSqlFixture : IAsyncLifetime
 
     /// <summary>Starts the container. xUnit calls this once, before the first test that uses the fixture.</summary>
     /// <returns>A task that completes when PostgreSQL accepts connections.</returns>
-    public async ValueTask InitializeAsync() => await _container.StartAsync().ConfigureAwait(false);
+    /// <exception cref="InvalidOperationException">The host the container is reached at is not one the certificate names
+    /// (<c>localhost</c>, <c>127.0.0.1</c> or <c>::1</c>), so <c>SSL Mode=VerifyFull</c> would refuse it.</exception>
+    public async ValueTask InitializeAsync()
+    {
+        await _container.StartAsync().ConfigureAwait(false);
 
-    /// <summary>Stops and removes the container. xUnit calls this once, after the last test that uses the fixture.</summary>
-    /// <returns>A task that completes when the container is gone.</returns>
-    public ValueTask DisposeAsync() => _container.DisposeAsync();
+        // Never a weaker SSL mode: a host the certificate does not name stops the start (research §11).
+        if (!PostgreSqlTls.Names(_container.Hostname))
+        {
+            throw new InvalidOperationException(
+                $"The test database's certificate names localhost, 127.0.0.1 and ::1, not the host '{_container.Hostname}' the container is reached at.");
+        }
+    }
+
+    /// <summary>Stops and removes the container and deletes its certificates. xUnit calls this once, after the last test that uses the
+    /// fixture.</summary>
+    /// <returns>A task that completes when the container and the certificates are gone.</returns>
+    public async ValueTask DisposeAsync()
+    {
+        await _container.DisposeAsync().ConfigureAwait(false);
+        _tls.Dispose();
+    }
 
     private static void ValidateName(string name)
     {
