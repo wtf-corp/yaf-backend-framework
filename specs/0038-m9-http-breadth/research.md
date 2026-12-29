@@ -9,6 +9,7 @@ What the plan relies on outside this repository's own code, checked on 2026-12-2
 - ASP.NET Core source, branch `main` of `dotnet/aspnetcore`, file `src/Middleware/RateLimiting/src/RateLimitingMiddleware.cs`, read on 2026-12-22 (§4).
 - PostgreSQL: the image `postgres:19` of `YafPostgreSqlFixture`; advisory locks as this repository already uses them (§7).
 - Testcontainers.PostgreSql 4.17.0 (tag `4.17.0`, commit `5edbe99a009d1d3bafaeec4ff4f45b85745b291f`), Npgsql 11.0.0 (tag `v11.0.0`, commit `4d174200ed48e3e3ab16419dbf84dd655da59de6`, the version `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 depends on) and Microsoft.AspNetCore.TestHost 11.0.0, on runtime 11.0.1 and Docker 29.10.2, read and probed on 2026-12-29 (§11).
+- ASP.NET Core source at tags `v11.0.0` (commit `1def4cdc07dc10fc267136060e3ef5c1a96d4a99`) and `v11.0.1` (commit `eaa350d1b3433cb72cdc1c80529274914e73374e`) of `dotnet/aspnetcore`, read through the GitHub API on 2026-12-29 (§12). The machine has both shared frameworks; `global.json` asks for SDK 11.0.100.
 
 ## 2. System.Text.Json (strict request JSON, `08` §3)
 
@@ -110,3 +111,30 @@ So `VerifyFull` matches an IP subject alternative name for a host given as an IP
 **Not verified:** which host `Hostname` gives on other Docker setups (a TCP endpoint, Docker inside a container, CI's Linux runners). The probe ran on Docker Desktop for Windows (npipe) and got `127.0.0.1`. T61 therefore fails the fixture's start, naming the host, when the certificate does not name the connection string's host; it never falls back to a weaker mode.
 
 **`TestServer` has no body-size feature** (T62). The probe's `TestServer` host (`UseTestServer`, Microsoft.AspNetCore.TestHost 11.0.0) read `IHttpMaxRequestBodySizeFeature` in its request delegate and received a `POST` of 2 097 152 bytes with `Content-Length`. Output: `status=200 feature=null read=2097152`. No limit feature is offered, so nothing that sets one limits a request there. T52's implementer saw the same answer, `200`, through the test app.
+
+## 12. The cache header of a refusal on the exception path (T64)
+
+Checked on 2026-12-29 in the source at the tags of §1. The files named below are the same at `v11.0.0` and `v11.0.1`, except `HttpProtocol.cs`, whose lines are quoted at `v11.0.1`. No probe: T52's implementer observed the outcome through the test app, `POST /notes (400): expected Cache-Control: no-store, got no-cache,no-store` (#2174).
+
+**The platform's exception handler writes `no-cache,no-store`.** `UseYafHttp` calls `UseExceptionHandler(new ExceptionHandlerOptions { … })` (`src/Http/YafHttpExtensions.cs`), which runs `ExceptionHandlerMiddlewareImpl` (`src/Middleware/Diagnostics/src/ExceptionHandler/ExceptionHandlerMiddlewareImpl.cs`). When it handles an exception and the response has not started, `HandleException`:
+
+- calls `ClearHttpContext(context)` (line 163), which calls `context.Response.Clear()` (line 300). `ResponseExtensions.Clear` (`src/Http/Http.Extensions/src/ResponseExtensions.cs`, lines 20–32) resets the status, clears the headers and empties a seekable body. It does not remove the `OnStarting` callbacks already registered;
+- sets `IExceptionHandlerFeature` and `IExceptionHandlerPathFeature` on the request's features (lines 165–166). Nothing removes them afterwards; the `finally` block restores only the path and the services (lines 280–287);
+- registers `context.Response.OnStarting(_clearCacheHeadersDelegate, context.Response)` (line 175), before it calls the `IExceptionHandler` services, so before `YafExceptionHandler` writes the problem;
+- `ClearCacheHeaders` (lines 307–315) sets `Cache-Control: no-cache,no-store`, `Pragma: no-cache` and `Expires: -1`, and removes the `ETag`.
+
+`ExceptionHandlerOptions` (same folder, `ExceptionHandlerOptions.cs`) has no member that turns this off: `ExceptionHandlingPath`, `CreateScopeForErrors`, `ExceptionHandler`, `AllowStatusCode404Response`, `StatusCodeSelector`, `SuppressDiagnosticsCallback`.
+
+**`OnStarting` callbacks run last registered first,** on both servers YAF's tests use:
+
+- Kestrel: `HttpProtocol` keeps them in a `Stack<KeyValuePair<Func<object, Task>, object>>` (`src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs`, line 43), pushes in `OnStarting` (line 818) and pops in `FireOnStarting` (line 846).
+- `TestServer`: `ResponseFeature.OnStarting` (`src/Hosting/TestHost/src/ResponseFeature.cs`, lines 74–87) wraps the earlier chain, calling the new callback first (line 84) and the earlier ones after it (line 85).
+
+**So, on the exception path:** `SecurityHeadersMiddleware` registered its callback when the request passed it, before the exception. The exception handler registers `ClearCacheHeaders` later. At the start of the response `ClearCacheHeaders` runs first and writes `no-cache,no-store`. The security headers' callback then finds `Cache-Control` set and keeps it, by its rule that a response's own value stays. The other headers of `08` §6 are written, because that callback sets them unconditionally. The `ETag` is gone by then, so the value `08` §6 asks for on that path is always `no-store`.
+
+**What follows for T64:**
+
+- The order of middleware cannot fix it. Any callback registered before the exception runs after `ClearCacheHeaders`. That also holds for a security headers step placed before the exception handler.
+- A value written by an `IExceptionHandler`, or by an `OnStarting` callback it registers, is overwritten by `ClearCacheHeaders`, which was registered earlier and therefore runs later. So on this path no value that an endpoint or a handler writes survives today.
+- The security headers' callback can tell the path by `IExceptionHandlerFeature`, which is set when the callback runs. Writing the `08` §6 value there whenever the feature is present replaces only the platform's value. On every other response the rule is unchanged.
+- `Pragma: no-cache` and `Expires: -1` stay. `08` §6 names only `Cache-Control`, and both agree with `no-store`.
