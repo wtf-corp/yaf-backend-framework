@@ -8,6 +8,7 @@ What the plan relies on outside this repository's own code, checked on 2026-12-2
 - Method: a throwaway `net11.0` web project outside the repository, which reflected over the shared framework and ran two small hosts. Its output is quoted below. Nothing of it is committed.
 - ASP.NET Core source, branch `main` of `dotnet/aspnetcore`, file `src/Middleware/RateLimiting/src/RateLimitingMiddleware.cs`, read on 2026-12-22 (§4).
 - PostgreSQL: the image `postgres:19` of `YafPostgreSqlFixture`; advisory locks as this repository already uses them (§7).
+- Testcontainers.PostgreSql 4.17.0 (tag `4.17.0`, commit `5edbe99a009d1d3bafaeec4ff4f45b85745b291f`), Npgsql 11.0.0 (tag `v11.0.0`, commit `4d174200ed48e3e3ab16419dbf84dd655da59de6`, the version `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 depends on) and Microsoft.AspNetCore.TestHost 11.0.0, on runtime 11.0.1 and Docker 29.10.2, read and probed on 2026-12-29 (§11).
 
 ## 2. System.Text.Json (strict request JSON, `08` §3)
 
@@ -74,3 +75,38 @@ Verified on 2026-12-24 against the reference assemblies of the installed shared 
 
 - `Microsoft.AspNetCore.Http.HttpResults` has no type and `TypedResults` no method for `304 Not Modified`: the documentation file names "NotModified" nowhere. `TypedResults.StatusCode(int)` returns a `StatusCodeHttpResult`, which T31's `HttpResultMapper.ToResponse<T>` returns for the `304`, so `Results<Ok<T>, StatusCodeHttpResult, ProblemHttpResult>` can hold every answer of the mapper for a value.
 - `Ok<T>` and `ProblemHttpResult` implement `IEndpointMetadataProvider.PopulateMetadata`; `StatusCodeHttpResult` does not. The `304` therefore adds no response metadata to an endpoint, and the API document does not list it until plan 0039 decides how to describe it.
+
+## 11. TLS on the test database, and `TestServer`'s body limit (T61, T63, T62)
+
+Checked on 2026-12-29: the source at the tags of §1, read through the GitHub API, and a probe. The probe was a throwaway `net11.0` console project outside the repository, referencing Testcontainers.PostgreSql 4.17.0, Npgsql 11.0.0 and Microsoft.AspNetCore.TestHost 11.0.0. It generated a CA and a server certificate with `CertificateRequest`, started `postgres:19` with TLS and connected in each mode below. Nothing of it is committed.
+
+**Testcontainers.PostgreSql 4.17.0** (`src/Testcontainers.PostgreSql/PostgreSqlBuilder.cs`):
+
+- `WithSsl` takes **file paths**, not PEM content: `public override PostgreSqlBuilder WithSsl(FilePath certificateFilePath, FilePath certificateKeyFilePath)` (line 140), `WithSsl(string certificateFilePath, string certificateKeyFilePath, string caCertificateFilePath)` (line 153) and `WithSsl(FilePath, FilePath, FilePath)` (line 165). The probe called `WithSsl(string, string)`, an overload of the base builder that the package's XML documentation does not list; it compiled and worked.
+- `Build` maps the files to `/etc/ssl/postgresql/server.crt` and `server.key` and adds `-c ssl=on`, `-c ssl_cert_file=/var/run/postgresql/ssl/server.crt` and `-c ssl_key_file=…/server.key` (lines 183–187); `ssl_ca_file` only when a CA is given (lines 190–194).
+- When the image keeps its own entrypoint, it runs `install -d /var/run/postgresql/ssl; install -m 600 /etc/ssl/postgresql/* /var/run/postgresql/ssl; if [ "$(id -u)" = 0 ]; then chown -R postgres /var/run/postgresql/ssl; fi; exec docker-entrypoint.sh "$@"` (line 34, set at line 209). The comment above it says why: PostgreSQL accepts a key only with mode 0600 owned by the server's user, or 0640 owned by root. The probe's log shows the key copied in with mode 0644, and the server then started with TLS.
+- **No SSL mode in the connection string.** `PostgreSqlContainer.GetConnectionString()` (`src/Testcontainers.PostgreSql/PostgreSqlContainer.cs`, lines 23–31) writes only `Host`, `Port`, `Database`, `Username` and `Password`. The probe read `Host=127.0.0.1`, no `SSL Mode` key, so Npgsql's default `Prefer`.
+
+**Npgsql 11.0.0:**
+
+- `NpgsqlConnectionStringBuilder.RootCertificate`, keyword `Root Certificate`, is "Location of a CA certificate used to validate the server certificate" (`src/Npgsql/NpgsqlConnectionStringBuilder.cs`, lines 559–562). It is a path.
+- With `VerifyCA` or `VerifyFull` and a root certificate, `SslRootValidation` (`src/Npgsql/Internal/NpgsqlConnector.cs`, lines 1869–1906) imports the PEM file, puts it in `CustomTrustStore` with `X509ChainTrustMode.CustomRootTrust` and builds the chain. The client therefore trusts the given CA alone, not the machine's store.
+- For `VerifyFull` it refuses on `SslPolicyErrors.RemoteCertificateNameMismatch` (line 1879). `SslStream` computes that from `TargetHost = host` (line 1176), the connection string's `Host`.
+
+**The host-name check, probed** (server certificate signed by the generated CA; subject `CN=localhost`):
+
+| Subject alternative names | `Host` | Root certificate | Result |
+|---|---|---|---|
+| DNS `localhost`, IP `127.0.0.1`, IP `::1` | `127.0.0.1` | the CA | opened, `pg_stat_ssl.ssl` true, TLSv1.3 |
+| the same | `localhost` | the CA | opened, TLSv1.3 |
+| the same | either | another generated CA | refused: "The remote certificate was rejected by the provided RemoteCertificateValidationCallback" |
+| DNS `localhost` only | `127.0.0.1` | the CA | refused, the same message |
+| DNS `localhost` only | `localhost` | the CA | opened |
+| IP `127.0.0.1` and `::1` only | `127.0.0.1` | the CA | opened |
+| IP `127.0.0.1` and `::1` only | `localhost` | the CA | opened. The SAN holds no DNS name, so .NET fell back to the subject's `CN=localhost` |
+
+So `VerifyFull` matches an IP subject alternative name for a host given as an IP address, and refuses a certificate that does not name the host. T61 keeps connecting by the host Testcontainers gives, and names `localhost`, `127.0.0.1` and `::1` in the certificate. Its subject is no host name, so only the alternative names decide.
+
+**Not verified:** which host `Hostname` gives on other Docker setups (a TCP endpoint, Docker inside a container, CI's Linux runners). The probe ran on Docker Desktop for Windows (npipe) and got `127.0.0.1`. T61 therefore fails the fixture's start, naming the host, when the certificate does not name the connection string's host; it never falls back to a weaker mode.
+
+**`TestServer` has no body-size feature** (T62). The probe's `TestServer` host (`UseTestServer`, Microsoft.AspNetCore.TestHost 11.0.0) read `IHttpMaxRequestBodySizeFeature` in its request delegate and received a `POST` of 2 097 152 bytes with `Content-Length`. Output: `status=200 feature=null read=2097152`. No limit feature is offered, so nothing that sets one limits a request there. T52's implementer saw the same answer, `200`, through the test app.
