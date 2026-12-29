@@ -13,8 +13,10 @@ using YAF.Application.Configuration;
 using YAF.Application.Context;
 using YAF.Application.Security.Protection;
 using YAF.Core.Ids;
+using YAF.Http.Cors;
 using YAF.Persistence.EfCore;
 using Xunit;
+using Xunit.v3;
 
 namespace YAF.Testing.Integration.Security;
 
@@ -32,6 +34,8 @@ namespace YAF.Testing.Integration.Security;
 /// or the extension point: an <see cref="OptionsValidationException"/>, or an <see cref="AggregateException"/> holding one, for an unsafe
 /// option; the <see cref="InvalidOperationException"/> of <c>UseYafHttp</c> for an extension point. Other failures of an unconfigured
 /// Production host, such as a missing connection string, do not count. No host gets a database: each fails before it would connect.
+/// <see cref="CorsAnyOriginInProductionFailsNamingIt"/> needs CORS (<c>AddCors()</c> of <c>AddYafHttp</c>); in a host without it, one with no
+/// <see cref="YafCorsOptions"/> among its services, the test is reported as skipped with that reason.
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -100,6 +104,28 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
         }
     }
 
+    /// <summary>With <c>*</c> in <c>Cors:AllowedOrigins</c>, the start in Production fails with a failure that names the key (<c>08</c> §7
+    /// item 6). Skipped in a host that registers no CORS.</summary>
+    [Fact]
+    public void CorsAnyOriginInProductionFailsNamingIt()
+    {
+        const string key = "Cors:AllowedOrigins";
+        using var app = new ProductionApp([KeyValuePair.Create<string, string?>($"{key}:0", "*")], privilegeSource: true);
+        var thrown = Run(app);
+
+        if (!app.CorsRegistered)
+        {
+            // xUnit v3's dynamic skip contract, as ApiKeyAttacks uses it: this package references no assertion library.
+            throw new InvalidOperationException(
+                $"{DynamicSkipToken.Value}The app registers no CORS (no {nameof(YafCorsOptions)} among its services), so * cannot be configured.");
+        }
+
+        if (!Failures(thrown).Any(failure => Names(failure, key)))
+        {
+            throw Failure($"Expected the start in Production with * in {key} to fail naming it, but {Outcome(thrown)}.", thrown);
+        }
+    }
+
     // The keys of the app's unsafe options, read from a host that UseYafHttp then refuses before anything starts.
     private static List<string> UnsafeOptions()
     {
@@ -151,6 +177,8 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
 
         public List<string>? UnsafeOptions { get; private set; }
 
+        public bool CorsRegistered { get; private set; }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment(Environments.Production);
@@ -186,6 +214,10 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
                         .OfType<UnsafeOptionsRegistry>()
                         .FirstOrDefault()?.Entries.Keys ?? [],
                 ];
+
+                // YafCorsOptions is among the services, as the type argument of its options registrations, once the app calls AddCors.
+                CorsRegistered = services.Any(descriptor =>
+                    descriptor.ServiceType.IsGenericType && descriptor.ServiceType.GenericTypeArguments.Contains(typeof(YafCorsOptions)));
 
                 var lifetime = services.Last(descriptor => descriptor.ServiceType == typeof(IHostLifetime) && !descriptor.IsKeyedService);
                 services.AddSingleton<IHostLifetime>(provider => lifetime switch

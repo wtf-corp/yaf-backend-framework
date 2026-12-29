@@ -19,5 +19,9 @@ public sealed class TestAppStartupGuards
     [Fact]
     public void Production_Acknowledged_NoFailureNamesTheKey() => new Suite().AcknowledgedUnsafeOptionsFailNothingNamingThem();
 
+    // The test app calls AddCors (plan 0038, T51), so the case runs here and is not skipped.
+    [Fact]
+    public void CorsStarInProduction_IsRefused() => new Suite().CorsAnyOriginInProductionFailsNamingIt();
+
     private sealed class Suite : StartupGuards<Program, TestAppContext>;
 }
