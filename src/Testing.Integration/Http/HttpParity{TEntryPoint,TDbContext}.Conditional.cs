@@ -123,12 +123,12 @@ public abstract partial class HttpParity<TEntryPoint, TDbContext>
     {
         using var client = NewCaller();
         const string Body = """{"name":"Parity item 0307"}""";
-        const string Key = "parity-key-0307";
+        var key = $"parity-{Guid.CreateVersion7():N}";
 
-        using var first = await SendAsync(client, HttpMethod.Post, HttpParityRoutes.Submissions, Body, (IdempotencyKey, Key)).ConfigureAwait(false);
-        using var replay = await SendAsync(client, HttpMethod.Post, HttpParityRoutes.Submissions, Body, (IdempotencyKey, Key)).ConfigureAwait(false);
+        using var first = await SendAsync(client, HttpMethod.Post, HttpParityRoutes.Submissions, Body, (IdempotencyKey, key)).ConfigureAwait(false);
+        using var replay = await SendAsync(client, HttpMethod.Post, HttpParityRoutes.Submissions, Body, (IdempotencyKey, key)).ConfigureAwait(false);
 
-        var request = $"POST {HttpParityRoutes.Submissions} with {IdempotencyKey}: {Key}";
+        var request = $"POST {HttpParityRoutes.Submissions} with {IdempotencyKey}: {key}";
         var answer = await AnswerAsync(first, request).ConfigureAwait(false);
         var replayed = await AnswerAsync(replay, $"{request}, replayed").ConfigureAwait(false);
         if (first.StatusCode != HttpStatusCode.Created || answer != replayed)
@@ -154,16 +154,16 @@ public abstract partial class HttpParity<TEntryPoint, TDbContext>
     private async Task AReplayWithAnotherPayloadIs409KeyReusedAsync()
     {
         using var client = NewCaller();
-        const string Key = "parity-key-0308";
-        var request = $"POST {HttpParityRoutes.Submissions} with {IdempotencyKey}: {Key}";
+        var key = $"parity-{Guid.CreateVersion7():N}";
+        var request = $"POST {HttpParityRoutes.Submissions} with {IdempotencyKey}: {key}";
         using (var first = await SendAsync(
-            client, HttpMethod.Post, HttpParityRoutes.Submissions, """{"name":"Parity item 0308"}""", (IdempotencyKey, Key)).ConfigureAwait(false))
+            client, HttpMethod.Post, HttpParityRoutes.Submissions, """{"name":"Parity item 0308"}""", (IdempotencyKey, key)).ConfigureAwait(false))
         {
             await BodyAsync(first, request, HttpStatusCode.Created, Json).ConfigureAwait(false);
         }
 
         using var response = await SendAsync(
-            client, HttpMethod.Post, HttpParityRoutes.Submissions, """{"name":"Parity item 0309"}""", (IdempotencyKey, Key)).ConfigureAwait(false);
+            client, HttpMethod.Post, HttpParityRoutes.Submissions, """{"name":"Parity item 0309"}""", (IdempotencyKey, key)).ConfigureAwait(false);
 
         await ExpectProblemAsync(
             response, $"{request} and another body", HttpStatusCode.Conflict, HttpParityRoutes.Submissions, (KeyReused, null)).ConfigureAwait(false);
@@ -178,13 +178,13 @@ public abstract partial class HttpParity<TEntryPoint, TDbContext>
     private async Task AMalformedKeyIs400Async()
     {
         using var client = NewCaller();
-        const string Key = "parity key 0310";
+        var key = $"parity key {Guid.CreateVersion7():N}"; // The space makes it malformed.
 
         using var response = await SendAsync(
-            client, HttpMethod.Post, HttpParityRoutes.Submissions, """{"name":"Parity item 0310"}""", (IdempotencyKey, Key)).ConfigureAwait(false);
+            client, HttpMethod.Post, HttpParityRoutes.Submissions, """{"name":"Parity item 0310"}""", (IdempotencyKey, key)).ConfigureAwait(false);
 
         await ExpectProblemAsync(
-            response, $"POST {HttpParityRoutes.Submissions} with {IdempotencyKey}: {Key}", HttpStatusCode.BadRequest, HttpParityRoutes.Submissions,
+            response, $"POST {HttpParityRoutes.Submissions} with {IdempotencyKey}: {key}", HttpStatusCode.BadRequest, HttpParityRoutes.Submissions,
             (MalformedKey, null)).ConfigureAwait(false);
     }
 
