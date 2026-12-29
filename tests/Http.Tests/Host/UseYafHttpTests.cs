@@ -64,6 +64,7 @@ public sealed class UseYafHttpTests
                 "LogBufferFlush",
                 "TransportSecurity",
                 "SecurityHeaders",
+                "TraceResponse",
                 "RequestTimeouts",
                 "RequestLimits",
                 "Cors",
