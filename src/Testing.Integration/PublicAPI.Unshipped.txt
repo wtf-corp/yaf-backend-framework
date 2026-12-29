@@ -253,3 +253,8 @@ const YAF.Testing.Integration.Http.HttpParityRoutes.PermissionProbe = "/probes/p
 const YAF.Testing.Integration.Http.HttpParityRoutes.AnonymousProbe = "/probes/anonymous" -> string!
 static YAF.Testing.Integration.Http.HttpParityRoutes.ItemOf(string! id) -> string!
 static YAF.Testing.Integration.Http.HttpParityRoutes.ErrorProbe(YAF.Core.Results.ErrorKind kind) -> string!
+YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>
+YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.TransportSecurity(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
+YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.EveryEndpointSendsTheSecurityHeaders() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.APreflightFromAnUnlistedOriginIsRefused() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.NoForwardedHeaderIsTrustedByDefault() -> System.Threading.Tasks.Task!

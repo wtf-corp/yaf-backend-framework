@@ -14,8 +14,8 @@ using YAF.Persistence.EfCore.Processes;
 using YAF.Persistence.EfCore.Workers;
 
 // The smallest app with a YAF context: its own clock, the context on PostgreSQL over ConnectionStrings:app, an outbox, an inbox, a
-// consumer and background work, bearer authentication, API keys from its own store, and one endpoint per kind of authorization, mapped from
-// the IEndpoint types of this assembly.
+// consumer and background work, bearer authentication, API keys from its own store, CORS with no origin listed, and one endpoint per kind
+// of authorization, mapped from the IEndpoint types of this assembly.
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -50,7 +50,7 @@ builder.AddYafJobs(jobs => jobs
     .UseProcessState<TestAppContext>()
     .AddHandlersFrom<Program>());
 builder.Services.AddYafLeaseLock<TestAppContext>();
-builder.AddYafHttp(http => http.AddAuthentication());
+builder.AddYafHttp(http => http.AddAuthentication().AddCors());
 
 var app = builder.Build();
 app.UseYafHttp();
