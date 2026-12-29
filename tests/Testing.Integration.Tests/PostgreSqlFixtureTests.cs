@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using IntegrationTestApp;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -178,6 +180,62 @@ public sealed class PostgreSqlFixtureTests(YafPostgreSqlFixture fixture) : IClas
         var second = await fixture.CreateDatabaseWithRolesAsync(new string('d', 62) + "2").ConfigureAwait(true);
 
         second.RuntimeRole.Should().NotBe(first.RuntimeRole).And.HaveLength(63);
+    }
+
+    // 05 §10, 09 §1: outside Development the app requires SSL Mode=VerifyFull, so the fixture's server speaks TLS with a certificate its
+    // connection strings verify. The output names the host and the TLS state, so every CI runner shows which host the certificate met.
+    [Fact]
+    public async Task ConnectionString_VerifiesTheServerFully()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(fixture.ConnectionString);
+
+        var row = await QueryAsync(
+            fixture.ConnectionString,
+            static connection => new NpgsqlCommand("SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()", connection)).ConfigureAwait(true);
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"Host={connectionString.Host} pg_stat_ssl: ssl={row[0]} version={row[1]}");
+        connectionString.SslMode.Should().Be(SslMode.VerifyFull);
+        row[0].Should().Be(true);
+    }
+
+    // The client trusts the fixture's CA alone: a connection that names another CA as its root is refused.
+    [Fact]
+    public async Task AnotherRootCertificate_IsRefused()
+    {
+        var directory = Directory.CreateTempSubdirectory("yaf-other-ca-");
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var request = new CertificateRequest("CN=Another test CA", key, HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            var now = TimeProvider.System.GetUtcNow();
+            using var otherCa = request.CreateSelfSigned(now.AddHours(-1), now.AddDays(1));
+            var otherRoot = Path.Combine(directory.FullName, "ca.crt");
+            await File.WriteAllTextAsync(otherRoot, otherCa.ExportCertificatePem(), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            var connectionString = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { RootCertificate = otherRoot }.ConnectionString;
+
+            var open = () => QueryAsync(connectionString, static connection => new NpgsqlCommand("SELECT 1", connection));
+
+            (await open.Should().ThrowAsync<NpgsqlException>().ConfigureAwait(true)).WithInnerException<System.Security.Authentication.AuthenticationException>();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Dispose_RemovesTheCertificateFiles()
+    {
+        var own = new YafPostgreSqlFixture();
+        await own.InitializeAsync().ConfigureAwait(true);
+        var rootCertificate = new NpgsqlConnectionStringBuilder(own.ConnectionString).RootCertificate;
+        var directory = Path.GetDirectoryName(rootCertificate)!;
+        File.Exists(rootCertificate).Should().BeTrue();
+
+        await own.DisposeAsync().ConfigureAwait(true);
+
+        Directory.Exists(directory).Should().BeFalse();
     }
 
     // The values of the first row of the command's result, or none for a statement without one.
