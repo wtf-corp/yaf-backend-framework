@@ -108,21 +108,32 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
     // show (fail closed), and the members that are written but cannot be read back.
     private static (int Rank, List<string> Undeclared, List<string> Lost) Read(Type root)
     {
-        var rank = 0;
-        List<string> undeclared = [], lost = [];
-        var visited = new HashSet<Type>();
-        Visit(root, root.Name);
-        return (rank, undeclared, lost);
+        var walk = new ResultWalk();
+        walk.Visit(root, root.Name);
+        return (walk.Rank, walk.Undeclared, walk.Lost);
+    }
 
-        void Visit(Type type, string path)
+    // The state of one Read, in a class rather than a recursive local function: CA1508 analyses a local function's calls interprocedurally,
+    // which on this recursion takes minutes of the build (#2235).
+    private sealed class ResultWalk
+    {
+        private readonly HashSet<Type> _visited = [];
+
+        public int Rank { get; private set; }
+
+        public List<string> Undeclared { get; } = [];
+
+        public List<string> Lost { get; } = [];
+
+        public void Visit(Type type, string path)
         {
             type = Nullable.GetUnderlyingType(type) ?? type;
-            if (!visited.Add(type))
+            if (!_visited.Add(type))
             {
                 return;
             }
 
-            rank = Math.Max(rank, OwnRank(type));
+            Rank = Math.Max(Rank, OwnRank(type));
             foreach (var contract in type.IsInterface ? type.GetInterfaces() : [])
             {
                 Visit(contract, path);
@@ -136,13 +147,13 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
             }
             catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or ArgumentException)
             {
-                undeclared.Add(path);
+                Undeclared.Add(path);
                 return;
             }
 
             if (!IsDeclared(info))
             {
-                undeclared.Add(path);
+                Undeclared.Add(path);
             }
 
             foreach (var derived in info.PolymorphismOptions?.DerivedTypes ?? [])
@@ -153,14 +164,14 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
             foreach (var property in info.Properties.Where(property => property.Get is not null))
             {
                 var member = $"{path}.{(property.AttributeProvider as MemberInfo)?.Name ?? property.Name}";
-                rank = Math.Max(rank, Math.Max(OwnRank(property.AttributeProvider), OwnRank(property.AssociatedParameter?.AttributeProvider)));
+                Rank = Math.Max(Rank, Math.Max(OwnRank(property.AttributeProvider), OwnRank(property.AssociatedParameter?.AttributeProvider)));
                 if (property.IsExtensionData || HasOwnConverter(property))
                 {
-                    undeclared.Add(member);
+                    Undeclared.Add(member);
                 }
                 else if (property is { Set: null, AssociatedParameter: null })
                 {
-                    lost.Add(member);
+                    Lost.Add(member);
                 }
 
                 Visit(property.PropertyType, member);
