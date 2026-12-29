@@ -264,3 +264,4 @@ YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.AnOversizedBody
 YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.DeepJsonIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.AnUnknownMemberIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.AHugePageSizeIsClampedOrRefused() -> System.Threading.Tasks.Task!
+virtual YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.SeedListAsync(System.Net.Http.HttpClient! caller, string! path, int count, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
