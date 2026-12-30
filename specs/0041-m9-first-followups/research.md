@@ -1,12 +1,13 @@
 # 0041 — Follow-ups of M9, first part: research
 
-Third-party behaviour the plan relies on, read in the sources on 2026-12-30. ASP.NET Core and `System.Threading.RateLimiting` at 11.0.1 (the shared framework this repository builds on), PostgreSQL as the test fixture runs it (`postgres:19`).
+Third-party behaviour the plan relies on, read in the sources on 2026-12-30 (§5 and the last point of §1 added in fix round 1). ASP.NET Core and `System.Threading.RateLimiting` at 11.0.1 (the shared framework this repository builds on), PostgreSQL as the test fixture runs it (`postgres:19`).
 
 ## 1. MVC: the 415 of an unsupported content type, binding sources, and which methods are actions (T18, T19, T21)
 
 - `MvcCoreMvcOptionsSetup.Configure` adds `options.Filters.Add(new UnsupportedContentTypeFilter())` (`src/Mvc/Mvc.Core/src/Infrastructure/MvcCoreMvcOptionsSetup.cs`, tag `v11.0.1`). That filter (`src/Mvc/Mvc.Core/src/ModelBinding/UnsupportedContentTypeFilter.cs`) has order `-3000`, "to ensure it executes before `ModelStateInvalidFilter`". When the model state holds an `UnsupportedContentTypeException`, it sets `context.Result = new UnsupportedMediaTypeResult()`: the 415 without a code that #2157 saw. Without the filter the error stays in the model state, and `ModelStateInvalidFilter` of an `[ApiController]` answers through `ApiBehaviorOptions.InvalidModelStateResponseFactory`, which `AddYafControllers` already sets to the problem document of `core.request.malformed`. `YafControllerBase` carries `[ApiController]` (`src/Http.Controllers/YafControllerBase.cs`, line 29).
 - The same setup adds `new BindingSourceMetadataProvider(typeof(CancellationToken), BindingSource.Special)` to `ModelMetadataDetailsProviders`. `InferParameterBindingInfoConvention.InferParameterBindingSources` infers a source only for a parameter whose `BindingInfo.BindingSource` is null, and infers `Body` for a complex type. A provider of the same kind for `ListQuery` gives that type a source, so that an `[ApiController]` action does not take it from the body.
 - `DefaultApplicationModelProvider.IsAction` (same tag, line 410) refuses a method whose `GetBaseDefinition().DeclaringType == typeof(object)` and a method that implements `IDisposable.Dispose` (`IsIDisposableMethod`, line 680, through the interface map). `ControllerActionGenerator` should skip the same two kinds.
+- Endpoint routing's `AcceptsMatcherPolicy` (`src/Http/Routing/src/Matching/AcceptsMatcherPolicy.cs`, tag `v11.0.1`) applies to endpoints whose `IAcceptsMetadata` lists content types. When it eliminates every candidate by content type, it selects an endpoint named "415 HTTP Unsupported Media Type" that only sets the status: a bare `415`, before any YAF code runs. Minimal API endpoints with a body carry that metadata, so what they answer for `text/plain` is checked first in T18.
 
 ## 2. Token buckets: the replenishment period (T10)
 
@@ -28,3 +29,9 @@ So under Q2 (c) the claim deletes the expired row of its own key in the command'
 ## 4. HSTS: a response without the header (T13)
 
 RFC 6797, §8.6 ("Missing Strict-Transport-Security Response Header Field"): a user agent that receives responses from a known HSTS host over a secure channel without the header "MUST continue to treat the host as a Known HSTS Host" until the max-age it noted is reached. §5.3: only the host can update or delete its policy, and a max-age of zero deletes it. So one `500` without `Strict-Transport-Security` changes nothing for a browser that already noted the policy. It matters only for a client whose first HTTPS response from the host is that `500`.
+
+## 5. MVC: where an action's endpoint gets `IAcceptsMetadata` (T25, T26)
+
+In ASP.NET Core 11.0.1 the only MVC type that implements `IAcceptsMetadata` is `ConsumesAttribute` (`src/Mvc/Mvc.Core/src/ConsumesAttribute.cs`, line 26, with `ContentTypes` and `RequestType`). MVC copies an action's attributes into its endpoint's metadata, so an action has the metadata only when it, or its controller, declares `[Consumes]`. A parameter bound from the body adds none. No controller of `ParityApp.Controllers` declares `[Consumes]`, and `YAF.Http.Controllers` adds none, so `Limits<,>.BodyEndpoint`, which looks only for `IAcceptsMetadata`, finds no endpoint on that host (doc review of #2262, F3), nor in any app built only on controllers.
+
+An MVC action's endpoint carries its `ControllerActionDescriptor` in its metadata. Its `Parameters` hold each parameter's `BindingInfo`, whose `BindingSource` is `BindingSource.Body` for a body parameter, also when `[ApiController]` inferred it (`InferParameterBindingInfoConvention`, §1). T25 reads that. The other ways were rejected (plan, "Alternatives rejected"): metadata added by `AddYafControllers` would also bring the matcher's bare `415` above, and `[Consumes]` on the fixture would leave the suite failing for every other app built on controllers.
