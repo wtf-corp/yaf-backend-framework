@@ -143,6 +143,10 @@ YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ExpiredI
 YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.RevokedWithinTheCacheWindowIsRefusedAfterIt() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.ValidKeyActsAsOwner() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.DisabledSchemeHeaderGrantsNothing() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.RepeatedUnknownKeysAreThrottled() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.RepeatedWrongSecretsForAKnownKeyAreThrottled() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.AThrottledAddressIsRefusedWithoutALookup() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.ApiKeyAttacks<TEntryPoint, TDbContext>.TheEventIsAuthnThrottled() -> System.Threading.Tasks.Task!
 abstract YAF.Testing.Integration.TransportConformance.Capabilities.get -> YAF.Infrastructure.Messaging.Transports.TransportCapabilities
 abstract YAF.Testing.Integration.TransportConformance.CreateTransportAsync(string! app, string! service, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<YAF.Infrastructure.Messaging.Transports.IMessageTransport!>
 abstract YAF.Testing.Integration.TransportConformance.MaxDeliveries.get -> int

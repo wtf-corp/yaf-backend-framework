@@ -1,13 +1,19 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using YAF.Application.Authorization;
 using YAF.Application.Context;
 using YAF.Application.Security;
 using YAF.Core.Ids;
+using YAF.Http;
 using YAF.Http.Authentication;
 using YAF.Persistence.EfCore;
 using Xunit;
@@ -20,6 +26,8 @@ namespace YAF.Testing.Integration.Security;
 /// the factory's app. A malformed, unknown or expired key is refused with <c>401</c> and records <c>authn.failed</c>; a key revoked in the
 /// app's store is refused once the cache window of 60 seconds has passed on the factory's
 /// <see cref="YafWebApplicationFactory{TEntryPoint, TDbContext}.Clock"/>; a valid key acts as its owner, with the owner's permissions.
+/// After five refused keys from one address in a minute the next key is refused unchecked: <c>429</c>
+/// <c>core.authentication.throttled</c> with <c>Retry-After</c>, without a lookup in the store, recording <c>authn.throttled</c> once.
 /// </summary>
 /// <remarks>
 /// The suite reads <see cref="ApiKeyAuthOptions.Enabled"/> of the app. With API keys disabled only
@@ -27,7 +35,10 @@ namespace YAF.Testing.Integration.Security;
 /// <c>core.authorization.unauthenticated</c>, as with no credential, and records no <c>authn.failed</c>. The other tests are reported as
 /// skipped with that reason, and with API keys enabled that test is. Each key the suite creates is new, made with the app's
 /// <see cref="ApiKeys"/> over its key ring, for a new user in a new tenant, and stored with <see cref="SaveAsync"/>. Keys that need no store
-/// are random. Failed-credential throttling is not part of the suite yet.
+/// are random. The four throttling cases run in a host of their own, built with
+/// <see cref="WebApplicationFactory{TEntryPoint}.WithWebHostBuilder"/> and <c>RateLimiting:FailedCredentials:PermitsPerMinute</c> at 5, so
+/// that the factory's host keeps the lifted limit. That host asks the factory's <see cref="IApiKeyStore"/>, in a scope of the factory's
+/// services, and counts the lookups, so a key stored with <see cref="SaveAsync"/> is found there too.
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -46,6 +57,9 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
 {
     // The longest an app may serve a stored key from its cache (09 §3).
     private static readonly TimeSpan s_cacheWindow = TimeSpan.FromSeconds(60);
+
+    // The refused credentials per address and minute in the throttling cases' host (09 §3).
+    private const int FailedCredentialLimit = 5;
 
     private readonly YafWebApplicationFactory<TEntryPoint, TDbContext> _factory;
 
@@ -115,6 +129,28 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
     [Fact]
     public Task DisabledSchemeHeaderGrantsNothing() => When(enabled: false, DisabledSchemeAsync);
 
+    /// <summary>After five unknown keys from one address in a minute, each <c>401</c>, the sixth is <c>429</c>
+    /// <c>core.authentication.throttled</c> with <c>Retry-After</c>.</summary>
+    /// <returns>A task that completes when the check has run.</returns>
+    [Fact]
+    public Task RepeatedUnknownKeysAreThrottled() => When(enabled: true, RepeatedUnknownKeysAsync);
+
+    /// <summary>After five wrong secrets for a stored key's id in a minute, each <c>401</c>, a sixth wrong secret and then the right key are
+    /// <c>429</c> <c>core.authentication.throttled</c> with <c>Retry-After</c>.</summary>
+    /// <returns>A task that completes when the check has run.</returns>
+    [Fact]
+    public Task RepeatedWrongSecretsForAKnownKeyAreThrottled() => When(enabled: true, RepeatedWrongSecretsAsync);
+
+    /// <summary>Once an address is throttled, its next key is refused without a lookup in the app's <see cref="IApiKeyStore"/>.</summary>
+    /// <returns>A task that completes when the check has run.</returns>
+    [Fact]
+    public Task AThrottledAddressIsRefusedWithoutALookup() => When(enabled: true, WithoutALookupAsync);
+
+    /// <summary>Two throttled requests in one window record <c>authn.throttled</c> once.</summary>
+    /// <returns>A task that completes when the check has run.</returns>
+    [Fact]
+    public Task TheEventIsAuthnThrottled() => When(enabled: true, TheEventAsync);
+
     private async Task ExpiredAsync()
     {
         var (owner, _) = GrantedOwner();
@@ -158,6 +194,97 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
             throw new YafAssertionException(
                 $"Expected 401 {AuthorizationErrors.Unauthenticated.Code} and no {SecurityEventTypes.AuthnFailed} from GET {ProtectedPath} with " +
                 $"API keys disabled; got {(int)status} '{code}' and {failures} event(s).");
+        }
+    }
+
+    private async Task RepeatedUnknownKeysAsync()
+    {
+        var (host, _) = ThrottledHost();
+        using (host)
+        {
+            await RefuseFiveAsync(host, RandomKey).ConfigureAwait(false);
+            await ThrottledAsync(host, RandomKey(), "an unknown key").ConfigureAwait(false);
+        }
+    }
+
+    private async Task RepeatedWrongSecretsAsync()
+    {
+        var (owner, _) = GrantedOwner();
+        var created = await CreateKeyAsync(owner, _factory.Clock.Now.AddDays(1)).ConfigureAwait(false);
+        var wrongSecret = () => $"yaf_{created.Stored.KeyId}_{Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32))}";
+        var (host, _) = ThrottledHost();
+        using (host)
+        {
+            await RefuseFiveAsync(host, wrongSecret).ConfigureAwait(false);
+            await ThrottledAsync(host, wrongSecret(), "a wrong secret for a stored key").ConfigureAwait(false);
+            await ThrottledAsync(host, created.Key, "the stored key with its right secret").ConfigureAwait(false);
+        }
+    }
+
+    private async Task WithoutALookupAsync()
+    {
+        var (host, store) = ThrottledHost();
+        using (host)
+        {
+            await RefuseFiveAsync(host, RandomKey).ConfigureAwait(false);
+            var before = store.Lookups;
+            await ThrottledAsync(host, RandomKey(), "an unknown key").ConfigureAwait(false);
+            if (before < FailedCredentialLimit || store.Lookups != before)
+            {
+                throw new YafAssertionException(
+                    $"Expected {FailedCredentialLimit} lookups in the {nameof(IApiKeyStore)} for the refused keys and none for the throttled one; " +
+                    $"got {before}, then {store.Lookups - before}.");
+            }
+        }
+    }
+
+    private async Task TheEventAsync()
+    {
+        var (host, _) = ThrottledHost();
+        using (host)
+        {
+            await RefuseFiveAsync(host, RandomKey).ConfigureAwait(false);
+            var before = _factory.SecurityEvents.Count;
+            await ThrottledAsync(host, RandomKey(), "an unknown key").ConfigureAwait(false);
+            await ThrottledAsync(host, RandomKey(), "a second unknown key").ConfigureAwait(false);
+            var throttled = _factory.SecurityEvents.Skip(before).Count(recorded => recorded.Type == SecurityEventTypes.AuthnThrottled);
+            if (throttled != 1)
+            {
+                throw new YafAssertionException(
+                    $"Expected {SecurityEventTypes.AuthnThrottled} recorded once for two throttled requests in a window, got {throttled}.");
+            }
+        }
+    }
+
+    // A host of its own with the failed-credential limit at 5, whose IApiKeyStore is the factory's, counted.
+    private (WebApplicationFactory<TEntryPoint> Host, CountingStore Store) ThrottledHost()
+    {
+        var store = new CountingStore(_factory.Services);
+        var host = _factory.WithWebHostBuilder(builder => builder
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+                [KeyValuePair.Create<string, string?>("RateLimiting:FailedCredentials:PermitsPerMinute", FailedCredentialLimit.ToString(CultureInfo.InvariantCulture))]))
+            .ConfigureTestServices(services => services.AddSingleton<IApiKeyStore>(store)));
+        return (host, store);
+    }
+
+    // Sends five keys of next to the host; each must be 401 with authn.failed.
+    private async Task RefuseFiveAsync(WebApplicationFactory<TEntryPoint> host, Func<string> next)
+    {
+        for (var attempt = 1; attempt <= FailedCredentialLimit; attempt++)
+        {
+            await RefusedAsync(next(), host).ConfigureAwait(false);
+        }
+    }
+
+    // Sends the key to the host and requires 429 core.authentication.throttled with Retry-After in whole seconds.
+    private async Task ThrottledAsync(WebApplicationFactory<TEntryPoint> host, string key, string what)
+    {
+        var (code, status, retryAfter) = await SendAsync(host, key, tenant: null).ConfigureAwait(false);
+        if (status != HttpStatusCode.TooManyRequests || code != HttpErrors.CredentialsThrottled.Code || retryAfter is not > 0)
+        {
+            throw new YafAssertionException(
+                $"Expected 429 {HttpErrors.CredentialsThrottled.Code} with Retry-After from GET {ProtectedPath} with {what} after " +
+                $"{FailedCredentialLimit} refused keys; got {(int)status} '{code}', Retry-After {retryAfter?.ToString(CultureInfo.InvariantCulture) ?? "none"}.");
         }
     }
 
@@ -206,10 +333,10 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
     }
 
     // Sends the key and checks the 401 and the authn.failed events recorded meanwhile. The tests of one class run one after another.
-    private async Task RefusedAsync(string key)
+    private async Task RefusedAsync(string key, WebApplicationFactory<TEntryPoint>? host = null)
     {
         var before = _factory.SecurityEvents.Count;
-        var (_, status) = await SendAsync(key, tenant: null).ConfigureAwait(false);
+        var (_, status, _) = await SendAsync(host ?? _factory, key, tenant: null).ConfigureAwait(false);
         var failures = AuthnFailures(before);
         if (status != HttpStatusCode.Unauthorized || failures == 0)
         {
@@ -220,11 +347,19 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
 
     private int AuthnFailures(int before) => _factory.SecurityEvents.Skip(before).Count(recorded => recorded.Type == SecurityEventTypes.AuthnFailed);
 
-    // Sends GET ProtectedPath with the key, and the tenant in the app's tenant header; returns the problem's code, if any, and the status.
     private async Task<(string? Code, HttpStatusCode Status)> SendAsync(string key, TenantId? tenant)
     {
+        var (code, status, _) = await SendAsync(_factory, key, tenant).ConfigureAwait(false);
+        return (code, status);
+    }
+
+    // Sends GET ProtectedPath with the key to the host, and the tenant in the app's tenant header; returns the problem's code, if any, the
+    // status and Retry-After in seconds, if any.
+    private async Task<(string? Code, HttpStatusCode Status, int? RetryAfter)> SendAsync(
+        WebApplicationFactory<TEntryPoint> host, string key, TenantId? tenant)
+    {
         var ct = TestContext.Current.CancellationToken;
-        using var client = _factory.CreateClient();
+        using var client = host.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ProtectedPath, UriKind.Relative));
         request.Headers.Add("X-Api-Key", key);
         if (tenant is { } id)
@@ -234,18 +369,37 @@ public abstract class ApiKeyAttacks<TEntryPoint, TDbContext>
 
         using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        var retryAfter = response.Headers.RetryAfter?.Delta is { } delta ? (int?)delta.TotalSeconds : null;
         try
         {
             using var problem = JsonDocument.Parse(body);
-            return (problem.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null, response.StatusCode);
+            return (problem.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null, response.StatusCode, retryAfter);
         }
         catch (JsonException)
         {
-            return (null, response.StatusCode);
+            return (null, response.StatusCode, retryAfter);
         }
     }
 
     private static string Name(Permission permission) => $"{permission.Feature}.{permission.Name}";
+
+    // The throttling host's store: asks the factory's IApiKeyStore, in a scope of the factory's services, and counts the lookups.
+    private sealed class CountingStore(IServiceProvider services) : IApiKeyStore
+    {
+        private int _lookups;
+
+        public int Lookups => Volatile.Read(ref _lookups);
+
+        public async ValueTask<StoredApiKey?> FindAsync(string keyId, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _lookups);
+            var scope = services.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                return await scope.ServiceProvider.GetRequiredService<IApiKeyStore>().FindAsync(keyId, ct).ConfigureAwait(false);
+            }
+        }
+    }
 }
 
 /// <summary>The acceptance step of <see cref="ApiKeyAttacks{TEntryPoint, TDbContext}"/>: whether the request of a valid key passed.</summary>
