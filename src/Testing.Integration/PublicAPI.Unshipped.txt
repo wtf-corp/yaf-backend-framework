@@ -264,6 +264,7 @@ YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.Tran
 YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.EveryEndpointSendsTheSecurityHeaders() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.APreflightFromAnUnlistedOriginIsRefused() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.NoForwardedHeaderIsTrustedByDefault() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Security.TransportSecurity<TEntryPoint, TDbContext>.HstsOutsideDevelopment() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>
 YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.Limits(YAF.Testing.Integration.YafWebApplicationFactory<TEntryPoint!, TDbContext!>! factory) -> void
 YAF.Testing.Integration.Security.Limits<TEntryPoint, TDbContext>.AnOversizedBodyIsRefused() -> System.Threading.Tasks.Task!

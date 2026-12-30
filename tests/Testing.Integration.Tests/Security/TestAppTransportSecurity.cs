@@ -4,7 +4,7 @@ using YAF.Testing.Integration.Security;
 
 namespace Testing.Integration.Tests.Security;
 
-// The transport security suite on the test app (15 §5; plan 0038, T51). The app calls AddCors() and lists no origin, so the preflight case
+// The transport security suite on the test app (15 §5; plan 0038, T51 and T63). The app calls AddCors() and lists no origin, so the preflight case
 // meets the policy and not its absence. xUnit runs public classes only, and a public class cannot derive from the suite over the app's
 // internal context (CA1515), so each test runs one of the suite's tests on a suite of its own, as TestAppCrossTenantRequests does.
 public sealed class TestAppTransportSecurity
@@ -20,6 +20,10 @@ public sealed class TestAppTransportSecurity
     [Fact]
     [Trait("Category", "Docker")]
     public Task NoForwardedHeaderIsTrustedByDefault() => RunAsync(suite => suite.NoForwardedHeaderIsTrustedByDefault());
+
+    [Fact]
+    [Trait("Category", "Docker")]
+    public Task HstsOutsideDevelopment() => RunAsync(suite => suite.HstsOutsideDevelopment());
 
     private static async Task RunAsync(Func<Suite, Task> check)
     {
