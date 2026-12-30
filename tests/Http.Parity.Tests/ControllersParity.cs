@@ -131,6 +131,9 @@ public sealed class ControllersParity
     [Fact]
     public Task ACursor_PagesTheListToItsEnd() => RunAsync(suite => suite.ACursorPagesTheListToItsEnd());
 
+    [Fact]
+    public Task EveryResponse_CarriesTraceresponse() => RunAsync(suite => suite.EveryResponseCarriesTraceresponse());
+
     private static async Task RunAsync(Func<Suite, Task> check)
     {
         using var host = new YafWebApplicationFactory<ControllersHost, ParityContext>(ParityServices.ConnectionName);

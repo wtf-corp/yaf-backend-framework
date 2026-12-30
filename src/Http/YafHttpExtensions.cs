@@ -27,6 +27,7 @@ using YAF.Http.Limits;
 using YAF.Http.Logging;
 using YAF.Http.Pipeline;
 using YAF.Http.RateLimiting;
+using YAF.Http.Tracing;
 
 namespace YAF.Http;
 
@@ -185,7 +186,10 @@ public static class YafHttpExtensions
     /// address); with no such port it is not redirected. Then come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
     /// documents included: <c>X-Content-Type-Options: nosniff</c>, <c>Content-Security-Policy</c>, <c>Referrer-Policy</c> and
     /// <c>Permissions-Policy</c>, and <c>Cache-Control: no-store</c>, or <c>private, no-cache</c> on a response with an <c>ETag</c>; a
-    /// response that set its own <c>Cache-Control</c> keeps it. Then come the request limits: a body larger than
+    /// response that set its own <c>Cache-Control</c> keeps it. Then, when the request has an <see cref="System.Diagnostics.Activity"/> of
+    /// the W3C format, every response carries <c>traceresponse</c>, in the format of <c>traceparent</c>: <c>00-</c>, the trace id, the span
+    /// id and the flags of that activity, which continues an incoming <c>traceparent</c>; no other correlation header is written. Then come
+    /// the request limits: a body larger than
     /// <see cref="HttpOptions.MaxRequestBodyBytes"/> is <see cref="HttpErrors.MalformedRequest"/>, and a request that runs past
     /// <see cref="HttpOptions.RequestTimeout"/> is cancelled and answered with <c>503</c> and <c>core.request.timeout</c>, without an error
     /// log. When <see cref="YafHttpBuilder.AddCors"/> has run, CORS comes next: a preflight from an origin of
@@ -265,6 +269,8 @@ public static class YafHttpExtensions
         record.Add("TransportSecurity");
         app.UseMiddleware<SecurityHeadersMiddleware>();
         record.Add("SecurityHeaders");
+        app.UseMiddleware<TraceResponseMiddleware>();
+        record.Add("TraceResponse");
         app.UseRequestTimeouts();
         record.Add("RequestTimeouts");
         app.UseMiddleware<RequestLimitsMiddleware>();

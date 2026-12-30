@@ -241,6 +241,7 @@ YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.APreflightFromA
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AnUnknownQueryParameterIs400() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.AHugePageSizeIsClamped() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.ACursorPagesTheListToItsEnd() -> System.Threading.Tasks.Task!
+YAF.Testing.Integration.Http.HttpParity<TEntryPoint, TDbContext>.EveryResponseCarriesTraceresponse() -> System.Threading.Tasks.Task!
 YAF.Testing.Integration.Http.HttpParityRoutes
 const YAF.Testing.Integration.Http.HttpParityRoutes.Items = "/items" -> string!
 const YAF.Testing.Integration.Http.HttpParityRoutes.Item = "/items/{id}" -> string!
