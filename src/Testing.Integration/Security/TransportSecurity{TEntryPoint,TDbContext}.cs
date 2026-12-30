@@ -1,9 +1,13 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.Routing.Template;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -19,8 +23,8 @@ namespace YAF.Testing.Integration.Security;
 
 /// <summary>
 /// The transport security suite (<c>15</c> §5; <c>08</c> §6): every endpoint of the factory's app, found from its routes, sends the
-/// security headers; a CORS preflight from an origin the app does not list gets no CORS header; and no forwarded header is trusted when
-/// the app names no proxy.
+/// security headers; a CORS preflight from an origin the app does not list gets no CORS header; no forwarded header is trusted when
+/// the app names no proxy; and outside Development every HTTPS response carries HSTS.
 /// </summary>
 /// <remarks>
 /// The endpoints are the app's route endpoints, one entry per HTTP method, <c>GET</c> for one that names none. Each route value gets a fixed
@@ -42,6 +46,13 @@ namespace YAF.Testing.Integration.Security;
 /// own forwarded headers trust: with <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto: https</c> the request keeps its scheme and its
 /// address. A host that lists a proxy in <c>Http:TrustedProxies</c> or <c>Http:TrustedNetworks</c> that covers <c>127.0.0.1</c> fails.
 /// </para>
+/// <para>
+/// HSTS is checked in a host of its own, built with <see cref="WebApplicationFactory{TEntryPoint}.WithWebHostBuilder"/> in the
+/// <c>Staging</c> environment, with <c>Redaction:Hmac:KeyId</c> and a <c>Redaction:Hmac:Key</c> of 32 random bytes generated for it. Each
+/// endpoint's method is sent to <c>https://api.example.test/</c>, since the platform's HSTS skips <c>localhost</c>: every response must
+/// carry <c>Strict-Transport-Security: max-age=31536000; includeSubDomains</c>. The app's other checks outside Development must pass with
+/// the factory's settings; the factory's database serves TLS, as they require.
+/// </para>
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -56,6 +67,7 @@ public abstract class TransportSecurity<TEntryPoint, TDbContext>
 {
     private const string UnlistedOrigin = "https://unlisted.example";
     private const string Host = "api.example.test";
+    private const string Hsts = "max-age=31536000; includeSubDomains";
     private const string RouteValue = "00000000-0000-7000-8000-000000000001";
 
     private readonly YafWebApplicationFactory<TEntryPoint, TDbContext> _factory;
@@ -175,6 +187,38 @@ public abstract class TransportSecurity<TEntryPoint, TDbContext>
                 failures.Add(
                     $"{method} http://{Host}{path} from 127.0.0.1 with X-Forwarded-For and X-Forwarded-Proto: expected scheme http and address " +
                     $"127.0.0.1, got scheme {context.Request.Scheme} and address {context.Connection.RemoteIpAddress}.");
+            }
+        }
+
+        Report(failures);
+    }
+
+    /// <summary>Outside Development, every endpoint's HTTPS response carries <c>Strict-Transport-Security</c> of one year with subdomains.</summary>
+    /// <returns>A task that completes when the check has run.</returns>
+    [Fact]
+    public Task HstsOutsideDevelopment() => HstsOutsideDevelopmentAsync();
+
+    private async Task HstsOutsideDevelopmentAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = _factory.WithWebHostBuilder(builder => builder
+            .UseEnvironment("Staging")
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+            [
+                KeyValuePair.Create<string, string?>("Redaction:Hmac:KeyId", "1"),
+                KeyValuePair.Create<string, string?>("Redaction:Hmac:Key", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+            ])));
+        using var client = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"https://{Host}/") });
+
+        List<string> failures = [];
+        foreach (var (method, path) in Requests(host.Services, RouteValue))
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(path, UriKind.Relative));
+            using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
+            var actual = Header(response, "Strict-Transport-Security");
+            if (actual != Hsts)
+            {
+                failures.Add($"{method} https://{Host}{path} ({(int)response.StatusCode}): expected Strict-Transport-Security: {Hsts}, got {actual ?? "none"}.");
             }
         }
 
