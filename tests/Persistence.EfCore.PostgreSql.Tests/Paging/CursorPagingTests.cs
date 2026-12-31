@@ -90,6 +90,20 @@ public sealed class CursorPagingTests(YafPostgreSqlFixture postgres) : IClassFix
         whole.NextCursor.Should().BeNull();
     }
 
+    // One row past the page is read to learn whether more follow; that fetch size must not overflow at the largest limit.
+    [Fact]
+    public async Task ToCursorListAsync_LimitIntMaxValue_ReturnsEveryRow()
+    {
+        using var services = await SeedAsync([Row("A"), Row("B"), Row("C")]);
+        var paging = new PagingOptions { MaxLimit = int.MaxValue };
+
+        var page = await ListAsync(services, "title", new Cursor(null, int.MaxValue), paging: paging);
+
+        page.Items.Select(row => row.Title).Should().Equal("A", "B", "C");
+        page.HasMore.Should().BeFalse();
+        page.NextCursor.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("waitlist")]
     [InlineData("-waitlist")]
@@ -116,7 +130,7 @@ public sealed class CursorPagingTests(YafPostgreSqlFixture postgres) : IClassFix
 
         second.Items.Should().ContainSingle().Which.Title.Should().Be("B");
         var statement = statements.Texts.Should().ContainSingle().Which;
-        statement.Should().Contain("WHERE").And.Contain("LIMIT").And.NotContain("OFFSET");
+        statement.Should().MatchRegex(@"c\.title < @\w+ OR \(c\.title = @\w+ AND c\.id > @\w+\)").And.Contain("LIMIT").And.NotContain("OFFSET");
     }
 
     private static Seeded Row(string title, int capacity = 0, int? waitlist = null) => new(Guid.CreateVersion7(), title, capacity, waitlist);
@@ -168,7 +182,7 @@ public sealed class CursorPagingTests(YafPostgreSqlFixture postgres) : IClassFix
     }
 
     private static async Task<PagedList<CourseData>> ListAsync(
-        ServiceProvider services, string sort, Cursor cursor, CourseStatements? statements = null)
+        ServiceProvider services, string sort, Cursor cursor, CourseStatements? statements = null, PagingOptions? paging = null)
     {
         using var scope = services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<CourseContext>();
@@ -182,7 +196,7 @@ public sealed class CursorPagingTests(YafPostgreSqlFixture postgres) : IClassFix
 
         await using var dispose = context.ConfigureAwait(true);
         return await context.Courses.AsNoTracking()
-            .ToCursorListAsync(s_map, sort, cursor, s_paging, TestContext.Current.CancellationToken)
+            .ToCursorListAsync(s_map, sort, cursor, paging ?? s_paging, TestContext.Current.CancellationToken)
             .ConfigureAwait(true);
     }
 
