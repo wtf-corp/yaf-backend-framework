@@ -50,4 +50,30 @@ public sealed class IdempotencyContractTests
 
         act.Should().Throw<ArgumentNullException>();
     }
+
+    [Fact]
+    public void StoredIdempotencyResult_ReadsBackItsMembers()
+    {
+        ReadOnlyMemory<byte> value = new byte[] { 1, 2 };
+
+        var ciphertext = new StoredIdempotencyResult(value, YafTaxonomy.Personal.Value, "key-1");
+        var withoutValue = new StoredIdempotencyResult(value: null, YafTaxonomy.Public.Value, protectedKeyId: null);
+
+        ciphertext.Value.Should().Be(value);
+        ciphertext.Classification.Should().Be(YafTaxonomy.Personal.Value);
+        ciphertext.ProtectedKeyId.Should().Be("key-1");
+        withoutValue.Value.Should().BeNull();
+        withoutValue.Classification.Should().Be(YafTaxonomy.Public.Value);
+        withoutValue.ProtectedKeyId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void StoredIdempotencyResult_BlankClassification_Throws(string classification)
+    {
+        var act = () => new StoredIdempotencyResult(value: null, classification, protectedKeyId: null);
+
+        act.Should().ThrowExactly<ArgumentException>().WithParameterName(nameof(classification));
+    }
 }
