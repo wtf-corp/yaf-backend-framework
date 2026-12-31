@@ -8,6 +8,8 @@ using Microsoft.Extensions.Options;
 namespace YAF.Http.Pipeline;
 
 // 08 §6 row HSTS: outside Development, HTTPS responses carry HSTS of one year with subdomains and HTTP requests are redirected to HTTPS.
+// The exception handler comes before this step (08 §1) and clears the response, so a problem answered from an exception has no
+// Strict-Transport-Security. A browser that has noted the policy keeps it until its max-age (RFC 6797 §8.6; Q5 of plan 0041).
 internal static class TransportSecuritySetup
 {
     // The HSTS options are built here and not taken from the app's HstsOptions, so that nothing configured shortens the age. The platform's
