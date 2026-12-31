@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,8 +22,8 @@ namespace YAF.Application.Idempotency;
 /// also marked <see cref="NoTransactionAttribute"/>, or has a result whose stored form cannot be judged or kept (<c>04</c> §6): content
 /// classified personal, sensitive personal or secret while no <see cref="IKeyRing"/> is registered, as such a result is stored encrypted under
 /// the ring of purpose <c>idempotency</c> (<c>09</c> §6), which <see cref="YafApplicationBuilder"/> records with <c>AddYafKeyPurpose</c> so
-/// that the key ring's own check requires its key; content written by its runtime type or by a custom converter; or a member that cannot be
-/// read back. Reports every such request together.
+/// that the key ring's own check requires its key; content written by its runtime type or by a custom converter; a member that cannot be
+/// read back; or a public field, which is neither stored nor read back. Reports every such request together.
 /// </summary>
 internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrations, IServiceProviderIsService services) : IStartupCheck
 {
@@ -32,7 +33,10 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
 
     public string Name => "idempotency";
 
-    /// <summary>Gets the options with which the request is hashed and the result stored: camelCase, enums as strings.</summary>
+    /// <summary>
+    /// Gets the options with which the result is stored and read back: camelCase, enums as strings. The request is hashed with these plus
+    /// converters of its own (<see cref="IdempotencyMiddleware{TRequest, TResult}"/>).
+    /// </summary>
     internal static JsonSerializerOptions Json { get; } = CreateJson();
 
     /// <summary>The highest classification in the stored form of <paramref name="valueType"/>, such as <c>Public</c>; <c>Public</c> for no value.</summary>
@@ -70,7 +74,7 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
                 continue;
             }
 
-            var (rank, undeclared, lost) = Read(value);
+            var (rank, undeclared, lost, fields) = Read(value);
             if (IsProtected(s_order[rank]) && !hasKeyRing)
             {
                 problems.Add($"Request {request.FullName} is [Idempotent] and its result holds content classified personal, sensitive personal "
@@ -90,6 +94,12 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
                 problems.Add($"Request {request.FullName} is [Idempotent] and its result has members that cannot be read back at "
                     + $"{string.Join(", ", lost)}: give each a setter or a constructor parameter.");
             }
+
+            if (fields.Count > 0)
+            {
+                problems.Add($"Request {request.FullName} is [Idempotent] and its result has public fields, which are not stored, at "
+                    + $"{string.Join(", ", fields)}: make it a property.");
+            }
         }
 
         return ValueTask.FromResult(problems.Count == 0 ? StartupCheckResult.Ok() : StartupCheckResult.Failed(string.Join(Environment.NewLine, problems)));
@@ -105,12 +115,12 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
 
     // Walks the type as the serializer writes it, each type once: its own classification and that of each written member, its derived types,
     // base interfaces, members, keys and elements. Collects the highest rank in s_order, the paths whose stored form the declaration does not
-    // show (fail closed), and the members that are written but cannot be read back.
-    private static (int Rank, List<string> Undeclared, List<string> Lost) Read(Type root)
+    // show (fail closed), the members that are written but cannot be read back, and the public fields, which are not written.
+    private static (int Rank, List<string> Undeclared, List<string> Lost, List<string> Fields) Read(Type root)
     {
         var walk = new ResultWalk();
         walk.Visit(root, root.Name);
-        return (walk.Rank, walk.Undeclared, walk.Lost);
+        return (walk.Rank, walk.Undeclared, walk.Lost, walk.Fields);
     }
 
     // The state of one Read, in a class rather than a recursive local function: CA1508 analyses a local function's calls interprocedurally,
@@ -125,6 +135,8 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
 
         public List<string> Lost { get; } = [];
 
+        public List<string> Fields { get; } = [];
+
         public void Visit(Type type, string path)
         {
             type = Nullable.GetUnderlyingType(type) ?? type;
@@ -134,7 +146,8 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
             }
 
             Rank = Math.Max(Rank, OwnRank(type));
-            foreach (var contract in type.IsInterface ? type.GetInterfaces() : [])
+            // Not IEnumerable, whose elements are object: a collection interface is written by its own element type, which is visited below.
+            foreach (var contract in type.IsInterface ? type.GetInterfaces().Where(contract => contract != typeof(IEnumerable)) : [])
             {
                 Visit(contract, path);
             }
@@ -161,6 +174,8 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
                 Visit(derived.DerivedType, path);
             }
 
+            var unread = UnreadFields(info);
+            Fields.AddRange(unread.Where(field => field.IsPublic).Select(field => $"{path}.{field.Name}"));
             foreach (var property in info.Properties.Where(property => property.Get is not null))
             {
                 var member = $"{path}.{(property.AttributeProvider as MemberInfo)?.Name ?? property.Name}";
@@ -169,7 +184,7 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
                 {
                     Undeclared.Add(member);
                 }
-                else if (property is { Set: null, AssociatedParameter: null })
+                else if (!IsReadBack(property) && unread.Count > 0)
                 {
                     Lost.Add(member);
                 }
@@ -183,6 +198,32 @@ internal sealed class IdempotencyStartupCheck(ApplicationRegistrations registrat
             }
         }
     }
+
+    // The instance fields of an object, private and inherited ones included, whose value a replay loses: neither read back themselves nor the
+    // backing field of a property that is. With none, a property that cannot be set is computed from state that is read back. Only for an
+    // object: an enum has the public field value__, and a collection or a converter's type is not stored by its members.
+    private static List<FieldInfo> UnreadFields(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object)
+        {
+            return [];
+        }
+
+        var read = info.Properties.Where(IsReadBack).Select(property => property.AttributeProvider).OfType<MemberInfo>()
+            .Select(member => (member.DeclaringType, member is FieldInfo ? member.Name : $"<{member.Name}>k__BackingField"))
+            .ToHashSet();
+        var fields = new List<FieldInfo>();
+        for (var type = info.Type; type is not null; type = type.BaseType)
+        {
+            fields.AddRange(type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(field => !read.Contains((field.DeclaringType, field.Name))));
+        }
+
+        return fields;
+    }
+
+    private static bool IsReadBack(JsonPropertyInfo property) =>
+        property.Get is not null && (property.Set is not null || property.AssociatedParameter is not null);
 
     // Whether the serializer writes of the type only what its declaration shows: no derived type, no open content, no abstract type or
     // interface, and no converter but those of the serializer itself, of Enumeration, which writes its code, and of typed ids.
