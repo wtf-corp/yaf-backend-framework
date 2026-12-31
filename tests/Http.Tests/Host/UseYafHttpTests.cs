@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
+using System.Text.Json;
 using Http.Tests.Authentication;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -222,20 +223,44 @@ public sealed class UseYafHttpTests
     }
 
     [Fact]
-    public async Task IfMatchRequired_ComesAfterAuthorization()
+    public async Task UseYafHttp_MissingIfMatchWhenAnonymous_Is401()
     {
-        // An anonymous PUT without If-Match on a user-scoped request: authorization challenges it before the header is checked.
+        // Authorization challenges the caller before the missing header is seen; the next test shows that the same request reaches the check.
+        var response = await PutWithoutIfMatchAsync(authenticated: false);
+
+        response.Should().Be((HttpStatusCode.Unauthorized, AuthorizationErrors.Unauthenticated.Code));
+    }
+
+    [Fact]
+    public async Task UseYafHttp_MissingIfMatchWhenAuthenticated_Is412()
+    {
+        var response = await PutWithoutIfMatchAsync(authenticated: true);
+
+        response.Should().Be((HttpStatusCode.PreconditionFailed, HttpErrors.IfMatchRequired.Code));
+    }
+
+    // Sends a PUT without If-Match to an endpoint that dispatches a user-scoped [RequiresIfMatch] request, and returns the status and the
+    // problem's code, or null for a response without a problem.
+    private static async Task<(HttpStatusCode Status, string? Code)> PutWithoutIfMatchAsync(bool authenticated)
+    {
         var host = new HttpTestHost(
             static app => app.MapPut("/sessions", static () => "never").Dispatches<RenameSessionCommand>(),
             static services => services.AddYafApplication(static _ => { }));
         await using (host.ConfigureAwait(true))
         {
-            await host.StartAsync();
+            await host.StartAsync().ConfigureAwait(true);
+            using var request = new HttpRequestMessage(HttpMethod.Put, new Uri("/sessions", UriKind.Relative));
+            request.Headers.Authorization = authenticated ? new AuthenticationHeaderValue("Bearer", host.Issuer!.CreateToken()) : null;
 
-            using var response = await host.Client.PutAsync(
-                new Uri("/sessions", UriKind.Relative), content: null, TestContext.Current.CancellationToken);
+            using var response = await host.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            if (response.Content.Headers.ContentType?.MediaType != "application/problem+json")
+            {
+                return (response.StatusCode, null);
+            }
 
-            response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+            using var problem = JsonDocument.Parse(text);
+            return (response.StatusCode, problem.RootElement.GetProperty("code").GetString());
         }
     }
 
