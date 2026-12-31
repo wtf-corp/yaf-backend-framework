@@ -9,10 +9,12 @@ namespace YAF.Http.RateLimiting;
 public sealed class RateLimitRule
 {
     /// <summary>
-    /// Gets or sets the requests a partition may make per minute (key <c>&lt;section&gt;:PermitsPerMinute</c>), at least 1. A request over
-    /// the limit is answered with <c>429</c>, a <c>Retry-After</c> header and <see cref="HttpErrors.RateLimited"/>. <see langword="null"/>
-    /// only where the rule may be off, as <see cref="RateLimitingOptions.PerTenant"/>; anything below 1 fails startup.
+    /// Gets or sets how many requests, or for <see cref="RateLimitingOptions.FailedCredentials"/> how many refused credentials, a partition
+    /// may have per minute (key <c>&lt;section&gt;:PermitsPerMinute</c>), from 1 to 1 000 000. A request over the limit is answered with
+    /// <c>429</c>, a <c>Retry-After</c> header and <see cref="HttpErrors.RateLimited"/>, or <see cref="HttpErrors.CredentialsThrottled"/> for
+    /// <see cref="RateLimitingOptions.FailedCredentials"/>. <see langword="null"/> only where the rule may be off, as
+    /// <see cref="RateLimitingOptions.PerTenant"/>; anything outside the range fails startup.
     /// </summary>
-    [Range(1, int.MaxValue)]
+    [Range(1, 1_000_000)]
     public int? PermitsPerMinute { get; set; }
 }
