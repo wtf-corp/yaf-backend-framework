@@ -92,10 +92,11 @@ A host that has the feature and calls `AddYafJobs` runs these on their default s
 | Cron job | Registered by | Default schedule | What it does |
 |---|---|---|---|
 | `yaf.jobs.purge` | `AddYafJobs` | `0 15 3 * * *` | Removes succeeded and failed jobs older than `Jobs:Retention`, and older cron occurrences except the latest of each cron job, which the catch-up reads |
+| `yaf.idempotency.purge` | `AddYafIdempotency` | `0 45 3 * * *` | Deletes the expired idempotency keys of every tenant |
 | `yaf.audit.verify` | The audit trail | `0 17 * * * *` | Verifies every tenant's audit chain (see [The audit trail](persistence.md#the-audit-trail)) |
 | `yaf.reencrypt` | Field protection | `0 30 2 * * *` | Schedules a pass of re-encryption (see [Data protection](data-protection.md)) |
 
-`Cron:Jobs:<name>` reschedules one, and `Cron:Jobs:<name>:Enabled` set to `false` turns it off. The purges of the outbox, the inbox and idempotency keys and the retention purge are in the specification and not built yet.
+`Cron:Jobs:<name>` reschedules one, and `Cron:Jobs:<name>:Enabled` set to `false` turns it off. The purges of the outbox and the inbox and the retention purge are in the specification and not built yet.
 
 ## Rules
 

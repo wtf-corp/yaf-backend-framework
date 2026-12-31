@@ -10,7 +10,7 @@ This release emits the signals of the request pipeline, the unit of work, domain
 
 ## Identity of a signal
 
-- **Trace context** is W3C `traceparent` and `tracestate`. YAF defines no correlation or activity header of its own.
+- **Trace context** is W3C `traceparent` and `tracestate`. YAF defines no correlation or activity header of its own. With `UseYafHttp`, a response carries `traceresponse`, in the format of `traceparent`, with the request's trace id, span id and flags. A response sent before the step that adds it, such as the redirect to HTTPS, does not carry it, nor does the response to a request without a W3C `Activity`.
 - **Correlation id.** A business-level id for a whole user operation. The HTTP middleware that begins the execution context reads it from the W3C `baggage` entry `yaf.correlation_id` when that is a non-empty GUID, and generates a new one otherwise. No other baggage entry is read. The id is part of the execution context, and the framework writes it to its spans and log records as `yaf.correlation_id`. Baggage never carries personal data.
 - **Tenant and caller.** The execution context also gives `yaf.tenant_id`, `yaf.principal`, `yaf.initiator` and `yaf.origin` (see [Log scope and enrichment](#log-scope-and-enrichment)).
 - **The service.** Its name and environment come from the host's application metadata, which the host sets with `UseApplicationMetadata`.
