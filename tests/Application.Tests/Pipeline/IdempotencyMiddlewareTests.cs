@@ -114,6 +114,26 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
         _handlerCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task InvokeAsync_ResultWithoutValue_StoresNullAndReplaysASuccess()
+    {
+        var middleware = new IdempotencyMiddleware<ReleaseSeatCommand, Result>(s_keyed, _provider.GetRequiredService<IMeterFactory>(), _store);
+        RequestDelegate<Result> handler = _ =>
+        {
+            _handlerCalls++;
+            return ValueTask.FromResult(Result.Success());
+        };
+        (await middleware.InvokeAsync(new ReleaseSeatCommand("A12"), handler, Ct)).ShouldSucceed();
+
+        var second = await middleware.InvokeAsync(new ReleaseSeatCommand("A12"), handler, Ct);
+
+        second.ShouldSucceed();
+        _handlerCalls.Should().Be(1);
+        var stored = _store.Rows.Should().ContainSingle().Which.Value.Result;
+        stored.Value.HasValue.Should().BeFalse();
+        stored.Classification.Should().Be(YafTaxonomy.Public.Value);
+    }
+
     // The attribute's constructor throws, so reading the result type's classification would fail the request.
     [Fact]
     public async Task InvokeAsync_WithoutTheMarker_DoesNotReadTheResultType()
@@ -315,6 +335,9 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
 
     [Idempotent]
     internal sealed record AnnotateSeatCommand(Optional<string?> Note) : ICommand<Result<BookedSeat>>;
+
+    [Idempotent]
+    internal sealed record ReleaseSeatCommand(string Seat) : ICommand<Result>;
 
     internal sealed record UnmarkedCommand : ICommand<Result<UnreadResult>>;
 
