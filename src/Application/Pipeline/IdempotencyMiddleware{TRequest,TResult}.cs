@@ -20,6 +20,8 @@ namespace YAF.Application.Pipeline;
 /// a key, claims the key in <see cref="IIdempotencyStore"/>, returns the stored success without the handler, or stores the handler's success
 /// so that it commits with the change.
 /// </summary>
+/// <typeparam name="TRequest">The request type.</typeparam>
+/// <typeparam name="TResult">The request's result type.</typeparam>
 /// <remarks>
 /// Any other request, and a marked command without a key, go straight on. A key without a tenant fails with
 /// <see cref="IdempotencyErrors.TenantRequired"/>, a key held by another transaction with <see cref="IdempotencyErrors.InProgress"/>, a key
@@ -31,7 +33,7 @@ namespace YAF.Application.Pipeline;
 /// work rolls it back. A result type with a member classified personal, sensitive personal or secret is stored encrypted under the key ring
 /// of purpose <c>idempotency</c>, bound to the tenant id and the key, and opened on replay (<c>04</c> §6; <c>09</c> §6).
 /// </remarks>
-internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
+public sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
     where TRequest : IRequest<TResult>
     where TResult : IResult
 {

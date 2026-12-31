@@ -883,6 +883,9 @@ YAF.Application.Idempotency.StoredIdempotencyResult.Classification.get -> string
 YAF.Application.Idempotency.StoredIdempotencyResult.ProtectedKeyId.get -> string?
 YAF.Application.Idempotency.StoredIdempotencyResult.StoredIdempotencyResult(System.ReadOnlyMemory<byte>? value, string! classification, string? protectedKeyId) -> void
 YAF.Application.Idempotency.StoredIdempotencyResult.Value.get -> System.ReadOnlyMemory<byte>?
+YAF.Application.Pipeline.IdempotencyMiddleware<TRequest, TResult>
+YAF.Application.Pipeline.IdempotencyMiddleware<TRequest, TResult>.IdempotencyMiddleware(YAF.Application.Context.IExecutionContextAccessor! accessor, System.Diagnostics.Metrics.IMeterFactory! meterFactory, YAF.Application.Idempotency.IIdempotencyStore? store = null, YAF.Application.Security.Protection.IKeyRing? keyRing = null) -> void
+YAF.Application.Pipeline.IdempotencyMiddleware<TRequest, TResult>.InvokeAsync(TRequest request, YAF.Application.Pipeline.RequestDelegate<TResult>! next, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<TResult>
 static readonly YAF.Application.Errors.ApplicationErrors.InvalidCursor -> YAF.Core.Results.ErrorDescriptor!
 YAF.Application.Errors.InvalidCursorException
 YAF.Application.Errors.InvalidCursorException.InvalidCursorException() -> void

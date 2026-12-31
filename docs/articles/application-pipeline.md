@@ -71,6 +71,7 @@ The order is data. Middleware is registered explicitly with <xref:YAF.Applicatio
 | `InputGuardMiddleware` | commands | Returns `core.input.invalid_characters` without running the rest when a string of the command holds a control character other than tab, carriage return and line feed, or an unpaired surrogate. It never changes the command |
 | `ValidationMiddleware` | all requests | Runs every validator of the request, in registration order, and returns their combined errors without running the handler when any fails |
 | `UnitOfWorkMiddleware` | commands | Runs the rest inside the `IUnitOfWork` |
+| `IdempotencyMiddleware` | commands | For a command marked `[Idempotent]` and sent with an idempotency key: claims the key inside the unit of work, and returns the stored success without running the handler, or stores the handler's success so that it commits with the change. Any other command goes straight on |
 | `QueryTransactionMiddleware` | queries | Runs the rest inside one read-only `IQueryTransaction` |
 
 The builder places an app's own middleware relative to the steps already registered:

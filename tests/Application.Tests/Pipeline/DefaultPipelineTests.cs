@@ -33,6 +33,15 @@ public sealed class DefaultPipelineTests
             new PipelineStep(typeof(IdempotencyMiddleware<,>), PipelineScope.Commands));
     }
 
+    // An app names a step in InsertBefore and InsertAfter, which it can only do with a public type (04 §3).
+    [Fact]
+    public void UseDefaults_EveryStep_IsPublic()
+    {
+        var steps = new PipelineBuilder().UseDefaults().Build().Steps;
+
+        steps.Select(step => step.Middleware).Should().OnlyContain(middleware => middleware.IsPublic);
+    }
+
     [Fact]
     public void Defaults_TimeoutAfterTheBoundaryAndAuthorizationAfterTimeout()
     {
