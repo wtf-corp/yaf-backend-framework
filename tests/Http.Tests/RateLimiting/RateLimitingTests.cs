@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Configuration;
 using YAF.Http;
@@ -94,6 +95,48 @@ public sealed class RateLimitingTests : IAsyncDisposable
 
         (await start.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain(YafRateLimitPolicies.PerTenant).And.Contain("RateLimiting:PerTenant:PermitsPerMinute");
+    }
+
+    [Fact]
+    public async Task AddRateLimiting_PermitsAboveTheCap_FailsTheStart()
+    {
+        // Far above the cap the token bucket's replenishment period rounds to zero, which it refuses on the first request (plan 0041, research §2).
+        var start = () => StartAsync([("RateLimiting:PerPrincipal:PermitsPerMinute", "2000000000")]);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .Which.Failures.Should().ContainSingle().Which.Should().StartWith("RateLimiting:").And.Contain("PerPrincipal.PermitsPerMinute");
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1000001")]
+    public async Task AddRateLimiting_PermitsJustOutsideTheRange_FailsTheStart(string permits)
+    {
+        var start = () => StartAsync([("RateLimiting:PerAddress:PermitsPerMinute", permits)]);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .Which.Failures.Should().ContainSingle().Which.Should().StartWith("RateLimiting:").And.Contain("PerAddress.PermitsPerMinute");
+    }
+
+    [Theory]
+    [InlineData("RateLimiting:PerPrincipal:PermitsPerMinute")]
+    [InlineData("RateLimiting:PerAddress:PermitsPerMinute")]
+    public async Task AddRateLimiting_ARequiredLimitUnset_FailsTheStart(string key)
+    {
+        var start = () => StartAsync([(key, "")]);
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .Which.Failures.Should().ContainSingle().Which.Should().StartWith(key);
+    }
+
+    [Fact]
+    public async Task AddRateLimiting_PermitsAtTheCap_Starts()
+    {
+        var host = await StartAsync([("RateLimiting:PerAddress:PermitsPerMinute", "1000000")]);
+
+        using var response = await SendAsync(host, "/open");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
