@@ -113,6 +113,27 @@ public sealed class IdempotencyModelTests : IDisposable
     }
 
     [Fact]
+    public async Task ClaimAsync_OutsideAUnitOfWork_Throws()
+    {
+        var store = new EfIdempotencyStore(_context, new FakeStatements(), _clock.TimeProvider, Options.Create(new IdempotencyOptions()));
+
+        var act = () => store.ClaimAsync(_tenant, "k-1", "CreateCourse", new byte[] { 1 }, _ct).AsTask();
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"No unit of work*{nameof(IdempotencyContext)}*");
+    }
+
+    [Fact]
+    public async Task StoreAsync_OutsideAUnitOfWork_Throws()
+    {
+        var store = new EfIdempotencyStore(_context, new FakeStatements(), _clock.TimeProvider, Options.Create(new IdempotencyOptions()));
+
+        var act = () => store.StoreAsync(
+            _tenant, "k-1", "CreateCourse", new byte[] { 1 }, new StoredIdempotencyResult(null, "Public", null), _ct).AsTask();
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"No unit of work*{nameof(IdempotencyContext)}*");
+    }
+
+    [Fact]
     public void AddYafIdempotency_ThrowsForAContextWithoutTheInterface()
     {
         var act = () => Register<PlainContext>();
@@ -142,6 +163,50 @@ public sealed class IdempotencyModelTests : IDisposable
         services.Should().HaveCount(count).And.ContainSingle(descriptor => descriptor.ServiceType == typeof(IIdempotencyStore));
     }
 
+    [Fact]
+    public void AddYafIdempotency_ContextThatIsNotTheUnitOfWorks_Throws()
+    {
+        var services = new ServiceCollection();
+        services.AddYafDbContext<IdempotencyContext>(options => options.UseNpgsql("Host=localhost;Database=unused"));
+        services.AddYafDbContext<SecondContext>(options => options.UseNpgsql("Host=localhost;Database=unused"));
+
+        var act = () => services.AddYafIdempotency<SecondContext>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(
+            $"*{typeof(SecondContext).FullName}*not the unit-of-work context*{typeof(IdempotencyContext).FullName}*");
+    }
+
+    [Fact]
+    public void AddYafIdempotency_BeforeAnyContext_Throws()
+    {
+        var act = () => new ServiceCollection().AddYafIdempotency<IdempotencyContext>();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*no unit-of-work context*{typeof(IdempotencyContext).FullName}*");
+    }
+
+    [Fact]
+    public async Task IdempotencyStatementsCheck_WithoutStatements_Fails()
+    {
+        using var provider = Register<IdempotencyContext>().BuildServiceProvider();
+
+        var result = await StatementsCheck(provider).RunAsync(_ct);
+
+        result.IsSuccess.Should().BeFalse();
+        result.Message.Should().Contain(nameof(IIdempotencyStatements)).And.Contain(typeof(IdempotencyContext).FullName);
+    }
+
+    [Fact]
+    public async Task IdempotencyStatementsCheck_WithStatements_Passes()
+    {
+        var services = Register<IdempotencyContext>();
+        services.AddScoped<IIdempotencyStatements, FakeStatements>();
+        using var provider = services.BuildServiceProvider();
+
+        var result = await StatementsCheck(provider).RunAsync(_ct);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
     private static IServiceCollection Register<TContext>()
         where TContext : YafDbContext
     {
@@ -149,6 +214,9 @@ public sealed class IdempotencyModelTests : IDisposable
         services.AddYafDbContext<TContext>(options => options.UseNpgsql("Host=localhost;Database=unused"));
         return services.AddYafIdempotency<TContext>();
     }
+
+    private static IStartupCheck StatementsCheck(ServiceProvider provider)
+        => provider.GetServices<IStartupCheck>().Single(check => check.Name == "idempotency-statements");
 
     private sealed class FakeStatements : IIdempotencyStatements
     {
@@ -204,6 +272,13 @@ public sealed class IdempotencyModelTests : IDisposable
         public DbSet<IdempotencyRow> IdempotencyKeys => Set<IdempotencyRow>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ApplyYafModel(this);
+    }
+
+    // Only registered, never created.
+    private abstract class SecondContext(DbContextOptions<SecondContext> options, IYafDbContextServices services)
+        : YafDbContext(options, services), IIdempotencyDbContext
+    {
+        public DbSet<IdempotencyRow> IdempotencyKeys => Set<IdempotencyRow>();
     }
 
     // Only registered, never created.
