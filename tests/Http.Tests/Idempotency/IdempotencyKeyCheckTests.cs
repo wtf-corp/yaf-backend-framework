@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -33,6 +36,27 @@ public sealed class IdempotencyKeyCheckTests : IAsyncDisposable
         var host = await StartAsync();
 
         var response = await SendAsync(host, "/open", "order\t0001");
+
+        response.Should().Be((HttpStatusCode.BadRequest, HttpErrors.MalformedIdempotencyKey.Code));
+    }
+
+    [Fact]
+    public async Task AnEmptyKey_IsMalformedIdempotencyKey()
+    {
+        var host = await StartAsync();
+
+        var response = await SendAsync(host, "/open", string.Empty);
+
+        response.Should().Be((HttpStatusCode.BadRequest, HttpErrors.MalformedIdempotencyKey.Code));
+    }
+
+    [Fact]
+    public async Task TwoKeyHeaders_IsMalformedIdempotencyKey()
+    {
+        // Each key alone passes the check.
+        var host = await StartAsync();
+
+        var response = await SendTwoKeyHeadersAsync(host, "/open", "order-0001", "order-0002");
 
         response.Should().Be((HttpStatusCode.BadRequest, HttpErrors.MalformedIdempotencyKey.Code));
     }
@@ -108,6 +132,30 @@ public sealed class IdempotencyKeyCheckTests : IAsyncDisposable
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(text);
         return (response.StatusCode, document.RootElement.GetProperty("code").GetString());
+    }
+
+    // Writes the request to a socket: HttpClient joins two values into one header line, whose space the check refuses anyway. HTTP/1.0, so
+    // that the server closes the connection after a body that is not chunked.
+    private static async Task<(HttpStatusCode Status, string? Code)> SendTwoKeyHeadersAsync(HttpTestHost host, string path, string first, string second)
+    {
+        var address = host.Client.BaseAddress!;
+        using var client = new TcpClient();
+        await client.ConnectAsync(address.Host, address.Port, TestContext.Current.CancellationToken).ConfigureAwait(false);
+        var stream = client.GetStream();
+        var request = $"POST {path} HTTP/1.0\r\nHost: {address.Authority}\r\nIdempotency-Key: {first}\r\nIdempotency-Key: {second}\r\nContent-Length: 0\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request), TestContext.Current.CancellationToken).ConfigureAwait(false);
+
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var response = await reader.ReadToEndAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        var status = (HttpStatusCode)int.Parse(response.Split(' ')[1], CultureInfo.InvariantCulture);
+        var body = response[(response.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..];
+        if (body.Length == 0)
+        {
+            return (status, null);
+        }
+
+        using var document = JsonDocument.Parse(body);
+        return (status, document.RootElement.GetProperty("code").GetString());
     }
 
     private static void Map(WebApplication app)
