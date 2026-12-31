@@ -183,7 +183,9 @@ public static class YafHttpExtensions
     /// they are taken from no sender, loopback included. After the exception handler, outside Development only, an HTTPS response carries
     /// <c>Strict-Transport-Security: max-age=31536000; includeSubDomains</c>, except for <c>localhost</c>, <c>127.0.0.1</c> and <c>[::1]</c>,
     /// and an HTTP request is redirected to HTTPS with <c>307</c>, to the port the platform finds (<c>HTTPS_PORT</c> or the server's HTTPS
-    /// address); with no such port it is not redirected. Then come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
+    /// address); with no such port it is not redirected. The exception handler comes before this step (<c>08</c> §1), so a problem document
+    /// answered from an exception, a <c>500</c> or a <c>400</c>, has no <c>Strict-Transport-Security</c>. A browser that has noted the
+    /// policy from an earlier response keeps it until its max-age (RFC 6797 §8.6). Then come the security headers of <see cref="SecurityHeadersOptions"/>, written on every response, problem
     /// documents included: <c>X-Content-Type-Options: nosniff</c>, <c>Content-Security-Policy</c>, <c>Referrer-Policy</c> and
     /// <c>Permissions-Policy</c>, and <c>Cache-Control: no-store</c>, or <c>private, no-cache</c> on a response with an <c>ETag</c>; a
     /// response that set its own <c>Cache-Control</c> keeps it. Then, when the request has an <see cref="System.Diagnostics.Activity"/> of
