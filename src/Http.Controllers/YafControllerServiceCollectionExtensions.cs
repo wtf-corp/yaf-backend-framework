@@ -11,11 +11,12 @@ namespace YAF.Http.Controllers;
 public static class YafControllerServiceCollectionExtensions
 {
     /// <summary>
-    /// Adds MVC controllers that read request JSON with the settings of minimal APIs, those of <c>AddYafHttp</c> among them: a member the
-    /// target type does not have, a property given twice or nesting deeper than 32 levels is malformed, and a member of type
-    /// <see cref="YAF.Core.Optional{T}"/> binds a JSON Merge Patch body. A body that cannot be bound is answered with the problem document
-    /// of <see cref="HttpErrors.MalformedRequest"/>, as in minimal APIs. Each action takes its edge authorization from the marker of the
-    /// request it dispatches, named with <see cref="DispatchesAttribute"/> or listed in the generated
+    /// Adds MVC controllers whose JSON takes these settings from the minimal API options, and no others: the naming policy, the handling of
+    /// unmapped members and duplicate properties, the maximum depth, the type info resolver and the converters. With the values of
+    /// <c>AddYafHttp</c>, a member the target type does not have, a property given twice or nesting deeper than 32 levels is malformed, and
+    /// a member of type <see cref="YAF.Core.Optional{T}"/> binds a JSON Merge Patch body. A JSON body that cannot be bound is answered with
+    /// the problem document of <see cref="HttpErrors.MalformedRequest"/>, code <c>core.request.malformed</c>. Each action takes its edge
+    /// authorization from the marker of the request it dispatches, named with <see cref="DispatchesAttribute"/> or listed in the generated
     /// <see cref="Registration.IActionRequestRegistry"/> of its assembly; an action with neither is denied unless it declares its access by
     /// hand. Each action's endpoint describes the responses of the <c>Send</c> method it calls, with the value type of its request's result,
     /// as the typed results of a minimal API endpoint do, and a failure as the default response, a problem document. Calling it again
