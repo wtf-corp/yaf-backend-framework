@@ -79,8 +79,10 @@ public sealed class HttpErrors : IErrorCatalog
 
     /// <summary>
     /// The error of a request to a list endpoint declared with <see cref="Collections.ListQueryAttribute"/> whose query holds a name other
-    /// than <c>limit</c>, <c>after</c>, <c>sort</c> and the declared filters, answered before binding: code
-    /// <c>core.request.unknown_query_parameter</c>, kind <see cref="ErrorKind.Validation"/>.
+    /// than <c>limit</c>, <c>after</c>, <c>sort</c>, the declared filters and the tenant parameter that
+    /// <see cref="Authentication.TenantResolutionOptions.RouteParameter"/> names, answered before binding: code
+    /// <c>core.request.unknown_query_parameter</c>, kind <see cref="ErrorKind.Validation"/>. On a list with
+    /// <see cref="Authorization.CrossTenantAttribute"/> the tenant parameter is refused with it too.
     /// </summary>
     [ErrorCode("core.request.unknown_query_parameter")]
     public static readonly ErrorDescriptor UnknownQueryParameter = Error.Validation("The query holds a parameter the list does not accept.");
