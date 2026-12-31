@@ -19,7 +19,7 @@ public abstract partial class HttpParity<TEntryPoint, TDbContext>
     // The permission PermissionProbe requires, which the member grant does not give.
     private static readonly PermissionGrant s_approve = new("items", "approve");
 
-    /// <summary>A request without a token is <c>401</c> with <c>core.authorization.unauthenticated</c>, and the item is not created.</summary>
+    /// <summary>A request without a token is <c>401</c> with <c>core.authorization.unauthenticated</c>.</summary>
     /// <returns>A task that completes when the check has run.</returns>
     [Fact]
     public Task NoTokenIs401() => NoTokenIs401Async();

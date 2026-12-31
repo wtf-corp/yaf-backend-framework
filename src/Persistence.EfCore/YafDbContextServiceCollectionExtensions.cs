@@ -57,6 +57,9 @@ public static class YafDbContextServiceCollectionExtensions
     /// <see cref="IAuditDbContext"/> the save also writes one row to <c>yaf_audit</c>, in its transaction, for each audited entity it adds,
     /// modifies or deletes.
     /// <para>
+    /// One of the conventions it registers stores a member of an entity type marked <see cref="JsonColumnAttribute"/> as <c>jsonb</c>.
+    /// </para>
+    /// <para>
     /// The call throws <see cref="InvalidOperationException"/>, naming the context, when <typeparamref name="TContext"/> is already
     /// registered without it, for example by a plain <c>AddDbContext</c>: that registration would lack YAF's conventions, interceptors and
     /// model check. Register the context with this method alone.
