@@ -214,8 +214,9 @@ public static class YafHttpExtensions
     /// <see cref="HttpErrors.MalformedIdempotencyKey"/>. The execution context took the key as sent; only a request marked
     /// <see cref="YAF.Application.Pipeline.IdempotentAttribute"/> uses it. Last, on an endpoint declared with
     /// <see cref="ListQueryAttribute"/>, a query name the list does not accept is refused with <see cref="HttpErrors.UnknownQueryParameter"/>,
-    /// a sort field it does not declare with <see cref="HttpErrors.UnknownSortField"/>, and a <c>limit</c> that is not a number with
-    /// <see cref="HttpErrors.MalformedRequest"/>; the endpoint binds the rest as <see cref="ListQuery"/>.
+    /// a sort field it does not declare with <see cref="HttpErrors.UnknownSortField"/>, and a <c>limit</c> that is not a number, or
+    /// a filter or <c>after</c> given more than once, with <see cref="HttpErrors.MalformedRequest"/>; the endpoint binds the rest as
+    /// <see cref="ListQuery"/>.
     /// </para>
     /// </remarks>
     /// <example>

@@ -1,12 +1,14 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 using YAF.Core.Results;
 
 namespace YAF.Http.Collections;
 
 // 08 §1 and §3 Collections (Q6): the last step before binding. On an endpoint declared with [ListQuery], a query name other than limit,
-// after, sort and the declared filters is refused, then a sort field outside the declared ones, then a limit that is not a number. What
-// passes is set as the ListQuery feature, which the endpoint binds. A large limit is left to the cursor, which clamps it.
+// after, sort and the declared filters is refused, then a sort field outside the declared ones, then a filter or after given more than
+// once and a limit that is not a number. What passes is set as the ListQuery feature, which the endpoint binds. A large limit is left to
+// the cursor, which clamps it.
 internal sealed class ListQueryMiddleware(RequestDelegate next, IProblemDetailsMapper mapper)
 {
     private const string LimitName = "limit";
@@ -22,12 +24,15 @@ internal sealed class ListQueryMiddleware(RequestDelegate next, IProblemDetailsM
         }
 
         var query = context.Request.Query;
+        var after = query[AfterName];
+        var repeated = after.Count > 1;
         var filters = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, values) in query)
         {
             if (Declared(declaration.Filters, name) is { } filter)
             {
                 filters[filter] = values.ToString();
+                repeated |= values.Count > 1;
             }
             else if (!Is(name, LimitName) && !Is(name, AfterName) && !Is(name, SortName))
             {
@@ -50,6 +55,11 @@ internal sealed class ListQueryMiddleware(RequestDelegate next, IProblemDetailsM
             }
         }
 
+        if (repeated)
+        {
+            return WriteAsync(context, HttpErrors.MalformedRequest);
+        }
+
         int? limit = null;
         if (query.TryGetValue(LimitName, out var limits))
         {
@@ -61,8 +71,7 @@ internal sealed class ListQueryMiddleware(RequestDelegate next, IProblemDetailsM
             limit = parsed;
         }
 
-        string? after = query[AfterName];
-        context.Features.Set(new ListQuery(string.IsNullOrEmpty(after) ? null : after, limit, sort, filters));
+        context.Features.Set(new ListQuery(StringValues.IsNullOrEmpty(after) ? null : after.ToString(), limit, sort, filters));
         return next(context);
     }
 

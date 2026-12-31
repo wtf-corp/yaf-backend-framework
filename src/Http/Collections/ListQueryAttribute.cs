@@ -4,8 +4,9 @@ namespace YAF.Http.Collections;
 /// Declares an endpoint a list and the query it accepts (<c>08</c> §3 Collections): <c>limit</c>, <c>after</c>, <c>sort</c> and the
 /// <see cref="Filters"/>. Before the endpoint binds, <c>UseYafHttp</c> refuses any other query name with
 /// <see cref="HttpErrors.UnknownQueryParameter"/>, a sort field outside <see cref="Sort"/> with <see cref="HttpErrors.UnknownSortField"/>
-/// and a <c>limit</c> that is not a number with <see cref="HttpErrors.MalformedRequest"/>. The endpoint binds what it accepted as
-/// <see cref="ListQuery"/>. An endpoint without this attribute is not checked.
+/// and a <c>limit</c> that is not a number, or a filter or <c>after</c> given more than once, with
+/// <see cref="HttpErrors.MalformedRequest"/>. The endpoint binds what it accepted as <see cref="ListQuery"/>. An endpoint without this
+/// attribute is not checked.
 /// </summary>
 /// <remarks>Names are compared without regard to case, as the platform binds query parameters.</remarks>
 /// <example>

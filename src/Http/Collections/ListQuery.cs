@@ -36,7 +36,10 @@ public sealed class ListQuery
     /// </summary>
     public IReadOnlyList<(string Field, bool Descending)> Sort { get; }
 
-    /// <summary>Gets the filters the query holds, by the name <see cref="ListQueryAttribute.Filters"/> declares, with their values as sent.</summary>
+    /// <summary>
+    /// Gets the filters the query holds, by the name <see cref="ListQueryAttribute.Filters"/> declares, each with its one value as sent. A
+    /// query that gives a filter more than once is refused with <see cref="HttpErrors.MalformedRequest"/>.
+    /// </summary>
     public IReadOnlyDictionary<string, string> Filters { get; }
 
     /// <summary>Binds the query that <c>UseYafHttp</c> accepted for the current endpoint; used by minimal APIs.</summary>

@@ -11,7 +11,8 @@ namespace Http.Tests.Collections;
 
 // 08 §3 Collections (Q6): a list endpoint declared with [ListQuery] accepts limit, after, sort and its filters. Any other query name is
 // core.request.unknown_query_parameter, a sort field outside the list core.request.unknown_sort_field, and a limit that is not a number
-// core.request.malformed; a large limit reaches the query, where Cursor clamps it. The endpoints are anonymous: these tests check the query.
+// or a filter or after given twice core.request.malformed; a large limit reaches the query, where Cursor clamps it. The endpoints are
+// anonymous: these tests check the query.
 public sealed class ListQueryTests : IAsyncDisposable
 {
     private readonly List<HttpTestHost> _hosts = [];
@@ -58,6 +59,36 @@ public sealed class ListQueryTests : IAsyncDisposable
         var response = await SendAsync(host, $"/sessions?limit={limit}");
 
         response.Should().Be((HttpStatusCode.BadRequest, HttpErrors.MalformedRequest.Code));
+    }
+
+    [Fact]
+    public async Task RepeatedFilter_IsMalformed()
+    {
+        var host = await StartAsync();
+
+        var response = await SendAsync(host, "/sessions?status=a&status=b");
+
+        response.Should().Be((HttpStatusCode.BadRequest, HttpErrors.MalformedRequest.Code));
+    }
+
+    [Fact]
+    public async Task RepeatedAfter_IsMalformed()
+    {
+        var host = await StartAsync();
+
+        var response = await SendAsync(host, "/sessions?after=abc&after=def");
+
+        response.Should().Be((HttpStatusCode.BadRequest, HttpErrors.MalformedRequest.Code));
+    }
+
+    [Fact]
+    public async Task AFilterGivenOnceWithAComma_BindsAsSent()
+    {
+        var host = await StartAsync();
+
+        var response = await SendAsync(host, "/sessions?status=a,b");
+
+        response.Should().Be((HttpStatusCode.OK, "status=a,b"));
     }
 
     [Fact]
