@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using YAF.Http.Collections;
 using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 
@@ -19,8 +22,9 @@ public static class YafControllerServiceCollectionExtensions
     /// authorization from the marker of the request it dispatches, named with <see cref="DispatchesAttribute"/> or listed in the generated
     /// <see cref="Registration.IActionRequestRegistry"/> of its assembly; an action with neither is denied unless it declares its access by
     /// hand. Each action's endpoint describes the responses of the <c>Send</c> method it calls, with the value type of its request's result,
-    /// as the typed results of a minimal API endpoint do, and a failure as the default response, a problem document. Calling it again
-    /// changes nothing.
+    /// as the typed results of a minimal API endpoint do, and a failure as the default response, a problem document. An action declared with
+    /// <see cref="ListQueryAttribute"/> takes the accepted query as a parameter of type <see cref="ListQuery"/>. Calling it again changes
+    /// nothing.
     /// </summary>
     /// <remarks>
     /// Call <c>AddYafHttp</c> too, and map the controllers after <c>UseYafHttp</c>. When MVC's options are first read, the naming policy,
@@ -60,6 +64,10 @@ public static class YafControllerServiceCollectionExtensions
             options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
             options.Conventions.Add(new DispatchedRequestConvention());
             options.Conventions.Add(new ResponseTypeConvention());
+
+            // Special, the source of a CancellationToken: MVC neither infers the body for it nor lists it in the API description.
+            options.ModelMetadataDetailsProviders.Add(new BindingSourceMetadataProvider(typeof(ListQuery), BindingSource.Special));
+            options.ModelBinderProviders.Insert(0, new ListQueryModelBinder.Provider());
         });
         services.AddSingleton(new Registered(builder));
         services.AddOptions<MvcJsonOptions>().Configure<IOptions<HttpJsonOptions>>(static (mvc, http) =>
