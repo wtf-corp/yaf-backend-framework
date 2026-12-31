@@ -41,7 +41,9 @@ public static class CursorQueryableExtensions
             query = query.Where(After(keys, CursorToken.Read(keys, after)));
         }
 
-        var rows = await Order(query, keys).Take(limit + 1).ToListAsync(ct).ConfigureAwait(false);
+        // One row past the page tells whether more follow. At int.MaxValue there is no such row to ask for: a list cannot hold that many.
+        var fetch = limit == int.MaxValue ? limit : limit + 1;
+        var rows = await Order(query, keys).Take(fetch).ToListAsync(ct).ConfigureAwait(false);
         if (rows.Count <= limit)
         {
             return new PagedList<TRow>(rows, false, null, null);
