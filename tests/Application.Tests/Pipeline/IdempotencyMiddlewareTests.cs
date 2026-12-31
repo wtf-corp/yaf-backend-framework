@@ -1,13 +1,16 @@
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Application.Tests.Registration;
+using Microsoft.Extensions.Compliance.Classification;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using YAF.Application;
 using YAF.Application.Idempotency;
 using YAF.Application.Pipeline;
+using YAF.Core;
 using YAF.Core.Classification;
 using YAF.Core.Ids;
 using YAF.Core.Results;
@@ -20,6 +23,7 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
     private static readonly TenantId s_tenant = TenantId.From(Guid.Parse("8d4f2a6b-1c3e-4a5f-9b7d-2e0f1a3b5c07"));
     private static readonly FakeExecutionContext s_user = FakeExecutionContext.ForUser(UserId.New(), s_tenant);
     private static readonly KeyedExecutionContext s_keyed = new(s_user, "order-7f3a");
+    private static readonly DateTimeOffset s_noonInWarsaw = new(2027, 6, 1, 12, 0, 0, TimeSpan.FromHours(2));
 
     private readonly InMemoryIdempotencyStore _store = new();
     private readonly ServiceProvider _provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
@@ -62,6 +66,61 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
 
         (await SendAsync(new BookSeatCommand("B07"))).ShouldFailWith(IdempotencyErrors.KeyReused);
         _handlerCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OneInstantWithTwoOffsets_Replays()
+    {
+        var first = await SendAsync(new MoveSeatCommand(s_noonInWarsaw));
+
+        var second = await SendAsync(new MoveSeatCommand(s_noonInWarsaw.ToUniversalTime()));
+
+        second.ShouldSucceed().Should().Be(first.ShouldSucceed());
+        _handlerCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_AnotherInstant_IsKeyReused()
+    {
+        await SendAsync(new MoveSeatCommand(s_noonInWarsaw));
+
+        (await SendAsync(new MoveSeatCommand(s_noonInWarsaw.AddMilliseconds(1)))).ShouldFailWith(IdempotencyErrors.KeyReused);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OneInstantAsAKeyWithTwoOffsets_Replays()
+    {
+        await SendAsync(new PlanSeatsCommand(new Dictionary<DateTimeOffset, string> { [s_noonInWarsaw] = "A12" }));
+
+        (await SendAsync(new PlanSeatsCommand(new Dictionary<DateTimeOffset, string> { [s_noonInWarsaw.ToUniversalTime()] = "A12" }))).ShouldSucceed();
+        _handlerCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_UnsuppliedOptionalMember_RunsAndStores()
+    {
+        (await SendAsync(new AnnotateSeatCommand(default))).ShouldSucceed();
+
+        _handlerCalls.Should().Be(1);
+        _store.Rows.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task InvokeAsync_SuppliedNullThenUnsupplied_IsKeyReused()
+    {
+        await SendAsync(new AnnotateSeatCommand((string?)null));
+
+        (await SendAsync(new AnnotateSeatCommand(default))).ShouldFailWith(IdempotencyErrors.KeyReused);
+        _handlerCalls.Should().Be(1);
+    }
+
+    // The attribute's constructor throws, so reading the result type's classification would fail the request.
+    [Fact]
+    public async Task InvokeAsync_WithoutTheMarker_DoesNotReadTheResultType()
+    {
+        var middleware = new IdempotencyMiddleware<UnmarkedCommand, Result<UnreadResult>>(s_keyed, _provider.GetRequiredService<IMeterFactory>(), _store);
+
+        (await middleware.InvokeAsync(new UnmarkedCommand(), _ => ValueTask.FromResult(Result.Success(new UnreadResult())), Ct)).ShouldSucceed();
     }
 
     [Fact]
@@ -226,6 +285,10 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
     private ValueTask<Result<BookedSeat>> SendAsync(BookSeatCommand command, KeyedExecutionContext? context = null) =>
         Middleware<BookSeatCommand>(context).InvokeAsync(command, Handler(command.Seat), Ct);
 
+    private ValueTask<Result<BookedSeat>> SendAsync<TRequest>(TRequest command)
+        where TRequest : IRequest<Result<BookedSeat>> =>
+        Middleware<TRequest>().InvokeAsync(command, Handler("A12"), Ct);
+
     private IdempotencyMiddleware<TRequest, Result<BookedSeat>> Middleware<TRequest>(KeyedExecutionContext? context = null)
         where TRequest : IRequest<Result<BookedSeat>> =>
         new(context ?? s_keyed, _provider.GetRequiredService<IMeterFactory>(), _store);
@@ -243,6 +306,27 @@ public sealed class IdempotencyMiddlewareTests : IDisposable
     internal sealed record PlainBookSeatCommand(string Seat) : ICommand<Result<BookedSeat>>;
 
     internal sealed record BookedSeat(Guid Id, string Seat);
+
+    [Idempotent]
+    internal sealed record MoveSeatCommand(DateTimeOffset StartsAt) : ICommand<Result<BookedSeat>>;
+
+    [Idempotent]
+    internal sealed record PlanSeatsCommand(IReadOnlyDictionary<DateTimeOffset, string> Seats) : ICommand<Result<BookedSeat>>;
+
+    [Idempotent]
+    internal sealed record AnnotateSeatCommand(Optional<string?> Note) : ICommand<Result<BookedSeat>>;
+
+    internal sealed record UnmarkedCommand : ICommand<Result<UnreadResult>>;
+
+    [Unreadable]
+    internal sealed record UnreadResult;
+
+    [AttributeUsage(AttributeTargets.Class)]
+    private sealed class UnreadableAttribute : DataClassificationAttribute
+    {
+        public UnreadableAttribute()
+            : base(YafTaxonomy.Public) => throw new UnreachableException();
+    }
 
     // Only the types of the following requests are read, so they are abstract.
     [Idempotent]

@@ -4,10 +4,12 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using YAF.Application.Context;
 using YAF.Application.Idempotency;
 using YAF.Application.Security.Protection;
 using YAF.Application.Telemetry;
+using YAF.Core;
 using YAF.Core.Ids;
 using YAF.Core.Results;
 
@@ -23,9 +25,11 @@ namespace YAF.Application.Pipeline;
 /// <see cref="IdempotencyErrors.TenantRequired"/>, a key held by another transaction with <see cref="IdempotencyErrors.InProgress"/>, a key
 /// stored for another request name or payload hash with <see cref="IdempotencyErrors.KeyReused"/> (<c>yaf.idempotency.conflicts</c>); a
 /// replay counts in <c>yaf.idempotency.replayed</c>. The payload hash is the SHA-256 of the actor's kind and id and the request as JSON
-/// (camelCase, enums as strings). A failure is not stored: the unit of work rolls it back. A result type with a member classified personal,
-/// sensitive personal or secret is stored encrypted under the key ring of purpose <c>idempotency</c>, bound to the tenant id and the key, and
-/// opened on replay (<c>04</c> §6; <c>09</c> §6).
+/// (camelCase, enums as strings, a <see cref="DateTimeOffset"/> in UTC with milliseconds as <c>06</c> §5 writes it, an
+/// <see cref="Optional{T}"/> as an array, empty when it was not supplied), so one instant with two offsets is one payload, and a member
+/// supplied as <see langword="null"/> differs from one not supplied. The stored result keeps its offsets. A failure is not stored: the unit of
+/// work rolls it back. A result type with a member classified personal, sensitive personal or secret is stored encrypted under the key ring
+/// of purpose <c>idempotency</c>, bound to the tenant id and the key, and opened on replay (<c>04</c> §6; <c>09</c> §6).
 /// </remarks>
 internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddleware<TRequest, TResult>
     where TRequest : IRequest<TResult>
@@ -40,7 +44,8 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         ? typeof(TResult).GetGenericArguments()[0]
         : null;
 
-    private static readonly string s_classification = IdempotencyStartupCheck.HighestClassification(s_valueType);
+    // Reads the whole result type, so only for a marked command; no other stores a result.
+    private static readonly string s_classification = IdempotencyStartupCheck.HighestClassification(s_marked ? s_valueType : null);
     private static readonly bool s_protected = IdempotencyStartupCheck.IsProtected(s_classification);
     private static readonly JsonSerializerOptions s_json = IdempotencyStartupCheck.Json;
 
@@ -121,7 +126,7 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var actorId = string.Create(CultureInfo.InvariantCulture, $"{actor.Kind}:{actor.UserId?.ToString() ?? actor.Name}\n");
         hash.AppendData(Encoding.UTF8.GetBytes(actorId));
-        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(request, s_json));
+        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(request, IdempotencyHashJson.Options));
         return hash.GetHashAndReset();
     }
 
@@ -170,4 +175,55 @@ internal sealed class IdempotencyMiddleware<TRequest, TResult> : IRequestMiddlew
     private IKeyRing Ring() => _keyRing ?? throw new InvalidOperationException(
         $"The result of request {typeof(TRequest).FullName} has classified members, so it is stored encrypted under the key ring of purpose "
         + $"{KeyPurposes.Idempotency}: call AddYafEncryption().");
+}
+
+// The options with which a request is hashed: those of the stored result and the two converters below. They only write. Outside the
+// middleware, so that its closed types share one instance.
+file static class IdempotencyHashJson
+{
+    public static JsonSerializerOptions Options { get; } = new(IdempotencyStartupCheck.Json)
+    {
+        Converters = { new UtcMillisecondsConverter(), new OptionalConverterFactory() },
+    };
+
+    private sealed class UtcMillisecondsConverter : JsonConverter<DateTimeOffset>
+    {
+        public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) => writer.WriteStringValue(Text(value));
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+            writer.WritePropertyName(Text(value));
+
+        private static string Text(DateTimeOffset value) =>
+            value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+    }
+
+    private sealed class OptionalConverterFactory : JsonConverterFactory
+    {
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(Optional<>);
+
+        public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(typeof(OptionalConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()))!;
+    }
+
+    // [] for a member not supplied, [value] for a supplied one: a supplied null is [null].
+    private sealed class OptionalConverter<T> : JsonConverter<Optional<T>>
+    {
+        public override Optional<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, Optional<T> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            if (value.HasValue)
+            {
+                JsonSerializer.Serialize(writer, value.Value, options);
+            }
+
+            writer.WriteEndArray();
+        }
+    }
 }
