@@ -79,6 +79,16 @@ public sealed class CorsTests : IAsyncDisposable
             .Which.Message.Should().Contain("Cors:AllowedOrigins");
     }
 
+    // Configuration files merge lists by index, so * and an origin can meet without anyone writing them side by side.
+    [Fact]
+    public async Task AnyOriginWithAnotherInDevelopment_FailsTheStart()
+    {
+        var start = () => StartAsync(Environments.Development, "*", "https://app.example.com");
+
+        (await start.Should().ThrowAsync<OptionsValidationException>())
+            .Which.Message.Should().Contain("Cors:AllowedOrigins").And.Contain("* must be the only entry").And.NotContain("app.example.com");
+    }
+
     [Fact]
     public async Task AnEntryThatIsNoOrigin_FailsTheStart()
     {

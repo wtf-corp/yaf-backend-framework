@@ -9,7 +9,8 @@ using YAF.Application.Configuration;
 namespace YAF.Http.Cors;
 
 // 08 §6 row CORS: one default policy from Cors:AllowedOrigins; no origin until listed, * outside Development fails the start (08 §7 item 6),
-// and credentials are never allowed. Any method and header of a listed origin is allowed: the origin is what the policy decides on.
+// * next to another entry fails it everywhere (plan 0041, Q4), and credentials are never allowed. Any method and header of a
+// listed origin is allowed: the origin is what the policy decides on.
 internal static class CorsSetup
 {
     private const string Section = "Cors";
@@ -26,7 +27,9 @@ internal static class CorsSetup
         builder.Services.AddSingleton(new Added());
         builder.Services.AddYafOptions<YafCorsOptions>(Section)
             .Validate<IHostEnvironment>(static (options, environment) => environment.IsDevelopment() || !options.AllowedOrigins.Contains(AnyOrigin),
-                $"{Section}:AllowedOrigins must list the origins; {AnyOrigin} is allowed in Development only.");
+                $"{Section}:AllowedOrigins must list the origins; {AnyOrigin} is allowed in Development only.")
+            .Validate(static options => options.AllowedOrigins.Count <= 1 || !options.AllowedOrigins.Contains(AnyOrigin),
+                $"{Section}:AllowedOrigins: {AnyOrigin} must be the only entry; remove it or the other entries.");
         builder.Services.AddCors();
         builder.Services.AddOptions<CorsOptions>().Configure<IOptions<YafCorsOptions>>(static (cors, options) =>
             cors.AddDefaultPolicy(policy => policy.WithOrigins([.. options.Value.AllowedOrigins]).AllowAnyMethod().AllowAnyHeader().DisallowCredentials()));
@@ -45,8 +48,8 @@ internal static class CorsSetup
     private sealed class Added;
 }
 
-// The generated validator that AddYafOptions requires: each entry is an origin or *. The rule on * is the hand-written check in
-// CorsSetup.Register, which needs the environment.
+// The generated validator that AddYafOptions requires: each entry is an origin or *. The rules on * are the hand-written checks
+// in CorsSetup.Register: one needs the environment, the other the whole list.
 [OptionsValidator]
 internal sealed partial class YafCorsOptionsValidator : IValidateOptions<YafCorsOptions>;
 
