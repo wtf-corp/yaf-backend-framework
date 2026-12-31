@@ -4,9 +4,10 @@ using YAF.Testing.Integration.Security;
 
 namespace Testing.Integration.Tests.Security;
 
-// The limits suite on the test app (15 §5; plan 0038, T52). The body cases go to POST /notes, the app's one endpoint with a JSON body; the
-// app has no [ListQuery] endpoint, so the page size case is reported as skipped. Each test runs one of the suite's tests on a suite of its
-// own, as TestAppTransportSecurity does.
+// The limits suite on the test app (15 §5; plan 0038, T52). The body cases go to POST /notes, the app's one endpoint with a JSON body. It
+// accepts {}, so the control body at the limit passes and the oversized case runs; an endpoint that refused {} as malformed would have it
+// skipped (plan 0041, T25). The app has no [ListQuery] endpoint, so the page size case is reported as skipped. Each test runs one of the
+// suite's tests on a suite of its own, as TestAppTransportSecurity does.
 public sealed class TestAppLimits
 {
     [Fact]
