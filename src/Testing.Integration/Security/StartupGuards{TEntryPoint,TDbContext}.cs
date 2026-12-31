@@ -35,7 +35,8 @@ namespace YAF.Testing.Integration.Security;
 /// option; the <see cref="InvalidOperationException"/> of <c>UseYafHttp</c> for an extension point. Other failures of an unconfigured
 /// Production host, such as a missing connection string, do not count. No host gets a database: each fails before it would connect.
 /// <see cref="CorsAnyOriginInProductionFailsNamingIt"/> needs CORS (<c>AddCors()</c> of <c>AddYafHttp</c>); in a host without it, one with no
-/// <see cref="YafCorsOptions"/> among its services, the test is reported as skipped with that reason.
+/// <see cref="YafCorsOptions"/> among its services, the test is reported as skipped with that reason. When the start
+/// fails before the app's services can be read, nothing tells whether it has CORS, and the test fails with that outcome.
 /// </remarks>
 /// <typeparam name="TEntryPoint">The entry point of the app under test.</typeparam>
 /// <typeparam name="TDbContext">The app's context.</typeparam>
@@ -105,7 +106,7 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
     }
 
     /// <summary>With <c>*</c> in <c>Cors:AllowedOrigins</c>, the start in Production fails with a failure that names the key (<c>08</c> §7
-    /// item 6). Skipped in a host that registers no CORS.</summary>
+    /// item 6). Skipped in a host that registers no CORS; fails when the app's services were never read.</summary>
     [Fact]
     public void CorsAnyOriginInProductionFailsNamingIt()
     {
@@ -113,7 +114,12 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
         using var app = new ProductionApp([KeyValuePair.Create<string, string?>($"{key}:0", "*")], privilegeSource: true);
         var thrown = Run(app);
 
-        if (!app.CorsRegistered)
+        if (app.CorsRegistered is not { } corsRegistered)
+        {
+            throw Failure($"Expected to read the app's services to see whether it registers CORS, but {Outcome(thrown)} before that.", thrown);
+        }
+
+        if (!corsRegistered)
         {
             // xUnit v3's dynamic skip contract, as ApiKeyAttacks uses it: this package references no assertion library.
             throw new InvalidOperationException(
@@ -177,7 +183,8 @@ public abstract class StartupGuards<TEntryPoint, TDbContext>
 
         public List<string>? UnsafeOptions { get; private set; }
 
-        public bool CorsRegistered { get; private set; }
+        // Null until the app's services are read: a start that fails before that says nothing about CORS.
+        public bool? CorsRegistered { get; private set; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
