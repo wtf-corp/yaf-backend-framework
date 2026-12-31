@@ -67,7 +67,7 @@ A `[SecretData]` key never shows a default and has no value in a committed file.
 
 | Key | Type | Default | Required | Secret | Reloadable | Description |
 |---|---|---|---|---|---|---|
-| `Cors:AllowedOrigins` | list of string | `[]` | no | no | no | Gets the origins whose cross-origin calls are allowed (key `Cors:AllowedOrigins`), each a scheme, host and optional port such as `https://app.example.com`. Empty by default: no origin is allowed until listed. `*` allows every origin and fails startup outside Development. Any other entry, such as one with a path or a trailing slash, fails startup. Credentials are never allowed, whatever is listed. |
+| `Cors:AllowedOrigins` | list of string | `[]` | no | no | no | Gets the origins whose cross-origin calls are allowed (key `Cors:AllowedOrigins`), each a scheme, host and optional port such as `https://app.example.com`. Empty by default: no origin is allowed until listed. `*` allows every origin and fails startup outside Development; it must be the only entry, and next to any other it fails startup in every environment. Configuration files merge lists by index, so a `*` in one file can meet the origins of another. An entry that is neither an origin nor `*`, such as one with a path or a trailing slash, fails startup. Credentials are never allowed, whatever is listed. |
 
 ## `Cron`
 

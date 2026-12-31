@@ -9,8 +9,9 @@ public sealed class YafCorsOptions
     /// <summary>
     /// Gets the origins whose cross-origin calls are allowed (key <c>Cors:AllowedOrigins</c>), each a scheme, host and optional port such as
     /// <c>https://app.example.com</c>. Empty by default: no origin is allowed until listed. <c>*</c> allows every origin and fails startup
-    /// outside Development. Any other entry, such as one with a path or a trailing slash, fails startup. Credentials are never allowed,
-    /// whatever is listed.
+    /// outside Development; it must be the only entry, and next to any other it fails startup in every environment. Configuration files
+    /// merge lists by index, so a <c>*</c> in one file can meet the origins of another. An entry that is neither an origin nor <c>*</c>,
+    /// such as one with a path or a trailing slash, fails startup. Credentials are never allowed, whatever is listed.
     /// </summary>
     [Origins]
     public IList<string> AllowedOrigins { get; } = [];
