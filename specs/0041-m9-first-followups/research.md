@@ -1,13 +1,13 @@
 # 0041 — Follow-ups of M9, first part: research
 
-Third-party behaviour the plan relies on, read in the sources on 2026-12-30 (§5 and the last point of §1 added in fix round 1). ASP.NET Core and `System.Threading.RateLimiting` at 11.0.1 (the shared framework this repository builds on), PostgreSQL as the test fixture runs it (`postgres:19`).
+Third-party behaviour the plan relies on, read in the sources on 2026-12-30 (§5 and the last point of §1 added in fix round 1, §6 observed in fix round 3 on 2026-12-31). ASP.NET Core and `System.Threading.RateLimiting` at 11.0.1 (the shared framework this repository builds on), PostgreSQL as the test fixture runs it (`postgres:19`).
 
-## 1. MVC: the 415 of an unsupported content type, binding sources, and which methods are actions (T18, T19, T21)
+## 1. MVC: the 415 of an unsupported content type, binding sources, and which methods are actions (T19, T21; see §6 for T18)
 
 - `MvcCoreMvcOptionsSetup.Configure` adds `options.Filters.Add(new UnsupportedContentTypeFilter())` (`src/Mvc/Mvc.Core/src/Infrastructure/MvcCoreMvcOptionsSetup.cs`, tag `v11.0.1`). That filter (`src/Mvc/Mvc.Core/src/ModelBinding/UnsupportedContentTypeFilter.cs`) has order `-3000`, "to ensure it executes before `ModelStateInvalidFilter`". When the model state holds an `UnsupportedContentTypeException`, it sets `context.Result = new UnsupportedMediaTypeResult()`: the 415 without a code that #2157 saw. Without the filter the error stays in the model state, and `ModelStateInvalidFilter` of an `[ApiController]` answers through `ApiBehaviorOptions.InvalidModelStateResponseFactory`, which `AddYafControllers` already sets to the problem document of `core.request.malformed`. `YafControllerBase` carries `[ApiController]` (`src/Http.Controllers/YafControllerBase.cs`, line 29).
 - The same setup adds `new BindingSourceMetadataProvider(typeof(CancellationToken), BindingSource.Special)` to `ModelMetadataDetailsProviders`. `InferParameterBindingInfoConvention.InferParameterBindingSources` infers a source only for a parameter whose `BindingInfo.BindingSource` is null, and infers `Body` for a complex type. A provider of the same kind for `ListQuery` gives that type a source, so that an `[ApiController]` action does not take it from the body.
 - `DefaultApplicationModelProvider.IsAction` (same tag, line 410) refuses a method whose `GetBaseDefinition().DeclaringType == typeof(object)` and a method that implements `IDisposable.Dispose` (`IsIDisposableMethod`, line 680, through the interface map). `ControllerActionGenerator` should skip the same two kinds.
-- Endpoint routing's `AcceptsMatcherPolicy` (`src/Http/Routing/src/Matching/AcceptsMatcherPolicy.cs`, tag `v11.0.1`) applies to endpoints whose `IAcceptsMetadata` lists content types. When it eliminates every candidate by content type, it selects an endpoint named "415 HTTP Unsupported Media Type" that only sets the status: a bare `415`, before any YAF code runs. Minimal API endpoints with a body carry that metadata, so what they answer for `text/plain` is checked first in T18.
+- Endpoint routing's `AcceptsMatcherPolicy` (`src/Http/Routing/src/Matching/AcceptsMatcherPolicy.cs`, tag `v11.0.1`) applies to endpoints whose `IAcceptsMetadata` lists content types. When it eliminates every candidate by content type, it selects an endpoint named "415 HTTP Unsupported Media Type" that only sets the status: a bare `415`, before any YAF code runs. Minimal API endpoints with a body carry that metadata; §6 shows what that gives in YAF.
 
 ## 2. Token buckets: the replenishment period (T10)
 
@@ -35,3 +35,18 @@ RFC 6797, §8.6 ("Missing Strict-Transport-Security Response Header Field"): a u
 In ASP.NET Core 11.0.1 the only MVC type that implements `IAcceptsMetadata` is `ConsumesAttribute` (`src/Mvc/Mvc.Core/src/ConsumesAttribute.cs`, line 26, with `ContentTypes` and `RequestType`). MVC copies an action's attributes into its endpoint's metadata, so an action has the metadata only when it, or its controller, declares `[Consumes]`. A parameter bound from the body adds none. No controller of `ParityApp.Controllers` declares `[Consumes]`, and `YAF.Http.Controllers` adds none, so `Limits<,>.BodyEndpoint`, which looks only for `IAcceptsMetadata`, finds no endpoint on that host (doc review of #2262, F3), nor in any app built only on controllers.
 
 An MVC action's endpoint carries its `ControllerActionDescriptor` in its metadata. Its `Parameters` hold each parameter's `BindingInfo`, whose `BindingSource` is `BindingSource.Body` for a body parameter, also when `[ApiController]` inferred it (`InferParameterBindingInfoConvention`, §1). T25 reads that. The other ways were rejected (plan, "Alternatives rejected"): metadata added by `AddYafControllers` would also bring the matcher's bare `415` above, and `[Consumes]` on the fixture would leave the suite failing for every other app built on controllers.
+
+## 6. Observed: what each style answers for a `text/plain` body (T18)
+
+Observed on 2026-12-31 on `docs/0041-m9-first-followups` at b8bd8f33 (YAF as on `main` at f2d777ca), with throwaway tests that were deleted afterwards and are not committed. Build with `-p:UseSharedCompilation=false -nr:false`, run with `--no-build`. Each test posted the body `hello` with `Content-Type: text/plain; charset=utf-8`.
+
+| Host | Endpoint | Caller | Answer |
+|---|---|---|---|
+| `ControllerJsonTests`'s host (`tests/Http.Controllers.Tests`) | `POST /minimal/sessions`, minimal API binding `SessionView`, `AllowAnonymous()` | anonymous | `401`, `application/problem+json`, `core.authorization.unauthenticated` |
+| the same | `POST /controller/sessions`, controller action binding `SessionView` | anonymous | `415`, `application/problem+json`, MVC's problem with `type` `https://tools.ietf.org/html/rfc9110#section-15.5.16`, no `code` |
+| `HttpTestHost` (`tests/Http.Tests`) with a bearer issuer | `POST /anon`, minimal API binding `SessionView`, `AllowAnonymous()` | anonymous | `401` `core.authorization.unauthenticated` |
+| the same | `POST /authed`, the same with `RequireAuthorization()` | anonymous | `401` `core.authorization.unauthenticated` |
+| the same | `POST /anon` | a valid bearer token | `403` `core.authorization.forbidden` |
+| the same | `POST /authed` | a valid bearer token | `403` `core.authorization.forbidden` |
+
+So a minimal API endpoint never reaches the binding that would answer `core.request.malformed`, and never answers `415` either. The routing matcher replaces it with its rejection endpoint (§1), which carries no metadata, not even the `AllowAnonymous` of the endpoint it replaced. YAF's authorization denies an endpoint that declares nothing (`08` §2), so the caller gets `401` or `403`. It fails closed, but the code misleads. A controller action is selected as usual and answers through `UnsupportedContentTypeFilter` (§1). #2157 assumed that minimal APIs answer `core.request.malformed`, and that does not hold.
