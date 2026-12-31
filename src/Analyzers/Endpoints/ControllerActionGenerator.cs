@@ -60,7 +60,7 @@ internal sealed class ControllerActionGenerator : IIncrementalGenerator
             return null;
         }
 
-        var actions = Actions(type, controllerBase);
+        var actions = Actions(type, controllerBase, compilation);
         var declared = Hierarchy(type, controllerBase).Any(HasAuthorization);
         var entries = new List<(string Action, string Request)>();
         var unresolved = new List<(Location Location, string Action)>();
@@ -85,8 +85,9 @@ internal sealed class ControllerActionGenerator : IIncrementalGenerator
     }
 
     // The public instance methods MVC takes as the controller's actions, the most derived of each overridden one, down to YafControllerBase.
-    private static List<IMethodSymbol> Actions(INamedTypeSymbol type, INamedTypeSymbol controllerBase)
+    private static List<IMethodSymbol> Actions(INamedTypeSymbol type, INamedTypeSymbol controllerBase, Compilation compilation)
     {
+        var dispose = compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers(nameof(IDisposable.Dispose)).FirstOrDefault();
         var actions = new List<IMethodSymbol>();
         var overridden = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
         foreach (var current in Hierarchy(type, controllerBase))
@@ -100,6 +101,7 @@ internal sealed class ControllerActionGenerator : IIncrementalGenerator
 
                 if (method is { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsAbstract: false, IsGenericMethod: false }
                     && !overridden.Contains(method)
+                    && !IsObjectMemberOrDispose(method, dispose)
                     && !HasAttribute(method, "Microsoft.AspNetCore.Mvc.NonActionAttribute"))
                 {
                     actions.Add(method);
@@ -108,6 +110,20 @@ internal sealed class ControllerActionGenerator : IIncrementalGenerator
         }
 
         return actions;
+    }
+
+    // As MVC's DefaultApplicationModelProvider.IsAction decides it: from the method's first declaration, which a 'new' method is itself.
+    private static bool IsObjectMemberOrDispose(IMethodSymbol method, ISymbol? dispose)
+    {
+        var original = method;
+        while (original.OverriddenMethod is { } baseMethod)
+        {
+            original = baseMethod;
+        }
+
+        return original.ContainingType.SpecialType == SpecialType.System_Object
+            || (dispose is not null
+                && SymbolEqualityComparer.Default.Equals(original.ContainingType.FindImplementationForInterfaceMember(dispose), original));
     }
 
     // The full name of the one request the action sends, or null when the generator cannot tell which.

@@ -227,6 +227,112 @@ public sealed class ControllerActionGeneratorTests
         result.Assembly!.GetCustomAttribute<YafControllerActionsAttribute>().Should().BeNull();
     }
 
+    // MVC takes no member of object, however far up it is overridden, and no implementation of IDisposable.Dispose as an action
+    // (DefaultApplicationModelProvider.IsAction, ASP.NET Core v11.0.1).
+    [Fact]
+    public async Task Generator_ToStringOverride_IsNoAction()
+    {
+        const string source = Usings + """
+            public abstract class NamedController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+            {
+                public override string ToString() => "named";
+            }
+
+            public sealed class SessionsController(IDispatcher dispatcher) : NamedController(dispatcher)
+            {
+                public override string ToString() => "sessions";
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        Reported(result).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Generator_DisposeImplementation_IsNoAction()
+    {
+        const string source = Usings + """
+            public sealed class SessionsController(IDispatcher dispatcher) : YafControllerBase(dispatcher), System.IDisposable
+            {
+                public void Dispose()
+                {
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        Reported(result).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Generator_OverrideOfABaseControllersDispose_IsNoAction()
+    {
+        const string source = Usings + """
+            public abstract class DisposableController(IDispatcher dispatcher) : YafControllerBase(dispatcher), System.IDisposable
+            {
+                public virtual void Dispose()
+                {
+                }
+            }
+
+            public sealed class SessionsController(IDispatcher dispatcher) : DisposableController(dispatcher)
+            {
+                public override void Dispose()
+                {
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        Reported(result).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Generator_DisposeThatImplementsNothing_IsAnAction()
+    {
+        const string source = Usings + """
+            public sealed class SessionsController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+            {
+                public void Dispose()
+                {
+                }
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        Reported(result).Should().Equal("Probe.SessionsController.Dispose()");
+    }
+
+    [Fact]
+    public async Task Generator_NewMethodThatHidesAnExcludedOne_IsAnAction()
+    {
+        const string source = Usings + """
+            public abstract class DisposableController(IDispatcher dispatcher) : YafControllerBase(dispatcher), System.IDisposable
+            {
+                public void Dispose()
+                {
+                }
+            }
+
+            public sealed class SessionsController(IDispatcher dispatcher) : DisposableController(dispatcher)
+            {
+                public new void Dispose()
+                {
+                }
+
+                public new string ToString() => "sessions";
+            }
+            """;
+
+        using var result = await RunAsync(source);
+
+        Reported(result).Should().Equal("Probe.SessionsController.Dispose()", "Probe.SessionsController.ToString()");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) => GeneratorHarness.RunAsync(source, [new ControllerActionGenerator()]);
 
     // The action each diagnostic names, which must all be YAF8002.
