@@ -12,7 +12,9 @@ namespace YAF.Persistence.EfCore.Idempotency;
 /// </summary>
 /// <remarks>
 /// The delete runs in the cron job's unit of work and commits with it. A row whose expiry has passed already counts as absent to the store,
-/// so a purge that runs late changes no answer.
+/// so a purge that runs late changes no answer. The delete takes no key lock and still cannot make a running command fail:
+/// <see cref="EfIdempotencyStore"/> deletes the expired row of a key it claims and adds a new one, never updating a row the purge may delete.
+/// When the command deleted the row first, the purge waits for its transaction, then passes over the row, or deletes it after a rollback.
 /// </remarks>
 [CronJob(Name, DefaultSchedule = DefaultSchedule)]
 internal sealed class IdempotencyPurgeJob(YafDbContext db, ITenantElevation elevation, TimeProvider timeProvider) : ICronJob
