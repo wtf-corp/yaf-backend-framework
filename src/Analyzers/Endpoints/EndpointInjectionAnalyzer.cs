@@ -9,7 +9,8 @@ namespace YAF.Analyzers.Endpoints;
 /// Reports <c>YAF8001</c> on a parameter of an endpoint whose type is a data access or domain type (08 §2): one that derives from
 /// <c>DbContext</c>, implements <c>IAggregateRoot</c>, is declared in <c>YAF.Domain</c> or in an app's domain assembly (an assembly whose
 /// name ends in <c>.Domain</c>), or whose name ends in <c>Repository</c>, the convention of 05 §3. A typed id is a route value, not data
-/// access, and is left alone.
+/// access, and is left alone. An array, a <c>Nullable&lt;T&gt;</c> or another generic type is reported when its element type or one of its
+/// type arguments is, at any depth.
 /// </summary>
 /// <remarks>
 /// An endpoint is a controller (a class derived from <c>ControllerBase</c>), whose constructors and actions are checked, or a minimal API
@@ -118,8 +119,14 @@ internal sealed class EndpointInjectionAnalyzer : DiagnosticAnalyzer
 
     private static bool IsController(INamedTypeSymbol type, Types types) => DerivesFrom(type, types.Controller);
 
+    // Each step goes to a part of the type as it is written, so the recursion ends. The constraints of a type parameter are not followed.
     private static bool IsDataAccess(ITypeSymbol type, Types types)
     {
+        if (type is IArrayTypeSymbol array)
+        {
+            return IsDataAccess(array.ElementType, types);
+        }
+
         if (type is not INamedTypeSymbol named
             || named.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, types.TypedId)))
         {
@@ -133,7 +140,8 @@ internal sealed class EndpointInjectionAnalyzer : DiagnosticAnalyzer
                     || named.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, types.AggregateRoot))))
             || assembly == "YAF.Domain"
             || (assembly?.EndsWith(".Domain", StringComparison.Ordinal) ?? false)
-            || named.Name.EndsWith("Repository", StringComparison.Ordinal);
+            || named.Name.EndsWith("Repository", StringComparison.Ordinal)
+            || named.TypeArguments.Any(argument => IsDataAccess(argument, types));
     }
 
     private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol? baseType)
