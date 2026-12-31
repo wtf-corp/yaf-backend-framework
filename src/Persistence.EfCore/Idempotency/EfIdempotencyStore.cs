@@ -11,8 +11,15 @@ namespace YAF.Persistence.EfCore.Idempotency;
 /// Keeps idempotency keys in <c>yaf_idempotency</c> through the unit-of-work context (<c>04</c> §6; plan 0038, T12). A claim takes the key's
 /// lock with the provider's <see cref="IIdempotencyStatements"/>, then reads the key's row; a stored result is added to the change tracker,
 /// so the unit of work's flush writes it in the command's transaction and a rollback leaves none. The store sets the expiry to its clock's
-/// now plus <see cref="IdempotencyOptions.Retention"/>. A row whose expiry has passed counts as absent, and storing replaces it.
+/// now plus <see cref="IdempotencyOptions.Retention"/>. A row whose expiry has passed counts as absent: the claim
+/// deletes it, and storing adds a new one.
 /// </summary>
+/// <remarks>
+/// <see cref="IdempotencyPurgeJob"/> takes no key lock, yet cannot make a command that claimed an expired key fail. The claim deletes the
+/// expired row in the command's transaction. A purge that deleted it first is waited for, and the claim's delete then finds nothing; a purge
+/// that comes later waits for the command and passes over the deleted row. In both orders the command adds its row, which no purge that
+/// began before the commit can see. When the command rolls back, the expired row is there again for the purge.
+/// </remarks>
 /// <param name="db">The unit-of-work context; it implements <see cref="IIdempotencyDbContext"/>.</param>
 /// <param name="statements">The provider's statement on the context.</param>
 /// <param name="timeProvider">Gives the time a row is stored and its expiry is compared with.</param>
@@ -34,11 +41,20 @@ internal sealed class EfIdempotencyStore(
             return IdempotencyClaim.InProgress;
         }
 
-        // Tracked, so that StoreAsync replaces an expired row instead of adding a second one under its key.
-        var row = await db.Set<IdempotencyRow>().FirstOrDefaultAsync(row => row.TenantId == tenant.Value && row.Key == key, ct)
-            .ConfigureAwait(false);
-        if (row is null || row.ExpiresAt <= timeProvider.GetUtcNow())
+        // Tracked, so that StoreAsync refuses a key whose row is live.
+        var rows = db.Set<IdempotencyRow>().Where(row => row.TenantId == tenant.Value && row.Key == key);
+        var row = await rows.FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (row is null)
         {
+            return IdempotencyClaim.None;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (row.ExpiresAt <= now)
+        {
+            // Deletes no row when the purge was first, which a tracked delete would report as a concurrency conflict.
+            db.Entry(row).State = EntityState.Detached;
+            await rows.Where(row => row.ExpiresAt <= now).ExecuteDeleteAsync(ct).ConfigureAwait(false);
             return IdempotencyClaim.None;
         }
 
@@ -54,30 +70,29 @@ internal sealed class EfIdempotencyStore(
         ArgumentException.ThrowIfNullOrEmpty(requestName);
         ArgumentNullException.ThrowIfNull(result);
         RequireUnitOfWork(requestName);
-        var now = timeProvider.GetUtcNow();
-        var row = db.Set<IdempotencyRow>().Local.FirstOrDefault(row => row.TenantId == tenant.Value && row.Key == key);
-        if (row is null)
-        {
-            row = new IdempotencyRow { TenantId = tenant.Value, Key = key };
-            db.Add(row);
-        }
-        else if (row.ExpiresAt > now)
+        if (db.Set<IdempotencyRow>().Local.Any(row => row.TenantId == tenant.Value && row.Key == key))
         {
             throw new InvalidOperationException(
-                $"The key of {requestName} already holds a stored result that has not expired: store a result only after a claim found none.");
+                $"The key of {requestName} already holds a stored result: store a result only after a claim found none.");
         }
 
-        row.RequestName = requestName;
-        row.PayloadHash = payloadHash.ToArray();
-
-        // Copied, so that the row does not share the caller's buffer; a Result without a value stays null, never an empty bytea.
-        row.Result = result.Value is { } value ? value.ToArray() : (ReadOnlyMemory<byte>?)null;
-        row.Classification = result.Classification;
-        row.ProtectedKeyId = result.ProtectedKeyId;
-        row.CreatedAt = now;
-        row.ExpiresAt = now + options.Value.Retention;
+        var now = timeProvider.GetUtcNow();
 
         // The change tracker holds the row until the unit of work saves; nothing is written here.
+        db.Add(new IdempotencyRow
+        {
+            TenantId = tenant.Value,
+            Key = key,
+            RequestName = requestName,
+            PayloadHash = payloadHash.ToArray(),
+
+            // Copied, so that the row does not share the caller's buffer; a Result without a value stays null, never an empty bytea.
+            Result = result.Value is { } value ? value.ToArray() : (ReadOnlyMemory<byte>?)null,
+            Classification = result.Classification,
+            ProtectedKeyId = result.ProtectedKeyId,
+            CreatedAt = now,
+            ExpiresAt = now + options.Value.Retention,
+        });
         return ValueTask.CompletedTask;
     }
 
