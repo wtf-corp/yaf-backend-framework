@@ -103,6 +103,37 @@ public sealed class IdempotencyClaimTests(YafPostgreSqlFixture postgres) : IClas
     }
 
     [Fact]
+    public async Task ClaimAsync_AfterARolledBackUnitOfWorkInTheSameScope_FindsNone()
+    {
+        StoredIdempotencyResult result = new("""{"id":2}"""u8.ToArray(), "Public", protectedKeyId: null);
+        using var scope = await OpenAsync();
+        var first = await ExecuteAsync(
+            scope,
+            async () =>
+            {
+                await ClaimAndStoreAsync(scope).ConfigureAwait(true);
+
+                // Saved before the refusal, so the context still tracks the row as one the database holds.
+                await scope.Get<CourseContext>().SaveChangesAsync(_ct).ConfigureAwait(true);
+            },
+            refuse: true);
+        IdempotencyClaim? second = null;
+
+        (await ExecuteAsync(scope, async () =>
+        {
+            second = await ClaimAsync(scope, s_hash).ConfigureAwait(true);
+            await scope.Get<IIdempotencyStore>().StoreAsync(_tenant, Key, Request, s_hash, result, _ct).ConfigureAwait(true);
+        })).ShouldSucceed();
+
+        first.ShouldFailWith(CourseErrors.Refused);
+        second.Should().BeSameAs(IdempotencyClaim.None);
+        var rows = new List<IdempotencyRow>();
+        (await HandleAsync(async reader => rows.AddRange(
+            await reader.Get<CourseContext>().IdempotencyKeys.AsNoTracking().ToListAsync(_ct).ConfigureAwait(true)))).ShouldSucceed();
+        rows.Should().ContainSingle().Which.Result!.Value.ToArray().Should().Equal(result.Value!.Value.ToArray());
+    }
+
+    [Fact]
     public async Task AnotherHash_IsReused()
     {
         (await HandleAsync(ClaimAndStoreAsync)).ShouldSucceed();
@@ -147,14 +178,18 @@ public sealed class IdempotencyClaimTests(YafPostgreSqlFixture postgres) : IClas
     private async Task<Result> HandleAsync(Func<Scope, Task> work, bool refuse = false)
     {
         using var scope = await OpenAsync().ConfigureAwait(true);
-        return await scope.Get<IUnitOfWork>().ExecuteAsync(
+        return await ExecuteAsync(scope, () => work(scope), refuse).ConfigureAwait(true);
+    }
+
+    // Runs the work in a unit of work of the scope, which commits, or rolls back when the work is refused.
+    private Task<Result> ExecuteAsync(Scope scope, Func<Task> work, bool refuse = false)
+        => scope.Get<IUnitOfWork>().ExecuteAsync(
             async _ =>
             {
-                await work(scope).ConfigureAwait(true);
+                await work().ConfigureAwait(true);
                 return refuse ? Result.Failure(CourseErrors.Refused.ToError()) : Result.Success();
             },
-            _ct).ConfigureAwait(true);
-    }
+            _ct).AsTask();
 
     // A scope of a host with the course context and AddYafIdempotency on the test's database, which the first call creates.
     private async Task<Scope> OpenAsync()

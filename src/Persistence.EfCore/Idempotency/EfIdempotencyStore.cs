@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using YAF.Application.Idempotency;
 using YAF.Core.Ids;
@@ -19,6 +20,9 @@ namespace YAF.Persistence.EfCore.Idempotency;
 internal sealed class EfIdempotencyStore(
     YafDbContext db, IIdempotencyStatements statements, TimeProvider timeProvider, IOptions<IdempotencyOptions> options) : IIdempotencyStore
 {
+    // The transaction of the unit of work whose rows the context tracks.
+    private IDbContextTransaction? _transaction;
+
     public async ValueTask<IdempotencyClaim> ClaimAsync(
         TenantId tenant, string key, string requestName, ReadOnlyMemory<byte> payloadHash, CancellationToken ct)
     {
@@ -77,6 +81,7 @@ internal sealed class EfIdempotencyStore(
         return ValueTask.CompletedTask;
     }
 
+    // Also lets go of the rows of an earlier unit of work of the scope: it may have rolled back, and others may have changed them since.
     private void RequireUnitOfWork(string requestName)
     {
         if (!db.InUnitOfWork)
@@ -85,5 +90,17 @@ internal sealed class EfIdempotencyStore(
                 $"No unit of work is active on {db.GetType().Name}: the key of {requestName} is claimed and stored in the unit of work of the "
                 + "command, never in a query or outside one.");
         }
+
+        if (_transaction == db.UnitOfWorkTransaction)
+        {
+            return;
+        }
+
+        foreach (var entry in db.ChangeTracker.Entries<IdempotencyRow>().ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+
+        _transaction = db.UnitOfWorkTransaction;
     }
 }
