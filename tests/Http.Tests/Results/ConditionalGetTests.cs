@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +43,43 @@ public sealed class ConditionalGetTests : IAsyncLifetime
         using var response = await SendAsync(HttpMethod.Get, "/versioned", "*");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+    }
+
+    [Fact]
+    public async Task IfNoneMatchWithTheTag_OnHead_Is304()
+    {
+        using var response = await SendAsync(HttpMethod.Head, "/versioned", s_tag);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        response.Headers.ETag!.Tag.Should().Be(s_tag);
+    }
+
+    // RFC 9110 §13.1.2: If-None-Match compares weakly, so W/ makes no difference.
+    [Fact]
+    public async Task IfNoneMatchWeakTagOfTheVersion_Is304()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/versioned", $"W/{s_tag}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        response.Headers.ETag.Should().BeEquivalentTo(new { Tag = s_tag, IsWeak = false });
+    }
+
+    [Fact]
+    public async Task IfNoneMatchListWithTheTag_Is304()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/versioned", $"\"{Guid.NewGuid():N}\", {s_tag}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        response.Headers.ETag!.Tag.Should().Be(s_tag);
+    }
+
+    [Fact]
+    public async Task IfNoneMatchListWithoutTheTag_Is200()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/versioned", $"\"{Guid.NewGuid():N}\", W/\"{Guid.NewGuid():N}\"");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.ETag!.Tag.Should().Be(s_tag);
     }
 
     [Fact]
@@ -92,7 +128,7 @@ public sealed class ConditionalGetTests : IAsyncLifetime
         using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
         if (ifNoneMatch is not null)
         {
-            request.Headers.IfNoneMatch.Add(ifNoneMatch == "*" ? EntityTagHeaderValue.Any : new EntityTagHeaderValue(ifNoneMatch));
+            request.Headers.IfNoneMatch.ParseAdd(ifNoneMatch);
         }
 
         return await _host.Client.SendAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(false);
@@ -108,7 +144,7 @@ public sealed class ConditionalGetTests : IAsyncLifetime
     private static void Map(WebApplication app)
     {
         var anonymous = app.MapGroup(string.Empty).AllowAnonymous();
-        anonymous.MapGet("/versioned", Versioned);
+        anonymous.MapMethods("/versioned", [HttpMethods.Get, HttpMethods.Head], Versioned);
         anonymous.MapPost("/versioned", Versioned);
         anonymous.MapGet("/unversioned", static (HttpContext context) => HttpResultMapper.ToResponse(Result.Success("Keynote"), context));
     }
