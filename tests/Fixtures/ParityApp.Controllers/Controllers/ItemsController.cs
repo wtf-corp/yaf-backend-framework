@@ -27,10 +27,9 @@ internal sealed class ItemsController(IDispatcher dispatcher) : YafControllerBas
     /// </summary>
     [HttpGet]
     [ListQuery(Sort = ["name", "createdAt"])]
-    public Task<IActionResult> List(CancellationToken ct)
+    public Task<IActionResult> List(ListQuery query, CancellationToken ct)
     {
-        // UseYafHttp accepted the query before the action ran; MVC has no binder for it, so the action reads it as minimal APIs bind it.
-        var query = HttpContext.Features.Get<ListQuery>()!;
+        ArgumentNullException.ThrowIfNull(query);
         var sort = query.Sort.Count == 0 ? null : string.Join(',', query.Sort.Select(key => key.Descending ? "-" + key.Field : key.Field));
         return Send(new ListItemsQuery(sort, query.After, query.Limit), ct);
     }

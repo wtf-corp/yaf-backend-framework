@@ -4,14 +4,22 @@ namespace YAF.Http.Collections;
 
 /// <summary>
 /// The query of a list endpoint declared with <see cref="ListQueryAttribute"/>, as <c>UseYafHttp</c> accepted it before binding
-/// (<c>08</c> §3 Collections). A minimal API handler takes it as a parameter. The read model passes <see cref="After"/>,
-/// <see cref="Limit"/> and <see cref="Sort"/> on to its cursor, which clamps the limit.
+/// (<c>08</c> §3 Collections). A minimal API handler takes it as a parameter, and so does a controller action once
+/// <c>AddYafControllers</c> has run. The read model passes <see cref="After"/>, <see cref="Limit"/> and <see cref="Sort"/> on to its
+/// cursor, which clamps the limit.
 /// </summary>
 /// <example>
 /// <code language="csharp">
+/// // a minimal API endpoint
 /// app.MapGet("/sessions", (ListQuery query, IDispatcher dispatcher, CancellationToken ct) =>
 ///         dispatcher.QueryAsync(new ListSessionsQuery(query.After, query.Limit, query.Sort), ct))
 ///     .WithMetadata(new ListQueryAttribute { Sort = ["title", "startsAt"] });
+///
+/// // a controller action
+/// [HttpGet]
+/// [ListQuery(Sort = ["title", "startsAt"])]
+/// public Task&lt;IActionResult&gt; List(ListQuery query, CancellationToken ct) =>
+///     Send(new ListSessionsQuery(query.After, query.Limit, query.Sort), ct);
 /// </code>
 /// </example>
 public sealed class ListQuery
@@ -42,7 +50,7 @@ public sealed class ListQuery
     /// </summary>
     public IReadOnlyDictionary<string, string> Filters { get; }
 
-    /// <summary>Binds the query that <c>UseYafHttp</c> accepted for the current endpoint; used by minimal APIs.</summary>
+    /// <summary>Binds the query that <c>UseYafHttp</c> accepted for the current endpoint; used by minimal APIs and controllers.</summary>
     /// <param name="context">The request's context.</param>
     /// <returns>The accepted query.</returns>
     /// <exception cref="InvalidOperationException">The endpoint does not carry <see cref="ListQueryAttribute"/>, or <c>UseYafHttp</c> did
