@@ -1,6 +1,6 @@
 # Analyzers
 
-`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a classified member that is stored in clear when it may not be, or that the generated code cannot encrypt; a memento with personal data that names no data subject; a protected column read so that it returns ciphertext; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; a message transport used outside infrastructure and adapters; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
+`YAF.Core` ships Roslyn analyzers next to its source generators. They run in every project that references `YAF.Core` and report, at compile time, code that the building blocks of YAF cannot accept: a raw `Guid` where a typed id belongs; an error that is not declared once, in a catalogue, with a valid and unique code; a memento data class the generator cannot complete; an aggregate version set outside persistence; a classified member that is stored in clear when it may not be, or that the generated code cannot encrypt; a memento with personal data that names no data subject; a protected column read so that it returns ciphertext; a request or handler that the dispatcher cannot run as declared; a permission that no capability catalogue declares; an execution context created outside YAF; a message transport used outside infrastructure and adapters; an endpoint that takes a data access or domain type, whose request cannot be determined, or that maps a system-only request; configuration injected where typed options belong; and a type logged with `[LogProperties]` whose properties are not classified.
 
 Each diagnostic has the id `YAF`, the number of the specification file of its area and a three-digit sequence: `YAF2009` belongs to the domain, `YAF3001` to results and errors. A diagnostic of severity Error fails the build. A Warning fails it too where warnings are treated as errors, as in YAF itself.
 
@@ -26,6 +26,9 @@ A diagnostic marks code to change. Fix the code as described below; do not silen
 | [`YAF5001`](#yaf5001) | `YAF.Mementos` | Error | Protected column read without the unprotecting helper |
 | [`YAF5002`](#yaf5002) | `YAF.Mementos` | Error | Protected member has a type that cannot be protected |
 | [`YAF6001`](#yaf6001) | `YAF.Messaging` | Error | Message transport used outside infrastructure and adapters |
+| [`YAF8001`](#yaf8001) | `YAF.Http` | Warning | Data access or domain type injected into an endpoint |
+| [`YAF8002`](#yaf8002) | `YAF.Http` | Error | Controller action's request cannot be determined |
+| [`YAF8003`](#yaf8003) | `YAF.Http` | Error | System-only request mapped to an endpoint |
 | [`YAF10001`](#yaf10001) | `YAF.Configuration` | Error | IConfiguration injected outside a composition root |
 | [`YAF12001`](#yaf12001) | `YAF.Observability` | Error | LogProperties on an unclassified type |
 
@@ -248,6 +251,53 @@ Rules 1 and 4 go by the assembly's simple name, and YAF's assemblies are not str
 **Example.** A handler `NotifyHandler(IMessageTransport transport)` that calls `transport.PublishAsync(message, ct)` is reported at `IMessageTransport` and at `PublishAsync`. The `CreateTransportAsync` of a class that derives from `TransportConformance` resolves the keyed transport and is not reported; a helper class next to it that does the same is.
 
 **How to fix it.** Publish an integration event through the outbox and consume it with an integration event handler. A test publishes, delivers and waits through `factory.Messaging`. An own transport implements `IMessageTransport` and registers itself under its key from inside that type, such as from a static `Register(IServiceCollection services)` method of it: the same registration in the app's `Add*` extension is reported. Its tests derive from the conformance suite.
+
+## YAF8001
+
+**Data access or domain type injected into an endpoint.** Warning. Message: "The endpoint '{0}' takes '{1}', a data access or domain type; send a request through IDispatcher instead", with the endpoint's class and the parameter's type.
+
+**What it reports.** A parameter of an endpoint whose type is one of these:
+
+- a type that derives from `DbContext`;
+- <xref:YAF.Domain.IAggregateRoot> or a type that implements it;
+- a type declared in `YAF.Domain` or in an assembly whose name ends in `.Domain`;
+- a type whose name ends in `Repository`;
+- an array, a `Nullable<T>` or another generic type whose element type or one of whose type arguments is one of the above, at any depth.
+
+An endpoint is a controller, a class that derives from `ControllerBase`, or a class that implements <xref:YAF.Http.MinimalApis.IEndpoint>. Of a controller the constructors and the public instance methods not marked `[NonAction]` are checked; of an `IEndpoint` class the constructors, the methods other than the static `Map`, the lambdas and the local functions. An endpoint binds, builds the request, sends it and maps the result. Data access or domain code in it bypasses the authorization, validation, transaction and audit of the pipeline. A typed id is a route value and is not reported, nor is generated code.
+
+**Example.** A controller `SessionsController(IDispatcher dispatcher, ISessionRepository sessions)` is reported at `sessions`, and so is a minimal API handler with a parameter `CatalogDbContext db`. Where `Session` is an aggregate, action parameters of type `Session`, `Session[]` and `List<Session>` are reported, and so is one of type `AggregateVersion?`. Parameters of type `IDispatcher`, `SessionId?` and `List<int>` are not.
+
+**How to fix it.** Take <xref:YAF.Application.IDispatcher>, send a request and let its handler use the repository, the `DbContext` or the aggregate. Bind the body to a contract type of the endpoint or to the request, not to a domain type.
+
+## YAF8002
+
+**Controller action's request cannot be determined.** Error. Message: "The action '{0}' does not send exactly one request of a sealed type; name it with [Dispatches(typeof(...))], or declare the action's access with an authorization attribute if it dispatches none".
+
+**What it reports.** An action of a controller derived from <xref:YAF.Http.Controllers.YafControllerBase> for which the source generator cannot tell which request it sends. The check at the edge is derived from the marker of that request; without the request the action would have no such check and be denied. The generator finds the request only when the action's body calls exactly one of the `Send` methods of `YafControllerBase`, once and not inside a lambda or local function, with a request whose static type is a sealed class or a struct that the whole assembly can access, and when no other action of the controller has the same name.
+
+Not reported is an action that names its request with <xref:YAF.Http.Controllers.DispatchesAttribute>, or that has an authorization attribute, such as <xref:YAF.Http.Authorization.RequirePermissionAttribute> or `[Authorize]`, on itself or on its controller. As in ASP.NET Core MVC, some public methods are no actions and need neither: a method marked `[NonAction]`, an override of a member of `object`, such as `ToString`, and the implementation of `IDisposable.Dispose`. A public `Dispose` that implements nothing is an action, and so is a `new` method that hides one of these. An abstract controller, and one that generated code cannot name, such as a private or generic one, are not checked.
+
+**Example.** `public IActionResult Ping() => Ok();` is reported, because it sends nothing. So is an action that sends a `GetSessionQuery` in one branch and a `DeleteSessionCommand` in the other, and one that passes `Send` a variable declared as `IRequest<Result>`. `Get(int id, CancellationToken ct) => Send(new GetSessionQuery(id), ct)`, with a sealed `GetSessionQuery`, is not.
+
+**How to fix it.** Let the action send one request of a sealed type, in one `Send` call, and split an action that sends two different requests. Where the request is built elsewhere, name its type with `[Dispatches(typeof(DeleteSessionCommand))]`. Give an action that sends no request an authorization attribute, for example `[RequirePermission("sessions", "export")]`, and mark a public helper method `[NonAction]`.
+
+## YAF8003
+
+**System-only request mapped to an endpoint.** Error. Message: "The request '{0}' is [SystemOnly] and cannot be mapped to an endpoint; only the service's system actor sends it".
+
+**What it reports.** Each place where an endpoint names a request marked <xref:YAF.Application.Authorization.SystemOnlyAttribute>:
+
+- the type argument of a `MapYaf*` helper of <xref:YAF.Http.MinimalApis.YafRouteBuilderExtensions>;
+- the type argument of `.Dispatches<TRequest>()`;
+- the request a controller passes to a `Send` method of <xref:YAF.Http.Controllers.YafControllerBase>;
+- the type that `[Dispatches(typeof(…))]` names.
+
+Only consumers, jobs, cron handlers and process managers send such a request; an endpoint would expose it to callers. The host also refuses to start with such an endpoint. Generated code is not reported.
+
+**Example.** For a command `PurgeSessionsCommand` marked `[SystemOnly]`, `routes.MapYafPost<PurgeSessionsCommand>("/sessions/purge", …)` is reported, and so is a controller action that calls `SendNoContent(new PurgeSessionsCommand(), ct)`. The same calls with a request marked `[UserScoped]` are not.
+
+**How to fix it.** Remove the endpoint and send the request from a consumer, a job, a cron handler or a process manager. If callers may start the work, give them a request of their own with the marker that says who may send it. See [Markers](authorization.md#markers).
 
 ## YAF10001
 
