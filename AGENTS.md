@@ -109,7 +109,7 @@ The factory can run with nobody at the keyboard. The command is `.claude/command
 
 **Start.** Open a Claude Code session at the repository root, in the default permission mode, with the setup above done and the folder trusted. Type `/loop /factory-run`. It may run in an Orca terminal; Orca is not needed for it.
 
-**What runs without a prompt.** The command pre-approves the orchestrator's own commands for the turn it starts, and only for that turn: reading the pause, the in-flight list, setting a status, opening a pull request, comments, the labels `needs-human` and `blocked`, the local review as the reviewer app, and removing worktrees and their branches. When a writer's report or a finished command wakes the session between ticks, it starts a tick first. A prompt outside a tick is the safe failure. The allow list and the helper's refusals stop accidents; they are no boundary ("What the setup does not give").
+**What runs without a prompt.** The command pre-approves the orchestrator's own commands for the turn it starts, and only for that turn: reading the pause, the in-flight list, setting a status, opening a pull request, comments, the labels `needs-human` and `blocked`, the local review as the reviewer app, removing worktrees and their branches, and keeping the machine awake (`.github/scripts/keep-awake.mjs hold` and `stop`). When a writer's report or a finished command wakes the session between ticks, it starts a tick first. A prompt outside a tick is the safe failure. The allow list and the helper's refusals stop accidents; they are no boundary ("What the setup does not give").
 
 **What waits for the owner.**
 
@@ -125,11 +125,16 @@ The factory can run with nobody at the keyboard. The command is `.claude/command
 
 **How the owner is told.** A review request. For a pull request on a code-owned path GitHub asks the code owners as soon as it opens, before the model review. For the others the factory asks once the model review has passed. Approving early is safe: `factory/review` is required, so the approval only arms automatic merge, and the merge waits for the review of that commit. The session also sends a desktop notification when only the owner's decisions and pushes remain. That is enough for now; a push to the phone needs Remote Control.
 
-**Stop.** Press `Esc` while the loop waits. Or set the repository variable `FACTORY_PAUSED` to `true`: pickup and arming stop, and the run ends at its next tick. Disarming an unapproved tier-high pull request goes on while paused.
+**Stop.** Press `Esc` while the loop waits. Or set the repository variable `FACTORY_PAUSED` to `true`: pickup and arming stop, and the run ends at its next tick. Disarming an unapproved tier-high pull request goes on while paused. At its end the run stops keeping the machine awake. After `Esc` or a closed session that ends by itself, at most two hours after the last tick; `node .github/scripts/keep-awake.mjs stop` ends it at once.
 
 **Limits.**
 
-- The machine stays awake and the session open. A self-paced loop is not restored by `--resume` and ends after seven days: start it again. Nothing is lost; the state is on GitHub and in git.
+- **Keep the machine plugged in and its lid open** ([plan 0042](specs/0042-keep-machine-awake/plan.md)). On Windows each tick runs `.github/scripts/keep-awake.mjs hold`. It changes no power setting, and the screen may go dark.
+  - On mains with the lid open the machine stays awake while the run holds it, also past its sleep timeout.
+  - On battery it sleeps at most 5 minutes later than without the helper.
+  - A closed lid, the power button and Sleep in the Start menu put it to sleep at once. Nothing the run does prevents that.
+  - On macOS and Linux the helper does nothing. Start the session with `caffeinate -i claude` or `systemd-inhibit --what=idle:sleep claude` instead; neither has been tried here.
+- The session stays open. A self-paced loop is not restored by `--resume` and ends after seven days: start it again. Nothing is lost; the state is on GitHub and in git.
 - Each review and each writer is a model session on the local login. Watch the subscription's usage. How many implementers run at once, how many reviews a ticket gets and when a fix round starts are in "Token economy".
 - Tier-high work waits for the owner whatever the loop does.
 - Stacking is one level deep. A ticket whose one open dependency has an open pull request starts on that branch; its own pull request is opened once the dependency has merged and the branch is rebased onto `main` ([plan 0015](specs/0015-factory-throughput/plan.md), Q2). Every pull request targets `main`.

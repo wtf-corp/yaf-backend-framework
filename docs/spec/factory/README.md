@@ -189,6 +189,8 @@ For an unattended run, start the same session in the default permission mode and
 
 The command `.claude/commands/factory-run.md` runs one tick of the skill's loop and schedules the next with `ScheduleWakeup`: about every 5 minutes while reviews, writers or checks are running, every 60 minutes when only your decisions or pushes remain, after a desktop notification that lists them. Its `allowed-tools` pre-approve the orchestrator's own commands for the turn the command starts, and only then. It defers to the skill and to `AGENTS.md` for the steps, the limits and the models. Press `Esc` while the loop waits to end it.
 
+On Windows each tick also keeps the machine awake, with `node .github/scripts/keep-awake.mjs hold`, for two hours from that tick; the screen may go dark. Keep the machine plugged in and its lid open: `AGENTS.md`, "Unattended runs", says what the helper cannot prevent. When the machine slept all the same, `log.txt` in the folder `yaf-keep-awake` of the system's temporary directory has a line `not running from … to …`, in UTC.
+
 The skill is the instruction; in short the session reads the Project, checks `FACTORY_PAUSED`, picks tickets, and for each one: `node .github/factory/status.mjs set <issue> "In progress"` → spawn `implementer`, whose tooling gives it a worktree in which it creates the branch → re-run verification in that worktree → spawn `code-reviewer` → record the verdict on the ticket → open the pull request → `status.mjs set <issue> "In review"`. It reports at the end what merged, what waits for you and why.
 
 `status.mjs` needs `GH_TOKEN` (the app's), `GITHUB_REPOSITORY`, `FACTORY_PROJECT_OWNER` and `FACTORY_PROJECT_NUMBER` in the environment.
