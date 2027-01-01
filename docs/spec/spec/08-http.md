@@ -90,6 +90,11 @@ The reference sample exposes `Catalog` with minimal APIs and `Registrations` wit
 > - **Idempotency, in progress.** A second request with a key whose first request is still running is refused at once with `409` `core.idempotency.in_progress` and `Retry-After: 1`; it does not wait for the first (Q3; `04` §6).
 > - **Collections.** Unknown query parameters and sort fields are refused on list endpoints declared with `[ListQuery]`, which also names the sort whitelist (Q6). `[ListQuery(Sort = ["title", "startsAt"], Filters = ["status"])]` on a controller action, or `.WithMetadata(new ListQueryAttribute(…))` on a minimal API route, declares the query a list accepts: `limit`, `after`, `sort` and the filters. Any other query name is `400` `core.request.unknown_query_parameter`; a sort field outside the list is `400` `core.request.unknown_sort_field`; a `limit` that is not a number is `400` `core.request.malformed`, and a large one is clamped by `Cursor` (`05` §3).
 
+> **Amended 2026-12-30**, by the owner's answer of 2026-12-30 to Q1, option (a), and the owner's confirmation of 2026-12-30 of deviations D1 and D2 (`specs/0041-m9-first-followups/plan.md`, decision log; deviations D1 and D2), two additions to **Collections**:
+>
+> - **The tenant's query parameter.** A list without `CrossTenantAttribute` also accepts the query parameter that `TenantResolution:RouteParameter` names (default `tenantId`). Tenant resolution has already compared it with the caller's tenant and refused any other value (row "Tenant"), so there it can only name the caller's own. It is not among the list's filters. A `[CrossTenant]` list refuses it with `400` `core.request.unknown_query_parameter`, as any other undeclared name: there it is not compared, and a list that accepted and ignored it would answer as if it had filtered by that tenant.
+> - **Repeated parameters.** A filter or `after` given more than once is `400` `core.request.malformed`, as a repeated `limit` is. The joined value of a filter could not be told apart from one value that holds a comma, and a joined `after` is no cursor.
+
 ## 4. Framework endpoints
 
 | Endpoint | Access | Returns |
@@ -128,6 +133,8 @@ The reference sample exposes `Catalog` with minimal APIs and `Registrations` wit
 Rate limit counters are in memory per instance by default; `IRateLimitStore` is the extension point for a shared store.
 
 > **Amended 2026-12-23**, by the owner's decision of 2026-12-23 on deviation 8 (`specs/0038-m9-http-breadth/plan.md`, decision log; deviation 8): row "Failed credentials" counts every refusal of a presented credential, not only unknown API keys and invalid tokens: all five refusals of the API key handler (`Malformed`, `UnknownKey`, `UnknownPepperKey`, `InvalidSecret`, `Expired`) and every bearer token that fails validation. A wrong secret for a known key id is the guess an attacker repeats. A client that sends an expired or malformed credential five times in a minute is therefore throttled as a guesser is; the owner accepted this on 2026-12-23. What "refused without lookup" answers is in `09` §3.
+
+> **Amended 2026-12-30**, by the owner's answer of 2026-12-30 to Q4, option (a) (`specs/0041-m9-first-followups/plan.md`, decision log): row "CORS", `*` in `Cors:AllowedOrigins` must be the only entry. Next to another entry it fails the start in every environment, Development included, and the message names the key. Configuration files merge lists by index, so a `*` in one file can meet the origins of another; the platform would then allow only the listed origins, in silence.
 
 ## 7. Acceptance criteria
 
