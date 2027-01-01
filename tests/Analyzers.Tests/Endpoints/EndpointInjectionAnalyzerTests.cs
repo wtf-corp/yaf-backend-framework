@@ -149,6 +149,37 @@ public sealed class EndpointInjectionAnalyzerTests
             + "send a request through IDispatcher instead");
     }
 
+    // The rule looks inside arrays, Nullable<T> and generic arguments, at any depth (plan 0041, T23).
+    [Theory]
+    [InlineData("Session[]", "Probe.Session[]")]
+    [InlineData("List<Session>", "System.Collections.Generic.List<Probe.Session>")]
+    [InlineData("IEnumerable<Session>", "System.Collections.Generic.IEnumerable<Probe.Session>")]
+    [InlineData("YAF.Domain.AggregateVersion?", "YAF.Domain.AggregateVersion?")]
+    [InlineData("Dictionary<string, List<Session[]>>",
+        "System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<Probe.Session[]>>")]
+    public async Task Analyzer_WrappedDataAccessType_IsReported(string type, string displayed)
+    {
+        using var result = await RunAsync(WrappedParameter(type));
+
+        result.Diagnostics.Select(Describe).Should().Equal(
+            $"YAF8001 YAF.Http value: The endpoint 'Probe.SessionsController' takes '{displayed}', a data access or domain type; "
+            + "send a request through IDispatcher instead");
+    }
+
+    [Theory]
+    [InlineData("string[]")]
+    [InlineData("List<int>")]
+    [InlineData("int?")]
+    [InlineData("SessionId?")]
+    [InlineData("List<SessionId>")]
+    [InlineData("List<T[]>")]
+    public async Task Analyzer_WrappedOtherType_IsNotReported(string type)
+    {
+        using var result = await RunAsync(WrappedParameter(type));
+
+        result.Diagnostics.Where(static diagnostic => diagnostic.Id == "YAF8001").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task IDispatcher_IsNotReported()
     {
@@ -193,6 +224,25 @@ public sealed class EndpointInjectionAnalyzerTests
 
         result.Diagnostics.Should().BeEmpty();
     }
+
+    // T has a constraint that names itself: the rule does not follow constraints, so it ends.
+    private static string WrappedParameter(string type) => "using System.Collections.Generic;\n" + Usings + $$"""
+        [YAF.Core.Ids.TypedId]
+        public readonly partial record struct SessionId;
+
+        public sealed class Session : YAF.Domain.IAggregateRoot
+        {
+            public IReadOnlyList<YAF.Domain.Events.IDomainEvent> DomainEvents => [];
+            public IReadOnlyList<YAF.Domain.Events.IDomainEvent> DequeueDomainEvents() => [];
+            public Result CheckInvariants() => Result.Success();
+        }
+
+        public sealed class SessionsController(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+        {
+            public Task<IActionResult> Get<T>({{type}} value, CancellationToken ct) where T : System.IComparable<T> =>
+                Send(new GetSessionQuery(0), ct);
+        }
+        """;
 
     private static Task<HarnessResult> RunAsync(string source) =>
         GeneratorHarness.RunAsync(source, analyzers: [new EndpointInjectionAnalyzer()]);
