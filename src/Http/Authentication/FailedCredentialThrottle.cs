@@ -16,7 +16,13 @@ namespace YAF.Http.Authentication;
 /// <see cref="ChallengeAsync"/>; the first such request of a window records <c>authn.throttled</c> (<c>09</c> §8). Requests without a
 /// remote address share one window.
 /// </summary>
-/// <remarks>A singleton, in memory per instance. The limit is read on each request; ended windows are removed about once a minute.</remarks>
+/// <remarks>
+/// A singleton, in memory per instance. The limit is read on each request; ended windows are removed about once a minute.
+/// <para>The limit is approximate under concurrency. The count is read before a credential is checked and raised only when the credential
+/// is refused, so the credentials of requests in flight at once from one address can all be checked: a burst can have more bad credentials
+/// checked in a window than the limit, by at most the number in flight when the limit is reached. Nothing is reserved for a credential
+/// that is being checked, so a valid one is never refused because others are in flight, only once refusals have reached the limit.</para>
+/// </remarks>
 internal sealed class FailedCredentialThrottle(IOptionsMonitor<RateLimitingOptions> options, TimeProvider timeProvider)
 {
     private const string Section = "RateLimiting";
