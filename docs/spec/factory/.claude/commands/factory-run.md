@@ -66,6 +66,6 @@ Do these steps in order.
 4. **Next tick.** Schedule it with `ScheduleWakeup`:
    - about 5 minutes while a review or a writer runs, or checks are pending;
    - 60 minutes when only the owner's decisions and pushes remain, after one `PushNotification` that lists them. Send it again only when the list changes;
-   - `stop: true`, with the skill's report, at a stop condition of the skill, after `node .github/scripts/keep-awake.mjs stop`. At a milestone's end, run the exit check first, as the skill's report says: `node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/exit-check.mjs specs/<folder>/plan.md --post`.
+   - `stop: true`, with the skill's report, at a stop condition of the skill. At a milestone's end, run the exit check first, as the skill's report says: `node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/exit-check.mjs specs/<folder>/plan.md --post`. Run `node .github/scripts/keep-awake.mjs stop` last, before you end the loop.
 
 5. **Outside a tick.** When the session is woken by a writer's report or a finished command between ticks, start a tick by invoking `/factory-run` again, and do nothing else first. Outside a tick your commands are not pre-approved; a permission prompt there is the safe failure.

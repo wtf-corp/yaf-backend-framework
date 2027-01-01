@@ -125,7 +125,7 @@ The factory can run with nobody at the keyboard. The command is `.claude/command
 
 **How the owner is told.** A review request. For a pull request on a code-owned path GitHub asks the code owners as soon as it opens, before the model review. For the others the factory asks once the model review has passed. Approving early is safe: `factory/review` is required, so the approval only arms automatic merge, and the merge waits for the review of that commit. The session also sends a desktop notification when only the owner's decisions and pushes remain. That is enough for now; a push to the phone needs Remote Control.
 
-**Stop.** Press `Esc` while the loop waits. Or set the repository variable `FACTORY_PAUSED` to `true`: pickup and arming stop, and the run ends at its next tick. Disarming an unapproved tier-high pull request goes on while paused. At its end the run stops keeping the machine awake. After `Esc` or a closed session that ends by itself, at most two hours after the last tick; `node .github/scripts/keep-awake.mjs stop` ends it at once.
+**Stop.** Press `Esc` while the loop waits. Or set the repository variable `FACTORY_PAUSED` to `true`: pickup and arming stop, and the run ends at its next tick. Disarming an unapproved tier-high pull request goes on while paused. When the run ends, it also lets the machine sleep again. After `Esc` or a closed session the hold ends by itself, at most two hours after the last tick; `node .github/scripts/keep-awake.mjs stop` ends it at once.
 
 **Limits.**
 

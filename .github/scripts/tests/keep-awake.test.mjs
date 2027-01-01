@@ -28,10 +28,7 @@ function world(t, { onStart = () => {}, onSleep = () => {} } = {}) {
       w.time += ms;
       onSleep(++w.sleeps, w);
     },
-    start: () => {
-      w.starts++;
-      onStart(w);
-    },
+    start: () => (w.starts++, onStart(w)),
     print: (line) => (w.output += `${line}\n`),
     write: (name, value) => fs.writeFileSync(path.join(dir, name), String(value)),
     read: (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8') : null),
@@ -50,6 +47,12 @@ function fakeRequest({ held = true } = {}) {
 }
 
 const runHolder = (w, request) => holder({ ...w, now: () => w.now(), request: () => request });
+
+/** No beat is left that `hold` trusts: it starts a new holder. */
+async function holdStartsAnew(w) {
+  assert.equal(await hold({ ...w, start: () => (w.starts++, beatNow(w)) }), 0);
+  assert.equal(w.starts, 1);
+}
 
 test('hold with no beat starts one holder and waits for its beat', async (t) => {
   const w = world(t, { onSleep: (n, self) => n === 3 && beatNow(self) });
@@ -71,10 +74,9 @@ test('hold with a fresh beat renews the lease and starts none', async (t) => {
 });
 
 test('hold with a stale beat starts a holder', async (t) => {
-  const w = world(t, { onStart: beatNow });
+  const w = world(t);
   w.write('beat', NOW - 90 * SECOND);
-  assert.equal(await hold(w), 0);
-  assert.equal(w.starts, 1);
+  await holdStartsAnew(w);
 });
 
 test('hold without a beat in time exits 1 with the reason', async (t) => {
@@ -82,9 +84,7 @@ test('hold without a beat in time exits 1 with the reason', async (t) => {
   w.write('log.txt', 'an old line\n');
   assert.equal(await hold(w), 1);
   assert.equal(w.time, NOW + 15 * SECOND);
-  assert.match(w.output, /not held.*15 s/);
-  assert.match(w.output, /PowerShell ended: blocked/);
-  assert.doesNotMatch(w.output, /an old line/);
+  assert.match(w.output, /^not held.*15 s: PowerShell ended: blocked\n$/);
 });
 
 test('hold on another platform starts nothing and exits 0', async (t) => {
@@ -105,8 +105,8 @@ test('the holder ends when the lease has passed', async (t) => {
   assert.equal(w.time, NOW + 60 * SECOND);
   assert.equal(Number(beats.at(-1)), NOW + 30 * SECOND);
   assert.equal(request.closed, 1);
-  assert.equal(w.read('beat'), null);
   assert.equal(w.read('log.txt'), null);
+  await holdStartsAnew(w);
 });
 
 test('the holder ends when stop removed the lease', async (t) => {
@@ -116,23 +116,24 @@ test('the holder ends when stop removed the lease', async (t) => {
   await runHolder(w, request);
   assert.equal(w.sleeps, 3);
   assert.equal(request.closed, 1);
-  assert.equal(w.read('beat'), null);
+  await holdStartsAnew(w);
 });
 
 test('the holder ends when its child ends', async (t) => {
-  const request = fakeRequest({ held: false });
-  const beats = [];
-  const w = world(t, {
-    onSleep: (n, self) => {
-      beats.push(self.read('beat'));
-      if (n === 3) request.end('exit code 1');
-    },
-  });
+  const request = fakeRequest();
+  const w = world(t, { onSleep: (n) => n === 3 && request.end('exit code 1') });
   w.write('lease', NOW + 2 * HOUR);
   await runHolder(w, request);
   assert.ok(w.sleeps <= 4);
-  assert.deepEqual(new Set(beats), new Set([null]), 'no beat before the request is held');
   assert.match(w.read('log.txt'), /PowerShell ended: exit code 1/);
+  await holdStartsAnew(w);
+});
+
+test('the holder writes no beat before the request is held', async (t) => {
+  const w = world(t, { onSleep: (n, self) => assert.equal(self.read('beat'), null) });
+  w.write('lease', NOW + 60 * SECOND);
+  await runHolder(w, fakeRequest({ held: false }));
+  assert.equal(w.sleeps, 2);
 });
 
 test('the holder logs a gap between two rounds', async (t) => {
@@ -143,28 +144,12 @@ test('the holder logs a gap between two rounds', async (t) => {
   assert.equal(w.read('log.txt'), 'not running from 2027-01-01T20:00:30.000Z to 2027-01-01T23:01:00.000Z\n');
 });
 
-for (const [how, end] of [
-  ['its lease passed', (self) => (self.time += 2 * HOUR)],
-  ['stop', (self) => stop(self)],
-  ['its child ended', (self, request) => request.end('exit code 1')],
-]) {
-  test(`hold right after the holder has ended by ${how} starts a new one`, async (t) => {
-    const request = fakeRequest();
-    const w = world(t, { onStart: beatNow, onSleep: (n, self) => n === 2 && end(self, request) });
-    w.write('lease', NOW + 2 * HOUR);
-    await runHolder(w, request);
-    assert.equal(await hold(w), 0);
-    assert.equal(w.starts, 1);
-  });
-}
-
 test('hold right after stop starts a holder although the old one still runs', async (t) => {
-  const w = world(t, { onStart: beatNow });
+  const w = world(t);
   w.write('lease', NOW + HOUR);
   beatNow(w);
   stop(w);
-  assert.equal(await hold(w), 0);
-  assert.equal(w.starts, 1);
+  await holdStartsAnew(w);
 });
 
 test('a holder about to end goes on when hold renewed the lease on its still fresh beat', async (t) => {

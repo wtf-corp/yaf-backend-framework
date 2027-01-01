@@ -124,12 +124,9 @@ public static extern IntPtr PowerCreateRequest(ref ReasonContext context);
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool PowerSetRequest(IntPtr request, int type);
 '@
-  $context = New-Object 'Yaf.Power+ReasonContext'
-  $context.Flags = 1
-  $context.Reason = 'YAF factory run'
+  $context = New-Object 'Yaf.Power+ReasonContext' -Property @{ Flags = 1; Reason = 'YAF factory run' }
   $request = [Yaf.Power]::PowerCreateRequest([ref]$context)
-  if ($request -eq [IntPtr](-1)) { throw 'PowerCreateRequest failed' }
-  if (-not [Yaf.Power]::PowerSetRequest($request, 1)) { throw 'PowerSetRequest failed' }
+  if ($request -eq [IntPtr](-1) -or -not [Yaf.Power]::PowerSetRequest($request, 1)) { throw 'Windows refused the power request' }
   [Console]::Out.WriteLine('held')
   [void][Console]::In.ReadLine()
 } catch {
@@ -160,23 +157,28 @@ function powerRequest() {
 
 /** Starts this script as the holder, detached and in `DIR`, so that it locks no worktree. */
 function startHolder() {
-  const script = fileURLToPath(import.meta.url);
-  spawn(process.execPath, [script, 'holder'], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  const options = { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true };
+  spawn(process.execPath, [fileURLToPath(import.meta.url), 'holder'], options).unref();
 }
 
 async function main(args) {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const common = { dir: DIR, now: Date.now, sleep, print: console.log };
+  const commands = {
+    hold: () => hold({ ...common, platform: process.platform, start: startHolder }),
+    stop: () => stop(common),
+    holder: () => holder({ ...common, request: powerRequest }), // started by `hold`
+  };
+  if (args.length !== 1 || !Object.hasOwn(commands, args[0])) {
+    console.error('usage: node .github/scripts/keep-awake.mjs hold | stop');
+    return 2;
+  }
   try {
-    if (args.length === 1 && args[0] === 'hold') return await hold({ ...common, platform: process.platform, start: startHolder });
-    if (args.length === 1 && args[0] === 'stop') return stop(common);
-    if (args.length === 1 && args[0] === 'holder') return (await holder({ ...common, request: powerRequest })) ?? 0; // started by `hold`
+    return await commands[args[0]]();
   } catch (error) {
     console.error(`failed: ${error.message}`);
     return 1;
   }
-  console.error('usage: node .github/scripts/keep-awake.mjs hold | stop');
-  return 2;
 }
 
 if (process.argv[1]?.endsWith('keep-awake.mjs')) process.exit(await main(process.argv.slice(2)));
