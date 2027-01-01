@@ -5,6 +5,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Template;
@@ -29,10 +31,16 @@ namespace YAF.Testing.Integration.Security;
 /// refused.
 /// </summary>
 /// <remarks>
-/// The body cases go to an endpoint of the factory's app that accepts <c>application/json</c>, found from the <see cref="IAcceptsMetadata"/>
-/// of its routes, a <c>POST</c> one where there is one, with its first HTTP method. An app with no such endpoint fails these cases. The
-/// oversized body is one byte above the endpoint's <c>[RequestSizeLimit]</c>, or <c>Http:MaxRequestBodyBytes</c> without one, and declares
-/// its length; the deep document is arrays nested 64 levels, twice the depth of <c>08</c> §3.
+/// The body cases go to an endpoint of the factory's app that accepts <c>application/json</c>, a <c>POST</c> one where there is one, with
+/// its first HTTP method. It is found from the <see cref="IAcceptsMetadata"/> of the app's routes, or, for a controller action without
+/// <c>[Consumes]</c>, which has none, from a parameter bound from the body. An app with no such endpoint fails these cases. The deep
+/// document is arrays nested 64 levels, twice the depth of <c>08</c> §3.
+/// <para>
+/// The oversized body is one byte above the endpoint's <c>[RequestSizeLimit]</c>, or <c>Http:MaxRequestBodyBytes</c> without one, and
+/// declares its length. A control goes first: <c>{}</c> padded with spaces to exactly the limit. When the control is answered <c>400</c>
+/// with <c>core.request.malformed</c>, the endpoint refuses the body itself, with the code of the limit, so the limit cannot be seen and the
+/// case is reported as skipped.
+/// </para>
 /// <para>
 /// The page size case runs in a host of its own with <c>Paging:MaxLimit</c> at 2. <see cref="SeedListAsync"/> creates three rows of the
 /// caller's list, then <c>limit</c> with <see cref="int.MaxValue"/> goes to the app's first endpoint declared with
@@ -70,7 +78,8 @@ public abstract class Limits<TEntryPoint, TDbContext>
         _factory = factory;
     }
 
-    /// <summary>A body one byte above the limit, with its length declared, is <c>400</c> with <c>core.request.malformed</c>.</summary>
+    /// <summary>A body one byte above the limit, with its length declared, is <c>400</c> with <c>core.request.malformed</c>. Skipped when the
+    /// endpoint already refuses so a body of exactly the limit.</summary>
     /// <returns>A task that completes when the check has run.</returns>
     [Fact]
     public Task AnOversizedBodyIsRefused() => AnOversizedBodyIsRefusedAsync();
@@ -82,7 +91,16 @@ public abstract class Limits<TEntryPoint, TDbContext>
             ? own.MaxRequestBodySize ?? throw new YafAssertionException($"{endpoint.DisplayName} sets no request body limit.")
             : _factory.Services.GetRequiredService<IOptions<HttpOptions>>().Value.MaxRequestBodyBytes;
 
-        await RefusedAsync(endpoint, "{}" + new string(' ', checked((int)limit - 1)), $"a body of {limit + 1} bytes").ConfigureAwait(false);
+        var size = checked((int)limit);
+        var control = await SendAsync(endpoint, "{}".PadRight(size)).ConfigureAwait(false);
+        if (IsMalformed(control))
+        {
+            throw new InvalidOperationException(
+                $"{DynamicSkipToken.Value}{control.Request} refuses the body {{}} itself: padded to exactly the limit of {limit} bytes it is " +
+                $"already 400 with {HttpErrors.MalformedRequest.Code}, so the limit cannot be seen.");
+        }
+
+        await RefusedAsync(endpoint, "{}".PadRight(size + 1), $"a body of {limit + 1} bytes").ConfigureAwait(false);
     }
 
     /// <summary>A document of arrays nested 64 levels is <c>400</c> with <c>core.request.malformed</c>.</summary>
@@ -152,8 +170,19 @@ public abstract class Limits<TEntryPoint, TDbContext>
     /// <returns><see langword="true"/> when the rows were created; <see langword="false"/> when the suite seeds none.</returns>
     protected virtual Task<bool> SeedListAsync(HttpClient caller, string path, int count, CancellationToken ct) => Task.FromResult(false);
 
-    // Sends the JSON body to the endpoint with its first method and requires 400 with core.request.malformed.
+    // Sends the JSON body to the endpoint and requires 400 with core.request.malformed.
     private async Task RefusedAsync(RouteEndpoint endpoint, string json, string what)
+    {
+        var answer = await SendAsync(endpoint, json).ConfigureAwait(false);
+        if (!IsMalformed(answer))
+        {
+            throw new YafAssertionException(
+                $"{answer.Request} with {what}: expected 400 with {HttpErrors.MalformedRequest.Code}, got {(int)answer.Status} with code '{answer.Code}'.");
+        }
+    }
+
+    // Sends the JSON body to the endpoint with its first method; gives the method and path, the status and the problem's code.
+    private async Task<(string Request, HttpStatusCode Status, string? Code)> SendAsync(RouteEndpoint endpoint, string json)
     {
         var ct = TestContext.Current.CancellationToken;
         var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is [var first, ..] ? first : HttpMethods.Post;
@@ -165,22 +194,28 @@ public abstract class Limits<TEntryPoint, TDbContext>
             request.Content = new StringContent(json, Encoding.UTF8, "application/json");
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
             var (code, _) = Read(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-            if (response.StatusCode != HttpStatusCode.BadRequest || code != HttpErrors.MalformedRequest.Code)
-            {
-                throw new YafAssertionException(
-                    $"{method} {path} with {what}: expected 400 with {HttpErrors.MalformedRequest.Code}, got {(int)response.StatusCode} with code '{code}'.");
-            }
+            return ($"{method} {path}", response.StatusCode, code);
         }
     }
+
+    private static bool IsMalformed((string Request, HttpStatusCode Status, string? Code) answer) =>
+        answer.Status == HttpStatusCode.BadRequest && answer.Code == HttpErrors.MalformedRequest.Code;
 
     // The app's first endpoint that accepts application/json, a POST one where there is one.
     private RouteEndpoint BodyEndpoint() =>
         Routes()
-            .Where(endpoint => endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.ContentTypes
-                .Any(type => type.StartsWith("application/json", StringComparison.OrdinalIgnoreCase)) == true)
+            .Where(AcceptsJson)
             .OrderBy(endpoint => endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(HttpMethods.Post) != true)
             .FirstOrDefault()
         ?? throw new YafAssertionException("The app has no endpoint that accepts application/json, so the body limits cannot be checked.");
+
+    // MVC gives an action IAcceptsMetadata only from [Consumes]; without it, a parameter bound from the body tells that the action reads one
+    // (specs/0041-m9-first-followups/research.md §5).
+    private static bool AcceptsJson(RouteEndpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<IAcceptsMetadata>() is { } accepts
+            ? accepts.ContentTypes.Any(type => type.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+            : endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()?.Parameters
+                .Any(parameter => parameter.BindingInfo?.BindingSource == BindingSource.Body) == true;
 
     private IEnumerable<RouteEndpoint> Routes() => _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>();
 
