@@ -125,11 +125,19 @@ Run against any `YafWebApplicationFactory`; the service template includes it.
 
 > **Amended 2026-12-23**, by the owner's answers of 2026-12-23 (`specs/0038-m9-http-breadth/plan.md`, test strategy and decision log). As M9's first plan builds them:
 >
-> - `TransportSecurity` (`TransportSecurity<,>`) and `Limits` (`Limits<,>`) check what their rows list, against any `YafWebApplicationFactory`; the repository runs them on the test app. `Limits` asks for a refusal, not a status: an oversized body is `400` `core.request.malformed`, the mapping of `BadHttpRequestException`. Its case of a huge page size runs in a host of its own with `Paging:MaxLimit` at 2, where the deriving suite's override of `SeedListAsync` creates three rows of the list, and passes on a refusal or a page of at most two items. It is skipped with a reason in a host with no `[ListQuery]` endpoint, which has no list to page, and when `SeedListAsync` is not overridden, so that a missing clamp could not be seen (plan 0038 T52 and decision log, 2026-12-29).
+> - `TransportSecurity` (`TransportSecurity<,>`) and `Limits` (`Limits<,>`) check what their rows list, against any `YafWebApplicationFactory`; the repository runs them on the test app. `Limits` asks for a refusal, not a status: an oversized body is `400` `core.request.malformed`, the mapping of `BadHttpRequestException`. Its case of a huge page size is skipped with a reason in a host with no `[ListQuery]` endpoint, which has no list to page (plan 0038 T52).
 > - `StartupGuards` gains the case of CORS `*` outside Development, skipped with a reason in a host without `AddCors()`. A host without `UseYafHttp` is not one of its cases: the suite starts the app's own `Program`, which cannot be built without `UseYafHttp` from outside; the startup filter's own tests in `tests/Http.Tests` cover it.
 > - `ApiKeyAttacks` gains the throttling case: after five failed credentials a request is refused without lookup, with `authn.throttled` (`09-security.md` §3).
 > - `ErrorLeaks` comes with M15: it needs a forced database error in any host (`18-build-plan.md` §2).
 > - `YafWebApplicationFactory` lifts the limits (§3.2): its configuration sets `RateLimiting:PerPrincipal`, `:PerAddress` and `:FailedCredentials` `:PermitsPerMinute` to 1 000 000, after the app's own sources. A case that needs a limit sets the key in a host of its own (`WithWebHostBuilder`), whose source comes later. It is a large value, not a switch.
+
+> **Amended 2026-12-29**, by the owner's decisions of 2026-12-29 on #2174 (`specs/0038-m9-http-breadth/plan.md`, decision log; T52): the case of a huge page size of `Limits` runs in a host of its own with `Paging:MaxLimit` at 2, where the deriving suite's override of `SeedListAsync` creates three rows of the list, and passes on a refusal or a page of at most two items. It is also skipped with a reason when `SeedListAsync` is not overridden, so that a missing clamp could not be seen.
+
+> **Amended 2026-12-30**, by the owner's decision of 2026-12-30 on the findings of the doc review of #2262, and the planner's rows of that date (`specs/0041-m9-first-followups/plan.md`, decision log; T25 and T26), on `Limits`:
+>
+> - The body cases also find the body of a controller action, from its parameter bound from the body; an action without `[Consumes]` does not otherwise say that it accepts JSON.
+> - The oversized case first sends a body of exactly the limit. When the endpoint refuses that one as malformed, with the code of the limit, the limit cannot be seen, and the case is skipped with that reason.
+> - The repository runs the suite on both parity hosts too, minimal APIs and controllers, where `SeedListAsync` is overridden and the case of a huge page size runs.
 
 ## 6. Suites in the repository
 
