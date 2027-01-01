@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using YAF.Analyzers.Endpoints;
 using YAF.Http.Controllers.Registration;
 
@@ -333,7 +334,43 @@ public sealed class ControllerActionGeneratorTests
         Reported(result).Should().Equal("Probe.SessionsController.Dispose()", "Probe.SessionsController.ToString()");
     }
 
+    // An IDE references another project as a compilation, so the base controller's action has a syntax tree of that other compilation.
+    [Fact]
+    public async Task Generator_ActionInheritedFromAReferencedProject_RunsWithoutAnException()
+    {
+        const string baseSource = Usings + """
+            public abstract class SessionsControllerBase(IDispatcher dispatcher) : YafControllerBase(dispatcher)
+            {
+                public Task<IActionResult> Get(int id, CancellationToken ct) => Send(new GetSessionQuery(id), ct);
+            }
+            """;
+        const string source = """
+            namespace Probe;
+
+            public sealed class SessionsController(YAF.Application.IDispatcher dispatcher) : SessionsControllerBase(dispatcher);
+            """;
+
+        using var result = await GeneratorHarness.RunAsync(source, [new ControllerActionGenerator()], references: [ReferencedProject(baseSource)]);
+
+        Reported(result).Should().Equal("Probe.SessionsControllerBase.Get(int, System.Threading.CancellationToken)");
+        var location = result.Diagnostics.Single().Location;
+        location.SourceTree!.ToString().Substring(location.SourceSpan.Start, location.SourceSpan.Length).Should().Be("SessionsController");
+    }
+
     private static Task<HarnessResult> RunAsync(string source) => GeneratorHarness.RunAsync(source, [new ControllerActionGenerator()]);
+
+    private static CompilationReference ReferencedProject(string source)
+    {
+        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var project = CSharpCompilation.Create(
+            "Referenced",
+            [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken)],
+            platform.Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        project.GetDiagnostics(TestContext.Current.CancellationToken).Where(static diagnostic => diagnostic.Severity != DiagnosticSeverity.Hidden)
+            .Should().BeEmpty("the referenced project compiles");
+        return project.ToMetadataReference();
+    }
 
     // The action each diagnostic names, which must all be YAF8002.
     private static List<string> Reported(HarnessResult result)

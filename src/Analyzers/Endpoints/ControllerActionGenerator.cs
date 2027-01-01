@@ -76,7 +76,8 @@ internal sealed class ControllerActionGenerator : IIncrementalGenerator
             }
             else if (!dispatches && !declared && !HasAuthorization(action))
             {
-                var location = action.Locations.FirstOrDefault(static location => location.IsInSource) ?? type.Locations[0];
+                var location = action.Locations.FirstOrDefault(location => location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree))
+                    ?? type.Locations[0];
                 unresolved.Add((location, action.ToDisplayString()));
             }
         }
@@ -126,10 +127,13 @@ internal sealed class ControllerActionGenerator : IIncrementalGenerator
                 && SymbolEqualityComparer.Default.Equals(original.ContainingType.FindImplementationForInterfaceMember(dispose), original));
     }
 
-    // The full name of the one request the action sends, or null when the generator cannot tell which.
+    // The full name of the one request the action sends, or null when the generator cannot tell which. The body of an action inherited from
+    // another project cannot be read: a build gives no source for it, an IDE a syntax tree this compilation has no semantic model for.
     private static string? RequestOf(IMethodSymbol action, INamedTypeSymbol controllerBase, Compilation compilation, CancellationToken token)
     {
-        if (action.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(token) is not MethodDeclarationSyntax declaration
+        if (action.DeclaringSyntaxReferences.FirstOrDefault() is not { } reference
+            || !compilation.ContainsSyntaxTree(reference.SyntaxTree)
+            || reference.GetSyntax(token) is not MethodDeclarationSyntax declaration
             || ((SyntaxNode?)declaration.Body ?? declaration.ExpressionBody) is not { } body)
         {
             return null;
