@@ -2,6 +2,8 @@
 description: Run one tick of the unattended factory run (yaf-orchestrating-work) and schedule the next. Start it with /loop /factory-run.
 allowed-tools:
   - Bash(gh variable get FACTORY_PAUSED)
+  - Bash(node .github/scripts/keep-awake.mjs hold)
+  - Bash(node .github/scripts/keep-awake.mjs stop)
   - Bash(node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/inflight.mjs)
   - Bash(node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/status.mjs set *)
   - Bash(node .github/scripts/factory-token.mjs --app factory -- gh project item-list *)
@@ -17,6 +19,8 @@ allowed-tools:
   - Bash(git worktree remove *)
   - Bash(git branch -D *)
   - PowerShell(gh variable get FACTORY_PAUSED)
+  - PowerShell(node .github/scripts/keep-awake.mjs hold)
+  - PowerShell(node .github/scripts/keep-awake.mjs stop)
   - PowerShell(node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/inflight.mjs)
   - PowerShell(node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/status.mjs set *)
   - PowerShell(node .github/scripts/factory-token.mjs --app factory -- gh project item-list *)
@@ -37,7 +41,7 @@ You are the orchestrator of an **unattended** factory run. This command is one t
 
 Do these steps in order.
 
-1. **Pause.** Load `yaf-orchestrating-work`. Read the pause with your own login (the app cannot read variables): `gh variable get FACTORY_PAUSED`. When it is `true`, tell the owner, report what is running, and end the loop (step 4, `stop: true`).
+1. **Pause, and stay awake.** Load `yaf-orchestrating-work`. Read the pause with your own login (the app cannot read variables): `gh variable get FACTORY_PAUSED`. When it is `true`, tell the owner, run `node .github/scripts/keep-awake.mjs stop`, report what is running, and end the loop (step 4, `stop: true`). Otherwise run `node .github/scripts/keep-awake.mjs hold`: it keeps the machine awake for two hours from this tick. When it exits 1, go on and name its reason in the report.
 
 2. **In flight.** Run `node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/inflight.mjs` and act on its output, the skill's step 2.
    - For each pull request:
@@ -62,6 +66,6 @@ Do these steps in order.
 4. **Next tick.** Schedule it with `ScheduleWakeup`:
    - about 5 minutes while a review or a writer runs, or checks are pending;
    - 60 minutes when only the owner's decisions and pushes remain, after one `PushNotification` that lists them. Send it again only when the list changes;
-   - `stop: true`, with the skill's report, at a stop condition of the skill. At a milestone's end, run the exit check first, as the skill's report says: `node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/exit-check.mjs specs/<folder>/plan.md --post`.
+   - `stop: true`, with the skill's report, at a stop condition of the skill. At a milestone's end, run the exit check first, as the skill's report says: `node .github/scripts/factory-token.mjs --app factory -- node docs/spec/factory/.github/factory/exit-check.mjs specs/<folder>/plan.md --post`. Run `node .github/scripts/keep-awake.mjs stop` last, before you end the loop.
 
 5. **Outside a tick.** When the session is woken by a writer's report or a finished command between ticks, start a tick by invoking `/factory-run` again, and do nothing else first. Outside a tick your commands are not pre-approved; a permission prompt there is the safe failure.
