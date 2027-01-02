@@ -83,3 +83,13 @@ Read only.
 ## §9 Automatic merge of a green pull request (#2313)
 
 Read. `automerge.mjs` arms with `gh pr merge --auto`. GitHub refuses that when nothing is left to wait for, with "Pull request is in clean status" (#2337). The run then fails and nothing merges the pull request.
+
+## §10 A privileged permission outside the pipeline
+
+Read, after the document review of #2338.
+
+- `authz.privileged_used` and the step-up check exist only in `AuthorizationMiddleware<TRequest, TResult>`, which runs for a dispatched request. `PermissionHandler`, the edge check, only asks `IPermissionEvaluator.HoldsAsync`. An app's endpoint with a hand-written `RequirePermission` of a privileged permission therefore has neither today.
+- `AuthorizationResultHandler` answers the outcome of the edge check once per request and records `authz.denied` already. It knows whether the endpoint dispatches a request (`DispatchedRequest`).
+- `YAF.Http` may use internals of `YAF.Application` (`Application.csproj`), so the step-up rule can be shared without new public API.
+- `EfOutboxAdmin` records `outbox.discarded`; releasing a message and every action of `EfJobAdmin` record no security event. The reason of a cancelled job is kept in the row's last error.
+- `AddYafUnsafeOption` asks for an event recorder only when the switch is on, so registering one in `AddYafHttp` does not affect a host without `AddYafApplication`.
